@@ -1,0 +1,59 @@
+import path from 'node:path';
+import type { Plugin } from 'vite';
+
+/**
+ * LOCAL PREVIEW ONLY. Executes the production resolvers and import worker in
+ * Node, using the same test doubles as the automated tests.
+ */
+export function previewBackend(): Plugin {
+  const repo = path.resolve(import.meta.dirname, '../../..');
+  return {
+    name: 'plaudit-preview-backend',
+    async configureServer(server) {
+      const load = (file: string) => server.ssrLoadModule(path.join(repo, file));
+      const { createHarness } = await load('tests/support/harness.ts');
+      const { generateProject } = await load('fixtures/syntheticJira.ts');
+      const { dispatch } = await load('src/resolvers/dispatch.ts');
+
+      const now = Date.now();
+      const project = generateProject({
+        seed: 2026,
+        count: 720,
+        from: new Date(now - 100 * 86_400_000).toISOString(),
+        to: new Date(now).toISOString(),
+      });
+      const harness = createHarness(project);
+      harness.deps.now = Date.now;
+
+      // One message at a time with a pause, so import progress is visible.
+      let busy = false;
+      const timer = setInterval(async () => {
+        const message = harness.queue[0];
+        if (busy || !message) return;
+        busy = true;
+        harness.queue.shift();
+        try {
+          await harness.consume(message);
+        } finally {
+          busy = false;
+        }
+      }, 900);
+      server.httpServer?.on('close', () => clearInterval(timer));
+
+      server.middlewares.use('/__preview/invoke', (req, res) => {
+        let body = '';
+        req.on('data', (chunk) => (body += chunk));
+        req.on('end', async () => {
+          res.setHeader('Content-Type', 'application/json');
+          try {
+            const { name, payload } = JSON.parse(body);
+            res.end(JSON.stringify(await dispatch(name, harness.deps, payload, harness.ctx)));
+          } catch (error) {
+            res.statusCode = 500;
+            res.end(JSON.stringify({ ok: false, error: { code: 'INTERNAL', message: String(error) } }));
+          }
+        });
+      });
+    },
+  };
+}

@@ -1,0 +1,42 @@
+{
+  "name": "plaudit-frontend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "preview:local": "vite --config dev/vite.config.ts"
+  },
+  "dependencies": {
+    "@atlaskit/button": "^25.8.3",
+    "@atlaskit/css-reset": "^8.4.10",
+    "@atlaskit/dynamic-table": "^19.3.9",
+    "@atlaskit/lozenge": "^17.0.9",
+    "@atlaskit/modal-dialog": "^17.3.1",
+    "@atlaskit/progress-bar": "^5.3.7",
+    "@atlaskit/section-message": "^10.3.0",
+    "@atlaskit/select": "^23.2.7",
+    "@atlaskit/spinner": "^20.4.4",
+    "@atlaskit/tabs": "^21.3.1",
+    "@atlaskit/textfield": "^11.0.0",
+    "@atlaskit/tokens": "^20.15.0",
+    "@forge/bridge": "^7.4.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "recharts": "^3.11.1"
+  },
+  "devDependencies": {
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.13",
+    "@types/node": "^24.19.4",
+    "@types/react": "^18.3.32",
+    "@types/react-dom": "^18.3.7",
+    "@vitejs/plugin-react": "^6.3.0",
+    "jsdom": "^29.1.1",
+    "typescript": "~5.9",
+    "vite": "^8.3.8",
+    "vitest": "^5.1.2"
+  }
+}

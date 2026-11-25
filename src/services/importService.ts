@@ -1,0 +1,229 @@
+import type { ProjectSummary, TimeWindow } from '../../shared/schemas/api';
+import type { CaseBundle, StateRef } from '../../shared/schemas/workflow';
+import type { JiraClient } from '../integrations/jira/client';
+import { buildWindowJql, IMPORT_ORDER } from '../integrations/jira/jql';
+import { normalizeIssue } from '../integrations/jira/normalize';
+import { loadPseudonymizer } from '../security/pseudonymize';
+import type { WorkflowStore } from '../storage/workflowStore';
+import { AppError, toApiError } from './errors';
+import { isActive, isStalled, type ImportJob, type ImportMessage, type ImportStep } from './importJob';
+import { computeObservations } from './observations';
+import { latestTransitions } from './recentTransitions';
+
+export const PAGE_SIZE = 100;
+export const MAX_CASES_PER_IMPORT = 5000;
+export const MAX_RETRIES = 5;
+
+export interface ImportDeps {
+  store: WorkflowStore;
+  /** Background client, acting as the app. */
+  appClient: JiraClient;
+  enqueue: (message: ImportMessage) => Promise<void>;
+  now: () => number;
+  newId: () => string;
+}
+
+export interface StartRequest {
+  project: ProjectSummary;
+  window: TimeWindow;
+  /** Issues the requesting user can see, for comparison with what the app can see. */
+  expectedCases: number | null;
+}
+
+export async function startImport(deps: ImportDeps, request: StartRequest): Promise<ImportJob> {
+  const existing = await deps.store.getJob(request.project.id);
+  if (existing && isActive(existing) && !isStalled(existing, deps.now())) {
+    throw new AppError('IMPORT_ALREADY_RUNNING', 'An import is already running for this project.');
+  }
+  if (!(await deps.appClient.myPermissions(request.project.id, ['BROWSE_PROJECTS'])).has('BROWSE_PROJECTS')) {
+    throw new AppError(
+      'APP_LACKS_PROJECT_ACCESS',
+      'Plaudit cannot browse this project. Ask a Jira administrator to give apps access to it.',
+    );
+  }
+
+  const startedAt = iso(deps.now());
+  const firstStep: ImportStep = { kind: 'page', step: 0, pageToken: null };
+  const job: ImportJob = {
+    id: deps.newId(),
+    projectId: request.project.id,
+    projectKey: request.project.key,
+    projectName: request.project.name,
+    status: 'queued',
+    phase: 'queued',
+    window: request.window,
+    expectedCases: request.expectedCases,
+    importedCases: 0,
+    importedEvents: 0,
+    skippedCases: 0,
+    droppedChanges: 0,
+    truncated: false,
+    lastCompletedStep: -1,
+    nextStep: firstStep,
+    states: [],
+    startedAt,
+    heartbeatAt: startedAt,
+    completedAt: null,
+    waitingUntil: null,
+    error: null,
+  };
+  await deps.store.putJob(job);
+  try {
+    await send(deps, job, firstStep);
+  } catch (error) {
+    await deps.store.putJob({ ...job, status: 'failed', phase: 'done', error: toApiError(error), completedAt: iso(deps.now()) });
+    throw error;
+  }
+  return job;
+}
+
+export type StepOutcome = 'processed' | 'resent' | 'ignored' | 'cancelled';
+
+/**
+ * Handles one queue message. The queue delivers at least once, so every path is
+ * safe to repeat:
+ *  - an already completed step is ignored;
+ *  - the most recent step re-sends its successor, in case the first send was lost;
+ *  - case writes replace whole cases, so repeating them changes nothing.
+ */
+export async function runImportStep(deps: ImportDeps, message: ImportMessage, installationId: string): Promise<StepOutcome> {
+  const job = await deps.store.getJob(message.projectId);
+  if (!job || job.id !== message.jobId || !isActive(job)) return 'ignored';
+
+  const { step } = message.step;
+  if (step < job.lastCompletedStep || step > job.lastCompletedStep + 1) return 'ignored';
+  if (step === job.lastCompletedStep) {
+    if (!job.nextStep) return 'ignored';
+    await send(deps, job, job.nextStep);
+    return 'resent';
+  }
+  if (await deps.store.isCancelRequested(job.projectId, job.id)) {
+    await deps.store.putJob({ ...job, status: 'cancelled', phase: 'done', nextStep: null, waitingUntil: null, completedAt: iso(deps.now()) });
+    return 'cancelled';
+  }
+
+  if (message.step.kind === 'page') await importPage(deps, job, message.step, installationId);
+  else await finalize(deps, job, message.step);
+  return 'processed';
+}
+
+async function importPage(
+  deps: ImportDeps,
+  job: ImportJob,
+  step: Extract<ImportStep, { kind: 'page' }>,
+  installationId: string,
+): Promise<void> {
+  const statesList = step.step === 0 ? [...(await deps.appClient.projectStatuses(job.projectId)).values()] : job.states;
+  const states = new Map<string, StateRef>(statesList.map((state) => [state.id, state]));
+
+  const jql = buildWindowJql(job.projectId, job.window) + IMPORT_ORDER;
+  const retrievedSoFar = job.importedCases + job.skippedCases;
+  const pageSize = Math.min(PAGE_SIZE, MAX_CASES_PER_IMPORT - retrievedSoFar);
+  const page = await deps.appClient.searchIssues(jql, step.pageToken, pageSize);
+  const changelogs = await deps.appClient.changelogs(page.issues.map((issue) => issue.id));
+  const pseudonymize = await loadPseudonymizer(deps.store);
+
+  const bundles: CaseBundle[] = [];
+  let skipped = page.invalid;
+  let dropped = 0;
+  for (const issue of page.issues) {
+    const result = normalizeIssue(issue, changelogs.get(issue.id) ?? [], {
+      installationId,
+      projectId: job.projectId,
+      importJobId: job.id,
+      syncedAt: iso(deps.now()),
+      states,
+      pseudonymize,
+    });
+    if (result.ok) {
+      bundles.push(result.bundle);
+      dropped += result.droppedChanges;
+    } else {
+      skipped += 1;
+    }
+  }
+  await deps.store.putBundles(job.projectId, bundles);
+
+  const importedCases = job.importedCases + bundles.length;
+  const skippedCases = job.skippedCases + skipped;
+  const reachedLimit = importedCases + skippedCases >= MAX_CASES_PER_IMPORT;
+  const hasMore = page.nextPageToken !== null;
+  const nextStep: ImportStep =
+    hasMore && !reachedLimit
+      ? { kind: 'page', step: step.step + 1, pageToken: page.nextPageToken }
+      : { kind: 'finalize', step: step.step + 1 };
+
+  const updated: ImportJob = {
+    ...job,
+    status: 'running',
+    phase: nextStep.kind === 'page' ? 'fetching' : 'analyzing',
+    importedCases,
+    importedEvents: job.importedEvents + bundles.reduce((sum, bundle) => sum + bundle.events.length, 0),
+    skippedCases,
+    droppedChanges: job.droppedChanges + dropped,
+    truncated: hasMore && reachedLimit,
+    states: statesList,
+    lastCompletedStep: step.step,
+    nextStep,
+    heartbeatAt: iso(deps.now()),
+    waitingUntil: null,
+  };
+  await saveIfCurrent(deps, updated);
+  await send(deps, updated, nextStep);
+}
+
+async function finalize(deps: ImportDeps, job: ImportJob, step: ImportStep): Promise<void> {
+  const bundles = await deps.store.loadBundles(job.projectId);
+  // A case this import did not touch is outside the window, or was deleted or hidden in Jira.
+  const stale = new Set(
+    bundles
+      .filter((b) => b.case.importJobId !== job.id && b.case.syncedAt < job.startedAt)
+      .map((b) => b.case.caseId),
+  );
+  const current = bundles.filter((b) => !stale.has(b.case.caseId));
+  const finishedAt = iso(deps.now());
+  await deps.store.putRecent(job.projectId, latestTransitions(current));
+  await deps.store.putSnapshot(computeObservations(current, job, finishedAt));
+  if (stale.size > 0) await deps.store.deleteCases(job.projectId, stale);
+  await saveIfCurrent(deps, {
+    ...job,
+    status: 'completed',
+    phase: 'done',
+    lastCompletedStep: step.step,
+    nextStep: null,
+    heartbeatAt: finishedAt,
+    completedAt: finishedAt,
+    waitingUntil: null,
+  });
+}
+
+export async function failImport(deps: ImportDeps, message: ImportMessage, error: unknown): Promise<void> {
+  const job = await deps.store.getJob(message.projectId);
+  if (!job || job.id !== message.jobId || !isActive(job)) return;
+  const at = iso(deps.now());
+  await deps.store.putJob({ ...job, status: 'failed', phase: 'done', nextStep: null, heartbeatAt: at, completedAt: at, waitingUntil: null, error: toApiError(error) });
+}
+
+export async function noteWaiting(deps: ImportDeps, message: ImportMessage, seconds: number): Promise<void> {
+  const job = await deps.store.getJob(message.projectId);
+  if (!job || job.id !== message.jobId || !isActive(job)) return;
+  const now = deps.now();
+  await deps.store.putJob({ ...job, heartbeatAt: iso(now), waitingUntil: iso(now + seconds * 1000) });
+}
+
+/** A project's data may have been deleted, or a new import started, while this step ran. */
+async function saveIfCurrent(deps: ImportDeps, job: ImportJob): Promise<void> {
+  const latest = await deps.store.getJob(job.projectId);
+  if (!latest || latest.id !== job.id) {
+    throw new AppError('NOT_FOUND', 'This import was replaced or its data was deleted.');
+  }
+  await deps.store.putJob(job);
+}
+
+function send(deps: ImportDeps, job: ImportJob, step: ImportStep): Promise<void> {
+  return deps.enqueue({ jobId: job.id, projectId: job.projectId, step });
+}
+
+function iso(ms: number): string {
+  return new Date(ms).toISOString();
+}

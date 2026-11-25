@@ -1,0 +1,167 @@
+import type { ObservationSnapshot } from '../../shared/schemas/api';
+import { canonicalizeEvents, type CaseBundle, type WorkflowCase, type WorkflowEvent } from '../../shared/schemas/workflow';
+import type { SaltStore } from '../security/pseudonymize';
+import type { ImportJob } from '../services/importJob';
+import type { RecentCandidate } from '../services/recentTransitions';
+import { KV_BATCH_LIMIT, KV_BATCH_LIMIT_BYTES, KV_VALUE_LIMIT_BYTES, type KvPort } from './kvPort';
+
+/**
+ * Key layout. The trailing colon after a project ID keeps project 100 from
+ * matching project 1000 in prefix queries.
+ *
+ *   case:{projectId}:{caseId}       case header and first events
+ *   case:{projectId}:{caseId}:{n}   further events, only for very long histories
+ *   import:{projectId}              latest import job
+ *   import-cancel:{projectId}       job ID whose cancellation was requested
+ *   obs:{projectId}                 latest observation snapshot
+ *   recent:{projectId}              latest transitions, for the activity list
+ */
+const SALT_KEY = 'pseudonym-salt';
+const PART_BYTES = Math.floor(KV_VALUE_LIMIT_BYTES * 0.8);
+const BATCH_BYTES = Math.floor(KV_BATCH_LIMIT_BYTES * 0.8);
+
+interface CaseRecord {
+  case?: WorkflowCase;
+  events: WorkflowEvent[];
+  parts?: number;
+}
+
+export class WorkflowStore implements SaltStore {
+  constructor(private readonly kv: KvPort) {}
+
+  /** Replaces each case. Writing the same bundle again leaves storage unchanged. */
+  async putBundles(projectId: string, bundles: readonly CaseBundle[]): Promise<void> {
+    const items = bundles.flatMap((bundle) => toRecords(projectId, bundle));
+    let batch: typeof items = [];
+    let bytes = 0;
+    for (const item of items) {
+      const size = byteLength(item.value);
+      if (batch.length >= KV_BATCH_LIMIT || (batch.length > 0 && bytes + size > BATCH_BYTES)) {
+        await this.kv.batchSet(batch);
+        batch = [];
+        bytes = 0;
+      }
+      batch.push(item);
+      bytes += size;
+    }
+    if (batch.length > 0) await this.kv.batchSet(batch);
+  }
+
+  async loadBundles(projectId: string): Promise<CaseBundle[]> {
+    const headers = new Map<string, CaseRecord>();
+    const parts = new Map<string, Map<number, WorkflowEvent[]>>();
+    for await (const { key, value } of this.scan<CaseRecord>(`case:${projectId}:`)) {
+      const [, , caseId, part] = key.split(':');
+      if (!caseId) continue;
+      if (part === undefined) {
+        headers.set(caseId, value);
+      } else {
+        const existing = parts.get(caseId) ?? new Map<number, WorkflowEvent[]>();
+        existing.set(Number(part), value.events);
+        parts.set(caseId, existing);
+      }
+    }
+    const bundles: CaseBundle[] = [];
+    for (const [caseId, header] of headers) {
+      if (!header.case) continue;
+      const events = [...header.events];
+      // Reads only the parts this version wrote, so leftovers from a longer history are ignored.
+      for (let n = 1; n < (header.parts ?? 1); n += 1) events.push(...(parts.get(caseId)?.get(n) ?? []));
+      bundles.push({ case: header.case, events: canonicalizeEvents(events) });
+    }
+    return bundles;
+  }
+
+  async deleteCases(projectId: string, caseIds: ReadonlySet<string>): Promise<number> {
+    const keys: string[] = [];
+    for await (const { key } of this.scan<CaseRecord>(`case:${projectId}:`)) {
+      const caseId = key.split(':')[2];
+      if (caseId && caseIds.has(caseId)) keys.push(key);
+    }
+    await this.deleteKeys(keys);
+    return keys.length;
+  }
+
+  /** Removes everything stored for a project. */
+  async deleteProject(projectId: string): Promise<{ deletedKeys: number }> {
+    const keys = [`import:${projectId}`, `import-cancel:${projectId}`, `obs:${projectId}`, `recent:${projectId}`];
+    for await (const { key } of this.scan<CaseRecord>(`case:${projectId}:`)) keys.push(key);
+    await this.deleteKeys(keys);
+    return { deletedKeys: keys.length };
+  }
+
+  getJob(projectId: string): Promise<ImportJob | undefined> {
+    return this.kv.get<ImportJob>(`import:${projectId}`);
+  }
+  async putJob(job: ImportJob): Promise<void> {
+    await this.kv.set(`import:${job.projectId}`, job);
+  }
+
+  getSnapshot(projectId: string): Promise<ObservationSnapshot | undefined> {
+    return this.kv.get<ObservationSnapshot>(`obs:${projectId}`);
+  }
+  async putSnapshot(snapshot: ObservationSnapshot): Promise<void> {
+    await this.kv.set(`obs:${snapshot.projectId}`, snapshot);
+  }
+
+  async getRecent(projectId: string): Promise<RecentCandidate[]> {
+    return (await this.kv.get<RecentCandidate[]>(`recent:${projectId}`)) ?? [];
+  }
+  async putRecent(projectId: string, recent: readonly RecentCandidate[]): Promise<void> {
+    await this.kv.set(`recent:${projectId}`, recent);
+  }
+
+  /** Separate key, so a cancel request cannot be overwritten by a progress update. */
+  async requestCancel(projectId: string, jobId: string): Promise<void> {
+    await this.kv.set(`import-cancel:${projectId}`, jobId);
+  }
+  async isCancelRequested(projectId: string, jobId: string): Promise<boolean> {
+    return (await this.kv.get<string>(`import-cancel:${projectId}`)) === jobId;
+  }
+
+  getSalt(): Promise<string | undefined> {
+    return this.kv.getSecret(SALT_KEY);
+  }
+  createSalt(salt: string): Promise<void> {
+    return this.kv.createSecret(SALT_KEY, salt);
+  }
+
+  private async *scan<T>(prefix: string): AsyncGenerator<{ key: string; value: T }> {
+    let cursor: string | undefined;
+    do {
+      const page = await this.kv.query<T>(prefix, cursor);
+      yield* page.results;
+      cursor = page.nextCursor;
+    } while (cursor);
+  }
+
+  private async deleteKeys(keys: readonly string[]): Promise<void> {
+    for (let i = 0; i < keys.length; i += KV_BATCH_LIMIT) {
+      await this.kv.batchDelete(keys.slice(i, i + KV_BATCH_LIMIT));
+    }
+  }
+}
+
+function toRecords(projectId: string, bundle: CaseBundle): { key: string; value: CaseRecord }[] {
+  const key = `case:${projectId}:${bundle.case.caseId}`;
+  const groups: WorkflowEvent[][] = [[]];
+  let bytes = byteLength(bundle.case) + 64;
+  for (const event of bundle.events) {
+    const size = byteLength(event) + 1;
+    if (bytes + size > PART_BYTES && groups[groups.length - 1]!.length > 0) {
+      groups.push([]);
+      bytes = 64;
+    }
+    groups[groups.length - 1]!.push(event);
+    bytes += size;
+  }
+  return groups.map((events, index) =>
+    index === 0
+      ? { key, value: { case: bundle.case, events, parts: groups.length } }
+      : { key: `${key}:${index}`, value: { events } },
+  );
+}
+
+function byteLength(value: unknown): number {
+  return Buffer.byteLength(JSON.stringify(value), 'utf8');
+}

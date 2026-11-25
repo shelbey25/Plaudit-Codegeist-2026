@@ -1,0 +1,62 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
+
+const root = path.resolve(import.meta.dirname, '../..');
+const read = (file: string) => readFileSync(path.join(root, file), 'utf8');
+const sources = (dir: string): string[] =>
+  readdirSync(path.join(root, dir), { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.ts'))
+    .map((entry) => path.relative(root, path.join(entry.parentPath, entry.name)));
+
+const manifest = parse(read('manifest.yml'));
+
+describe('manifest', () => {
+  it('requests only the two scopes this milestone needs', () => {
+    expect(manifest.permissions.scopes).toEqual(['read:jira-work', 'storage:app']);
+  });
+  it('sends nothing outside Atlassian', () => {
+    expect(manifest.permissions.external).toBeUndefined();
+    expect(manifest.remotes).toBeUndefined();
+  });
+  it('maps every function to an export', () => {
+    const index = read('src/index.ts');
+    for (const fn of manifest.modules.function) {
+      expect(fn.key.length).toBeLessThanOrEqual(23);
+      const [file, name] = fn.handler.split('.');
+      expect(file).toBe('index');
+      expect(index).toMatch(new RegExp(`export (const|async function) ${name}\\b`));
+    }
+  });
+  it('uses the same queue name as the code', () => {
+    expect(read('src/index.ts')).toContain(`key: '${manifest.modules.consumer[0].queue}'`);
+  });
+});
+
+describe('module boundaries', () => {
+  it('keeps the workflow schema free of Jira concepts', () => {
+    const code = read('shared/schemas/workflow.ts').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(code).not.toMatch(/jira|issue|sprint|epic/i);
+  });
+  it('keeps the observation engine independent of the Jira integration', () => {
+    for (const file of ['observations', 'caseTimeline', 'dataQuality', 'statistics']) {
+      expect(read(`src/services/${file}.ts`)).not.toContain('integrations/jira');
+    }
+  });
+  it('keeps synthetic data and test doubles out of deployable code', () => {
+    for (const file of [...sources('src'), ...sources('shared')]) {
+      expect(read(file), file).not.toMatch(/fixtures\/|tests\//);
+    }
+  });
+  it('confines Forge SDK imports to adapters and the entry point', () => {
+    const allowed = ['src/index.ts', 'src/integrations/jira/forgeTransport.ts', 'src/storage/forgeKv.ts'];
+    for (const file of sources('src')) {
+      if (!allowed.includes(file)) expect(read(file), file).not.toContain("'@forge/");
+    }
+  });
+  it('never writes to Jira', () => {
+    const transport = read('src/integrations/jira/forgeTransport.ts');
+    expect(transport).not.toMatch(/'(PUT|DELETE|PATCH)'/);
+  });
+});

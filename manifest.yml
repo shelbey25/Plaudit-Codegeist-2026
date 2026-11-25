@@ -1,0 +1,40 @@
+# Plaudit Forge manifest.
+#
+# app.id below is a placeholder. `forge register` replaces it with the real ID.
+# Once registered, keep that ID: registering again disconnects stored data.
+modules:
+  jira:projectPage:
+    - key: plaudit-project-page
+      resource: plaudit-ui
+      resolver:
+        function: resolver
+      title: Plaudit
+      layout: blank
+  consumer:
+    - key: import-consumer
+      queue: plaudit-import
+      function: import-worker
+  function:
+    - key: resolver
+      handler: index.resolver
+    - key: import-worker
+      handler: index.importWorker
+      timeoutSeconds: 300
+resources:
+  - key: plaudit-ui
+    path: static/frontend/build
+permissions:
+  scopes:
+    # Issues, changelogs, statuses, project details, and permission checks.
+    - read:jira-work
+    # Forge hosted key-value storage.
+    - storage:app
+  content:
+    styles:
+      # Atlassian Design System components and charts set inline styles.
+      - unsafe-inline
+app:
+  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
+  runtime:
+    name: nodejs24.x
+    memoryMB: 512

@@ -1,0 +1,204 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ImportProgress, ObservationSnapshot, OverviewResponse } from '../../../shared/schemas/api';
+
+const invoke = vi.hoisted(() => vi.fn());
+vi.mock('@forge/bridge', () => ({ invoke, router: { open: vi.fn() }, view: { theme: { enable: vi.fn() } } }));
+vi.stubGlobal('__PLAUDIT_PREVIEW__', false);
+
+const { App } = await import('./App');
+
+const summary = { n: 40, mean: 7200, median: 5400, p90: 14400, min: 60, max: 20000 };
+const OPEN = { id: '1', name: 'Open', category: 'todo' as const };
+const DONE = { id: '5', name: 'Resolved', category: 'done' as const };
+
+const snapshot: ObservationSnapshot = {
+  schemaVersion: 1, projectId: '10042', projectKey: 'SUP', projectName: 'Support', sourceSystem: 'jira', importJobId: 'job-1',
+  generatedAt: '2026-11-25T12:00:00.000Z', window: { from: '2026-08-27T12:00:00.000Z', to: '2026-11-25T12:00:00.000Z' },
+  totals: { cases: 1234, casesCreated: 1200, casesCompleted: 1100, casesReopened: 12, openAtWindowEnd: 134, events: 5000, transitions: 3456, assignmentChanges: 700, distinctActors: 9 },
+  coverage: { earliestEvent: null, latestEvent: null, windowDays: 91, activeDays: 88 },
+  cycleTimeSeconds: summary,
+  states: [
+    { state: OPEN, caseVolume: 1234, visits: 1300, completedVisits: 1200, ongoingVisits: 34, reentries: 12, elapsedSeconds: summary },
+    { state: DONE, caseVolume: 1100, visits: 1112, completedVisits: 12, ongoingVisits: 1100, reentries: 12, elapsedSeconds: summary },
+  ],
+  transitions: [{ from: OPEN, to: DONE, count: 1100, cases: 1099, shareOfOutgoing: 1, elapsedSeconds: summary }],
+  weekly: [{ weekStart: '2026-11-23T00:00:00.000Z', arrivals: 5, completions: 4, openAtEnd: 134, partial: true }],
+  caseTypes: [{ name: 'Request', count: 1234 }], priorities: [{ name: 'Not set', count: 1234 }],
+  quality: {
+    warnings: [{ code: 'APP_VISIBILITY_GAP', severity: 'critical', message: 'Plaudit imported fewer issues than you can see.', affected: 60, total: 1294 }],
+    missing: [{ field: 'Priority', missing: 1234, total: 1234 }],
+  },
+};
+const job = (extra: Partial<ImportProgress> = {}): ImportProgress => ({
+  jobId: 'job-1', projectId: '10042', status: 'completed', phase: 'done', window: snapshot.window, expectedCases: 1234, importedCases: 1234,
+  importedEvents: 5000, skippedCases: 0, truncated: false, startedAt: '2026-11-25T11:59:00.000Z', heartbeatAt: '2026-11-25T12:00:00.000Z',
+  completedAt: '2026-11-25T12:00:00.000Z', waitingUntil: null, error: null, stalled: false, ...extra,
+});
+const overview = (extra: Partial<OverviewResponse> = {}): OverviewResponse => ({
+  project: { id: '10042', key: 'SUP', name: 'Support', typeKey: 'service_desk' },
+  permissions: { canView: true, canAdminister: true },
+  importJob: job(), snapshot,
+  monitoring: { status: 'historical_only', message: 'Live monitoring is not enabled in this version.' },
+  ...extra,
+});
+
+type Responder = unknown | ((payload: Record<string, unknown>) => unknown);
+function respond(responders: Record<string, Responder>) {
+  invoke.mockImplementation(async (name: string, payload: Record<string, unknown>) => {
+    const responder = responders[name] ?? [];
+    const data = typeof responder === 'function' ? (responder as (p: unknown) => unknown)(payload) : responder;
+    return data && typeof data === 'object' && 'ok' in data ? data : { ok: true, data };
+  });
+}
+const calls = (name: string) => invoke.mock.calls.filter(([n]) => n === name).map(([, payload]) => payload);
+
+beforeEach(() => {
+  invoke.mockReset();
+});
+
+describe('before any import', () => {
+  it('explains what will be read and lets an administrator import the last 90 days', async () => {
+    respond({ getOverview: overview({ importJob: null, snapshot: null }), beginImport: job({ status: 'queued', phase: 'queued' }) });
+    render(<App />);
+    expect(await screen.findByText(/No history imported for Support/)).toBeTruthy();
+    expect(screen.getByText(/does not read descriptions or comments/)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Import history' }));
+    expect(calls('beginImport')).toEqual([{ projectId: '10042', days: 90 }]);
+    expect(await screen.findByText('Waiting to start')).toBeTruthy();
+  });
+
+  it('does not let a non-administrator import or delete', async () => {
+    respond({ getOverview: overview({ importJob: null, snapshot: null, permissions: { canView: true, canAdminister: false } }) });
+    render(<App />);
+    expect(await screen.findByText(/Only a project administrator can import/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Import history' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.queryByRole('button', { name: /Delete Plaudit data/ })).toBeNull();
+  });
+});
+
+describe('observations', () => {
+  it('shows the numbers returned by the backend', async () => {
+    respond({ getOverview: overview() });
+    render(<App />);
+    for (const text of ['3,456', '1.5 h', '88 of 91 days', 'Plaudit imported fewer issues than you can see.']) {
+      expect((await screen.findAllByText(text, { exact: false })).length).toBeGreaterThan(0);
+    }
+    expect(screen.getByText(/This is not labor time/)).toBeTruthy();
+    expect(screen.getByText(/Live monitoring is not enabled/)).toBeTruthy();
+  });
+
+  it('says cycle time is unknown instead of showing zero', async () => {
+    respond({ getOverview: overview({ snapshot: { ...snapshot, cycleTimeSeconds: null } }) });
+    render(<App />);
+    expect(await screen.findByText('Unknown')).toBeTruthy();
+    expect(screen.getByText('No issue was completed')).toBeTruthy();
+  });
+
+  it('leaves done statuses out of time spent, since work does not wait there', async () => {
+    respond({ getOverview: overview() });
+    render(<App />);
+    const card = await screen.findByRole('region', { name: 'Time spent in each status' });
+    expect(within(card).getByText('Open')).toBeTruthy();
+    expect(within(card).queryByText('Resolved')).toBeNull();
+  });
+
+  it('offers the chart numbers as a table', async () => {
+    respond({ getOverview: overview() });
+    render(<App />);
+    const card = await screen.findByRole('region', { name: 'Created and completed' });
+    await userEvent.click(within(card).getByRole('button', { name: 'View as table' }));
+    expect(within(card).getByText('Partial')).toBeTruthy();
+  });
+
+  it('lists observed transitions on the second tab', async () => {
+    respond({ getOverview: overview(), getRecentTransitions: [{ eventId: 'e', caseKey: 'SUP-9', from: OPEN, to: DONE, timestamp: '2026-11-25T10:00:00.000Z', actorType: 'human' }] });
+    render(<App />);
+    await userEvent.click(await screen.findByRole('tab', { name: 'Observed workflow' }));
+    expect(await screen.findByText('SUP-9')).toBeTruthy();
+    expect(screen.getAllByText('1,100').length).toBeGreaterThan(0);
+  });
+});
+
+describe('import status', () => {
+  it('follows a running import and refreshes when it finishes', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let finished = false;
+      respond({
+        getOverview: () => (finished ? overview() : overview({ snapshot: null, importJob: job({ status: 'running', phase: 'fetching', importedCases: 300 }) })),
+        getImportProgress: () => {
+          finished = true;
+          return job();
+        },
+      });
+      render(<App />);
+      expect(await screen.findByText(/300 of about 1,234 issues/)).toBeTruthy();
+      await act(() => vi.advanceTimersByTimeAsync(2500));
+      expect(await screen.findByText('3,456')).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ['failed', job({ status: 'failed', error: { code: 'PROJECT_ACCESS_DENIED', message: 'Jira denied access.' } }), /Jira denied access/],
+    ['cancelled', job({ status: 'cancelled', importedCases: 100 }), /100 issues had been read/],
+    ['stalled', job({ status: 'running', stalled: true }), /stopped making progress/],
+    ['rate limited', job({ status: 'running', phase: 'fetching', waitingUntil: '2026-11-25T12:10:00.000Z' }), /Jira is limiting requests/],
+  ])('explains a %s import', async (_name, importJob, text) => {
+    respond({ getOverview: overview({ importJob }), getImportProgress: importJob });
+    render(<App />);
+    expect(await screen.findByText(text)).toBeTruthy();
+  });
+
+  it('allows a restart when an import has stalled', async () => {
+    respond({ getOverview: overview({ importJob: job({ status: 'running', stalled: true }) }) });
+    render(<App />);
+    expect((await screen.findByRole('button', { name: 'Import again' })).hasAttribute('disabled')).toBe(false);
+  });
+});
+
+describe('errors and deletion', () => {
+  it('shows a backend error and can retry', async () => {
+    let fail = true;
+    respond({ getOverview: () => (fail ? { ok: false, error: { code: 'PROJECT_ACCESS_DENIED', message: 'You do not have access.' } } : overview()) });
+    render(<App />);
+    expect(await screen.findByText('You do not have access.')).toBeTruthy();
+    fail = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('3,456')).toBeTruthy();
+  });
+
+  it('survives an unreachable backend', async () => {
+    invoke.mockRejectedValue(new Error('network'));
+    render(<App />);
+    expect(await screen.findByText(/could not reach its backend/)).toBeTruthy();
+  });
+
+  it('reports a rejected import without losing the page', async () => {
+    respond({ getOverview: overview(), beginImport: { ok: false, error: { code: 'IMPORT_ALREADY_RUNNING', message: 'An import is already running.' } } });
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Import again' }));
+    expect(await screen.findByText('An import is already running.')).toBeTruthy();
+    expect(screen.getByText('3,456')).toBeTruthy();
+  });
+
+  it('deletes only after confirmation', async () => {
+    let deleted = false;
+    respond({
+      getOverview: () => (deleted ? overview({ snapshot: null, importJob: null }) : overview()),
+      deleteProjectData: () => {
+        deleted = true;
+        return { deletedKeys: 3 };
+      },
+    });
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: /Delete Plaudit data/ }));
+    expect(calls('deleteProjectData')).toHaveLength(0);
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete data' }));
+    await waitFor(() => expect(calls('deleteProjectData')).toEqual([{ projectId: '10042' }]));
+    expect(await screen.findByText(/No history imported/)).toBeTruthy();
+  });
+});
