@@ -7,6 +7,7 @@ import { JiraClient } from './integrations/jira/client';
 import { ForgeJiraTransport } from './integrations/jira/forgeTransport';
 import { dispatch } from './resolvers/dispatch';
 import { handlers, type HandlerDeps, type HandlerName } from './resolvers/handlers';
+import { runAction, type ActionName, type ActionPayload } from './rovo/actions';
 import type { ImportMessage } from './services/importJob';
 import type { ImportDeps } from './services/importService';
 import { ForgeKv } from './storage/forgeKv';
@@ -61,3 +62,11 @@ export async function importWorker(
     });
   }
 }
+
+/** Rovo agent tools. Each one runs as the person chatting. */
+const action = (name: ActionName) => (payload: ActionPayload) =>
+  runAction(name, { store, userClient: new JiraClient(new ForgeJiraTransport('user'), { maxInlineWaitSeconds: 5 }) }, payload ?? {});
+export const getWorkflowSummary = action('summary');
+export const getTimeByStatus = action('timeByStatus');
+export const getTransitions = action('transitions');
+export const getWeeklyFlow = action('weeklyFlow');

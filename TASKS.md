@@ -51,9 +51,9 @@ Depends on: nothing. Spec: FR-001, FR-003, parts of FR-005 and FR-024, §5, §17
 | 1.8 | Project access control | 1.3 | Every resolver checks the invoking user. Import and delete need project admin | [x] |
 | 1.9 | Observation and data-quality service | 1.4 | Transitions, elapsed times, reopenings, coverage, and warnings match hand-computed fixtures | [x] |
 | 1.10 | Custom UI dashboard | 1.7 to 1.9 | Import, progress, observations, and quality render. Empty, error, and loading states exist. Light and dark | [x] |
-| 1.11 | Manifest, least-privilege scopes | 1.7 | `forge lint` passes | [~] client-side rules pass; full `forge lint` needs a login |
+| 1.11 | Manifest, least-privilege scopes | 1.7 | `forge lint` passes | [x] full `forge lint` passes; eligible for Runs on Atlassian |
 | 1.12 | Import at least 500 issues end to end (synthetic API responses) | 1.7 | Integration test asserts exact counts | [x] |
-| 1.13 | Register, deploy, install on a real site | 1.11 | App opens in a Jira project and imports real issues | [!] needs an Atlassian login |
+| 1.13 | Register, deploy, install on a real site | 1.11 | App opens in a Jira project and imports real issues | [~] first live import completed without errors on Nov 25 (one page, so at most 100 issues); counts still to be compared with Jira |
 
 ## M2: Demonstration data (P0, time critical)
 
@@ -61,6 +61,7 @@ Depends on: 1.13 for verification only. Spec §19.
 
 | ID | Task | Acceptance criteria | Status |
 |---|---|---|---|
+| 2.0 | Check whether the seeded data on a Forge demo site includes service issues with realistic, backdated changelogs | Written finding. If yes, 2.1 may be unnecessary | [ ] |
 | 2.1 | Seeder that creates issues and transitions **in real time** in an authorized dev project over about three weeks | Real changelogs with real timestamps. Every issue labelled `plaudit-demo-data` | [ ] |
 | 2.2 | Deterministic synthetic generator (500 to 1,000 issues, six categories, escalation, review, reopening) | Same seed gives identical output. Labelled as demonstration data everywhere it appears | [ ] |
 | 2.3 | In-app "Load demonstration dataset" for judges with an empty site | Distinct source system `demo`. Persistent banner. Removable. Uses the same normalizer output and pipeline | [ ] |
@@ -122,7 +123,7 @@ Depends on: M5. Spec: FR-018 to FR-021, Pages 4 to 6.
 | 7b | Monte Carlo intervals, sensitivity, break-even (FR-017, FR-022) | M6 | [ ] |
 | 7c | Chronological backtest and data confidence (FR-023, FR-024) | M4 | [ ] |
 | 7d | Historical task replay with measured latency (FR-011, FR-012) | M5, G2 | [ ] |
-| 7e | Rovo agent "Plaudit Analyst", read-only actions (§5) | M6 | [ ] |
+| 7e | Rovo agent "Plaudit Analyst", read-only actions (§5). Built over observations and deployed (development 2.1.0). Still to do: test in Rovo chat with imported data; add simulation-result actions after M6, and update the prompt rule that says no simulation exists | M6 | [~] |
 
 ## M8: Hardening and submission (P0)
 
@@ -144,10 +145,12 @@ Confluence, Teamwork Graph, Atlassian MCP tools, Marketplace listing, multiple i
 
 | # | Issue | Owner |
 |---|---|---|
-| O1 | Forge CLI is not installed or configured on the development machine, so 1.13 has not been done | Product lead |
-| O2 | Forge CLI 16 requires Node 24.22.1 or later. The installed Node is 24.11.0 | Product lead |
+| O1 | A live import completed on one-atlas-cuve.atlassian.net. Its counts still have to be compared with a Jira search | Product lead |
+| O9 | Import logs say a step finished but not how many issues were imported or skipped, so a schema mismatch could go unnoticed in the logs. Log counts only, never content | Engineering |
+| O2 | The installed Node 24.11.0 is below the Forge CLI minimum. Run `nvm install 24` before using the CLI directly | Product lead |
 | O3 | G1 hosting decision | Product lead |
 | O4 | Workspace folder name contains a space. Local tools and the Forge bundler work; confirm with `forge deploy` | Engineering |
 | O5 | Live Jira response shapes are validated against published schemas only. Confirm on a real site, especially bulk changelog `created` and `accountType` | Engineering |
 | O6 | Main UI bundle is 1.3 MB (379 KB compressed). Split charts and tables before M6 | Frontend |
+| O8 | Forge's free monthly allowance is 0.1 GB of KVS writes and 0.1 GB of reads per app, then $1.09 and $0.055 per GB ([pricing](https://developer.atlassian.com/platform/forge/forge-platform-pricing/)). A 5,000-issue import writes about 20 MB. Skip unchanged cases on re-import | Engineering |
 | O7 | At 5,000 issues stored data is about 20 MB, near half the per-minute KVS read limit per full scan. Engines must reuse stored results | Engineering |

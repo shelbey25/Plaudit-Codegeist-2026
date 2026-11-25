@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img" aria-label="Plaudit Analyst">
+  <rect width="48" height="48" rx="12" fill="#1868db"/>
+  <path d="M11 33l8-10 7 6 11-14" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="37" cy="15" r="4" fill="#fff"/>
+</svg>

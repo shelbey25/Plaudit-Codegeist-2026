@@ -17,4 +17,8 @@ export const view = {
     },
   },
 };
+export const rovo = {
+  isEnabled: async () => true,
+  open: async (payload: unknown) => console.info('preview: would open Rovo', payload),
+};
 export const router = { open: async (url: string) => console.info('preview: would open', url) };

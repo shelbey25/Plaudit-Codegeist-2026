@@ -10,6 +10,82 @@ modules:
         function: resolver
       title: Plaudit
       layout: blank
+  rovo:agent:
+    - key: plaudit-analyst
+      name: Plaudit Analyst
+      description: Explains how work moves through a Jira project, using measurements calculated by Plaudit. Read-only.
+      icon: resource:plaudit-ui;agent.svg
+      prompt: resource:agent-resource;prompt.txt
+      conversationStarters:
+        - Where does time accumulate in this project?
+        - How long does it take to finish a request?
+        - Is our backlog growing or shrinking?
+        - How far can I trust this data?
+      actions:
+        - get-workflow-summary
+        - get-time-by-status
+        - get-transitions
+        - get-weekly-flow
+  action:
+    # Every action is GET: the agent can read Plaudit's results and nothing else.
+    - key: get-workflow-summary
+      name: Get workflow summary
+      function: rovo-summary
+      actionVerb: GET
+      description: |
+        Returns measured totals for a Jira project: issues created, completed, open, and reopened,
+        cycle time, issue types, and data quality warnings. Use for questions about volume,
+        speed, rework, or how reliable the data is.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: The Jira project key, for example SUP. Leave empty to use the project being viewed.
+    - key: get-time-by-status
+      name: Get time by status
+      function: rovo-time
+      actionVerb: GET
+      description: |
+        Returns measured elapsed time in each status and each status's share of all measured open
+        time. Use for questions about delays, waiting, or bottlenecks.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: The Jira project key, for example SUP. Leave empty to use the project being viewed.
+    - key: get-transitions
+      name: Get status transitions
+      function: rovo-transitions
+      actionVerb: GET
+      description: |
+        Returns how often issues moved between statuses and how long they spent before moving.
+        Use for questions about routes, handoffs between statuses, or rework loops.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: The Jira project key, for example SUP. Leave empty to use the project being viewed.
+        fromStatus:
+          title: From status
+          type: string
+          required: false
+          description: Only return transitions out of this status, by exact name.
+    - key: get-weekly-flow
+      name: Get weekly flow
+      function: rovo-weekly
+      actionVerb: GET
+      description: |
+        Returns issues created, completed, and open at the end of each week. Use for questions
+        about trends or whether the backlog is growing.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: The Jira project key, for example SUP. Leave empty to use the project being viewed.
   consumer:
     - key: import-consumer
       queue: plaudit-import
@@ -20,7 +96,17 @@ modules:
     - key: import-worker
       handler: index.importWorker
       timeoutSeconds: 300
+    - key: rovo-summary
+      handler: index.getWorkflowSummary
+    - key: rovo-time
+      handler: index.getTimeByStatus
+    - key: rovo-transitions
+      handler: index.getTransitions
+    - key: rovo-weekly
+      handler: index.getWeeklyFlow
 resources:
+  - key: agent-resource
+    path: resources/agent
   - key: plaudit-ui
     path: static/frontend/build
 permissions:
@@ -34,7 +120,7 @@ permissions:
       # Atlassian Design System components and charts set inline styles.
       - unsafe-inline
 app:
-  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
+  id: ari:cloud:ecosystem::app/02e1741d-08d2-4a53-a64b-8aeaab0cd67b
   runtime:
     name: nodejs24.x
     memoryMB: 512

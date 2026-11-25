@@ -1,0 +1,94 @@
+import type { ObservationSnapshot, ProjectSummary } from '../../shared/schemas/api';
+import { JiraApiError, type JiraClient } from '../integrations/jira/client';
+import { isPlatformError } from '../resolvers/dispatch';
+import { requireView } from '../security/access';
+import { AppError, toApiError } from '../services/errors';
+import { isActive } from '../services/importJob';
+import type { WorkflowStore } from '../storage/workflowStore';
+import { envelope, plain, summaryView, timeByStatusView, transitionsView, weeklyFlowView } from './present';
+
+/**
+ * Tools the Rovo agent calls. All read-only, all acting as the person chatting.
+ * Inputs are written by a language model, so they are validated and never used
+ * to decide access.
+ */
+export interface ActionDeps {
+  store: WorkflowStore;
+  userClient: JiraClient;
+}
+
+export interface ActionPayload {
+  projectKey?: unknown;
+  fromStatus?: unknown;
+  context?: { jira?: { projectKey?: unknown; projectId?: unknown } };
+}
+
+const PROJECT_KEY = /^[A-Z][A-Z0-9_]{1,49}$/;
+const PROJECT_ID = /^\d{1,19}$/;
+const CHOICES = 10;
+
+type View = (snapshot: ObservationSnapshot, payload: ActionPayload) => object;
+
+const views = {
+  summary: summaryView,
+  timeByStatus: timeByStatusView,
+  transitions: (snapshot, payload) =>
+    transitionsView(snapshot, typeof payload.fromStatus === 'string' ? payload.fromStatus.slice(0, 200) : undefined),
+  weeklyFlow: weeklyFlowView,
+} satisfies Record<string, View>;
+export type ActionName = keyof typeof views;
+
+export async function runAction(name: ActionName, deps: ActionDeps, payload: ActionPayload): Promise<object> {
+  try {
+    const project = await resolveProject(deps, payload);
+    if (!project) {
+      const choices = await deps.userClient.searchProjects('', CHOICES);
+      return {
+        status: 'PROJECT_NEEDED',
+        message: 'Ask which project to analyze.',
+        projectsThisUserCanSee: choices.map((p) => `${plain(p.name)} (${p.key})`),
+      };
+    }
+    await requireView(deps.userClient, project.id);
+
+    const [snapshot, job] = await Promise.all([deps.store.getSnapshot(project.id), deps.store.getJob(project.id)]);
+    if (!snapshot) {
+      return {
+        status: 'NO_DATA',
+        message:
+          job && isActive(job)
+            ? 'History is being imported now. No results exist yet.'
+            : 'No history has been imported. A project administrator can import it on the Plaudit page in this project.',
+      };
+    }
+    return {
+      status: 'OK',
+      ...envelope(snapshot),
+      ...(job && isActive(job) ? { importNote: 'A newer import is running, so these results may soon change.' } : {}),
+      result: views[name](snapshot, payload),
+    };
+  } catch (error) {
+    // Forge must see this one to ask the person for consent.
+    if (isPlatformError(error)) throw error;
+    const { code, message } = toApiError(error);
+    if (code === 'INTERNAL') console.error(JSON.stringify({ msg: 'action failed', name, error: error instanceof Error ? error.name : 'unknown' }));
+    return { status: 'ERROR', code, message };
+  }
+}
+
+/** The key the model extracted, or the project the person is looking at. Read as that person. */
+async function resolveProject(deps: ActionDeps, payload: ActionPayload): Promise<ProjectSummary | null> {
+  const requested = typeof payload.projectKey === 'string' ? payload.projectKey.trim().toUpperCase() : '';
+  const { projectKey, projectId } = payload.context?.jira ?? {};
+  const viewed = [projectId, projectKey].map((value) => String(value ?? '')).find((value) => PROJECT_ID.test(value) || PROJECT_KEY.test(value));
+  const target = PROJECT_KEY.test(requested) ? requested : viewed;
+  if (!target) return null;
+  try {
+    return await deps.userClient.getProject(target);
+  } catch (error) {
+    if (error instanceof JiraApiError && [400, 403, 404].includes(error.status)) {
+      throw new AppError('PROJECT_ACCESS_DENIED', 'That project does not exist, or you do not have access to it.');
+    }
+    throw error;
+  }
+}

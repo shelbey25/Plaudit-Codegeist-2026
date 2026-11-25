@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ImportProgress, ObservationSnapshot, OverviewResponse } from '../../../shared/schemas/api';
 
 const invoke = vi.hoisted(() => vi.fn());
-vi.mock('@forge/bridge', () => ({ invoke, router: { open: vi.fn() }, view: { theme: { enable: vi.fn() } } }));
+const rovo = vi.hoisted(() => ({ isEnabled: vi.fn(), open: vi.fn() }));
+vi.mock('@forge/bridge', () => ({ invoke, rovo, router: { open: vi.fn() }, view: { theme: { enable: vi.fn() } } }));
 vi.stubGlobal('__PLAUDIT_PREVIEW__', false);
 
 const { App } = await import('./App');
@@ -56,6 +57,8 @@ const calls = (name: string) => invoke.mock.calls.filter(([n]) => n === name).ma
 
 beforeEach(() => {
   invoke.mockReset();
+  rovo.isEnabled.mockReset().mockResolvedValue(false);
+  rovo.open.mockReset().mockResolvedValue(undefined);
 });
 
 describe('before any import', () => {
@@ -200,5 +203,38 @@ describe('errors and deletion', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Delete data' }));
     await waitFor(() => expect(calls('deleteProjectData')).toEqual([{ projectId: '10042' }]));
     expect(await screen.findByText(/No history imported/)).toBeTruthy();
+  });
+});
+
+describe('Rovo', () => {
+  it('opens the Plaudit agent about this project', async () => {
+    rovo.isEnabled.mockResolvedValue(true);
+    respond({ getOverview: overview() });
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Ask Plaudit Analyst' }));
+    expect(rovo.open).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'forge', agentKey: 'plaudit-analyst', agentName: 'Plaudit Analyst', prompt: expect.stringContaining('SUP') }),
+    );
+  });
+
+  it.each([
+    ['is turned off', () => rovo.isEnabled.mockResolvedValue(false)],
+    ['cannot be checked', () => rovo.isEnabled.mockRejectedValue(new Error('unsupported'))],
+    ['throws', () => rovo.isEnabled.mockImplementation(() => { throw new Error('no bridge'); })],
+  ])('leaves the dashboard working when Rovo %s', async (_name, arrange) => {
+    arrange();
+    respond({ getOverview: overview() });
+    render(<App />);
+    expect(await screen.findByText('3,456')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Ask Plaudit Analyst' })).toBeNull();
+  });
+
+  it('explains where to find the agent if chat will not open', async () => {
+    rovo.isEnabled.mockResolvedValue(true);
+    rovo.open.mockRejectedValue(new Error('x'));
+    respond({ getOverview: overview() });
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Ask Plaudit Analyst' }));
+    expect(await screen.findByText(/find Plaudit Analyst in the Rovo chat panel/)).toBeTruthy();
   });
 });

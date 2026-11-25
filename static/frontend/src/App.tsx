@@ -3,6 +3,7 @@ import SectionMessage from '@atlaskit/section-message';
 import Spinner from '@atlaskit/spinner';
 import Tabs, { Tab, TabList, TabPanel } from '@atlaskit/tabs';
 import { useState } from 'react';
+import { AskAnalyst } from './components/AskAnalyst';
 import { DeleteDataDialog } from './components/DeleteDataDialog';
 import { ImportControls } from './components/ImportControls';
 import { ImportStatus } from './components/ImportStatus';
@@ -53,6 +54,7 @@ export function App() {
             hasData={snapshot !== null}
             onImport={(range) => attempt(async () => setImportJob(await api.startImport({ projectId: project!.id, ...range })))}
           />
+          {snapshot && <AskAnalyst projectKey={snapshot.projectKey} onError={setActionError} />}
         </div>
       </header>
 

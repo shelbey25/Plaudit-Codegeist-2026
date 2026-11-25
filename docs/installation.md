@@ -3,20 +3,31 @@
 ## Requirements
 
 - Node 24.22.1 or later (Forge CLI 16 requires `^22.23.4 || ^24.22.1 || >=26.12.1`)
-- A free [Atlassian cloud developer site](https://developer.atlassian.com/platform/forge/getting-started/) with Jira Service Management or Jira
-- Site administrator access on that site
+- A free Atlassian account
+- An Atlassian site you administer, either:
+  - a [demo site](https://developer.atlassian.com/platform/forge/provision-a-demo-development-site/) from `forge site provision` (only available after `forge login`): seeded data, enterprise Jira Service Management and Rovo, active for 90 days by default, or
+  - a [traditional developer site](http://go.atlassian.com/cloud-dev): Jira Service Management is limited to 1 agent
+
+## Create the API token
+
+1. Open <https://id.atlassian.com/manage-profile/security/api-tokens>.
+2. Select **Create API token with scopes**, name it, and choose an expiry after judging ends (February 3, 2027).
+3. Select **Forge** as the app and keep the default scopes.
+4. Create and copy the token. Paste it only into the `forge login` prompt. Never commit or share it.
 
 ## First-time setup
 
 ```bash
 nvm install 24 && nvm use 24
 npm install -g @forge/cli
-forge login                     # needs an Atlassian API token
+forge login                     # your Atlassian email, then the scoped token
 npm run install:all
 forge register plaudit          # once only: writes the real app ID into manifest.yml
 ```
 
 Commit the changed `manifest.yml`. Do not run `forge register` again: a new ID disconnects stored data.
+
+**Already done:** Plaudit is registered (the ID is in `manifest.yml`) in the Developer Space "Plaudit". Skip `forge register`.
 
 ## Deploy and install
 
@@ -24,7 +35,7 @@ Commit the changed `manifest.yml`. Do not run `forge register` again: a new ID d
 npm run verify
 forge lint
 forge deploy
-forge install                   # choose Jira, then enter your site URL
+forge install --demo-site       # or: forge install, choose Jira, enter your site URL
 ```
 
 Build before every deploy. The manifest serves `static/frontend/build`.
@@ -49,6 +60,7 @@ Then open an issue's history and compare it with **Observed workflow > Latest tr
 
 | Message | Cause |
 |---|---|
+| An unexpected error occurred, right after creating a demo site | The site is still settling. Wait a minute and run the install again |
 | Plaudit cannot browse this project | The app's account lacks Browse Projects. Give apps access in the project's permissions |
 | Plaudit imported fewer issues than you can see | Issue security hides some issues from the app |
 | Only project administrators can import | Your account lacks Administer Projects |

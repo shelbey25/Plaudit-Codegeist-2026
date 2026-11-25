@@ -71,7 +71,7 @@ export class FakeJira implements JiraTransport {
         });
       }
       case 'getProject':
-        return call.projectId === this.project.project.id ? respond(200, this.project.project) : respond(404, {});
+        return [this.project.project.id, this.project.project.key].includes(call.projectId) ? respond(200, this.project.project) : respond(404, {});
       case 'searchProjects':
         return respond(200, { values: [this.project.project], isLast: true });
       case 'projectStatuses':

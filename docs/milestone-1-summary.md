@@ -6,7 +6,7 @@ November 25, 2026. 27 days to the deadline (December 22, 12:00 pm Pacific).
 
 Plaudit is a complete Forge app that imports Jira issues and changelogs, turns them into vendor-neutral workflow events, and shows workflow observations in a React dashboard.
 
-**It has not yet run inside Jira.** Deploying needs an Atlassian login, which this machine does not have. Everything up to that step is built and tested. The remaining step is in [installation.md](installation.md).
+**Deployed to the development environment and installed on a Forge demo site on November 25.** The full `forge lint` passes and Forge reports the app eligible for Runs on Atlassian. No real issues have been imported yet, so live Jira responses are still unverified. See [installation.md](installation.md).
 
 ## What works
 
@@ -28,7 +28,7 @@ Plaudit is a complete Forge app that imports Jira issues and changelogs, turns t
 | Deliberately broken logic | 21 of 21 changes caught by tests |
 | 600 synthetic issues end to end | Counts match the generator's own totals |
 | 5,000 synthetic issues | Completes; slowest step 149 ms, excluding network |
-| Forge manifest validator, bundler, client-side lint | Pass, with a broken manifest as a control |
+| Forge manifest validator, bundler, full lint, deploy, install | Pass, with a broken manifest as a control |
 | Jira operations in Atlassian's OpenAPI document | 8 of 8, none deprecated |
 | Production UI in a browser under a strict content policy | Renders; contacts no outside hosts |
 
@@ -44,7 +44,7 @@ Tests use synthetic API responses shaped like Jira's published schemas. No live 
 
 ## What remains incomplete
 
-- Register, deploy, install, and full `forge lint` (needs a login)
+- The first real import, checked against a Jira search
 - SLA, request types, worklogs, comments, and issue links
 - Live monitoring. The app says it is off
 - Bottlenecks, workflow graph, simulation, technology profiles, finance, Rovo
@@ -58,7 +58,7 @@ Tests use synthetic API responses shaped like Jira's published schemas. No live 
 
 ## Next
 
-1. Deploy and compare an import with a Jira search (about 30 minutes with a login).
+1. Run the first import on the demo site and compare it with a Jira search.
 2. Start **M2, demonstration data**, the same day.
 3. Build **M3, workflow reconstruction and Explorer**.
 

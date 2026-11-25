@@ -26,4 +26,4 @@ To run it in Jira, follow [docs/installation.md](docs/installation.md).
 | `fixtures/` | Synthetic data generator for tests and preview, never deployed |
 | `tests/` | Unit and integration tests |
 | `simulation/` | Reserved for milestone 4 |
-| `docs/` | [Architecture](docs/architecture.md), [assumptions](docs/assumptions.md), [installation](docs/installation.md), [milestone 1 summary](docs/milestone-1-summary.md) |
+| `docs/` | [Architecture](docs/architecture.md), [assumptions](docs/assumptions.md), [installation](docs/installation.md), [demo site setup](docs/demo-site-setup.md), [milestone 1 summary](docs/milestone-1-summary.md) |
