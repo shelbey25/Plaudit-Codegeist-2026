@@ -183,11 +183,85 @@ export interface RecentTransition {
   actorType: string;
 }
 
+export type GroupKind = 'tag' | 'type';
+
+/** A set of cases that can be viewed on its own. */
+export interface GroupSummary {
+  id: string;
+  kind: GroupKind;
+  name: string;
+  cases: number;
+}
+
+export interface GroupIndex {
+  importJobId: string;
+  groups: GroupSummary[];
+  /** Less common groups left out by the limit. */
+  omitted: number;
+}
+
+export interface NamedState {
+  name: string;
+  category: StateCategory;
+}
+
+/** One route that completed cases took, from creation to done. */
+export interface PathVariant {
+  path: NamedState[];
+  cases: number;
+  /** Share of completed cases in the group. */
+  share: number;
+  cycleTimeSeconds: DistributionSummary | null;
+}
+
+export interface PathSummary {
+  completedCases: number;
+  distinctPaths: number;
+  /** Most common first. */
+  variants: PathVariant[];
+}
+
+export interface GroupDetail {
+  group: GroupSummary;
+  snapshot: ObservationSnapshot;
+}
+
+export interface LifecycleStep {
+  state: NamedState;
+  /** Null when the time is unknown, or the step is the final one. */
+  seconds: number | null;
+  ongoing: boolean;
+}
+
+export interface CaseLifecycle {
+  caseKey: string;
+  caseType: string | null;
+  tags: string[];
+  createdAt: string;
+  completedAt: string | null;
+  /** Creation to completion, or to the end of the window while still open. */
+  totalSeconds: number | null;
+  reopened: boolean;
+  /** False when the recorded history contradicts itself. */
+  reliable: boolean;
+  steps: LifecycleStep[];
+}
+
+export interface LifecyclePage {
+  items: CaseLifecycle[];
+  nextOffset: number | null;
+  total: number;
+  /** With the first page only. */
+  paths: PathSummary | null;
+}
+
 export interface OverviewResponse {
   project: ProjectSummary;
   permissions: ProjectPermissions;
   importJob: ImportProgress | null;
   snapshot: ObservationSnapshot | null;
+  /** Null when the stored import predates tags. */
+  groups: GroupIndex | null;
   monitoring: { status: 'historical_only'; message: string };
 }
 

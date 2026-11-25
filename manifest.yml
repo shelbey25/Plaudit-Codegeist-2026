@@ -42,6 +42,11 @@ modules:
           type: string
           required: false
           description: The Jira project key, for example SUP. Leave empty to use the project being viewed.
+        tag:
+          title: Tag or work type
+          type: string
+          required: false
+          description: Only cover tasks with this Jira label or work type, for example booking-client. Leave empty for all tasks.
     - key: get-time-by-status
       name: Get time by status
       function: rovo-time
@@ -55,6 +60,11 @@ modules:
           type: string
           required: false
           description: The Jira project key, for example SUP. Leave empty to use the project being viewed.
+        tag:
+          title: Tag or work type
+          type: string
+          required: false
+          description: Only cover tasks with this Jira label or work type, for example booking-client. Leave empty for all tasks.
     - key: get-transitions
       name: Get status transitions
       function: rovo-transitions
@@ -68,6 +78,11 @@ modules:
           type: string
           required: false
           description: The Jira project key, for example SUP. Leave empty to use the project being viewed.
+        tag:
+          title: Tag or work type
+          type: string
+          required: false
+          description: Only cover tasks with this Jira label or work type, for example booking-client. Leave empty for all tasks.
         fromStatus:
           title: From status
           type: string
@@ -86,6 +101,11 @@ modules:
           type: string
           required: false
           description: The Jira project key, for example SUP. Leave empty to use the project being viewed.
+        tag:
+          title: Tag or work type
+          type: string
+          required: false
+          description: Only cover tasks with this Jira label or work type, for example booking-client. Leave empty for all tasks.
   consumer:
     - key: import-consumer
       queue: plaudit-import

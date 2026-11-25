@@ -1,5 +1,5 @@
 import { formatCount, formatDuration, formatPercent } from '../../shared/format';
-import type { DistributionSummary, ObservationSnapshot } from '../../shared/schemas/api';
+import type { DistributionSummary, GroupSummary, ObservationSnapshot } from '../../shared/schemas/api';
 
 /**
  * Turns a stored snapshot into what the agent may say. Figures are formatted
@@ -13,15 +13,18 @@ export const NO_SIMULATION_NOTE =
 
 export interface AgentEnvelope {
   project: string;
+  /** Which tasks the figures cover. */
+  scope: string;
   period: string;
   lastSynchronized: string;
   dataWarnings: string[];
   rules: string[];
 }
 
-export function envelope(snapshot: ObservationSnapshot): AgentEnvelope {
+export function envelope(snapshot: ObservationSnapshot, group: GroupSummary | null): AgentEnvelope {
   return {
     project: `${plain(snapshot.projectName)} (${plain(snapshot.projectKey)})`,
+    scope: group ? `Only tasks with the ${group.kind === 'tag' ? 'tag' : 'work type'} "${plain(group.name)}"` : 'All tasks in the project',
     period: `${snapshot.window.from.slice(0, 10)} to ${snapshot.window.to.slice(0, 10)}`,
     lastSynchronized: snapshot.generatedAt,
     dataWarnings: snapshot.quality.warnings

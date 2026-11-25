@@ -36,7 +36,7 @@ Forge SDK imports are confined to `src/index.ts`, `forgeTransport.ts`, and `forg
 
 **ADR-005. An import covers everything active in the window.** The query is `created <= to AND (updated >= from OR statusCategory != Done)`. Selecting by creation date would drop older issues that were worked on during the window and make durations look shorter. Bounds are epoch milliseconds, because quoted JQL dates depend on the caller's time zone.
 
-**ADR-006. Personal data stays out.** Summaries, descriptions, comments, reporters, names, and emails are not requested. Account IDs become HMAC-SHA256 pseudonyms with a random per-installation salt kept in Forge's encrypted secret store. Response validation drops unlisted fields.
+**ADR-006. Personal data stays out.** Summaries, descriptions, comments, reporters, names, and emails are not requested. Account IDs become HMAC-SHA256 pseudonyms with a random per-installation salt kept in Forge's encrypted secret store. Response validation drops unlisted fields. Jira labels are stored as written, because they are how teams classify work. A team that labels issues with people's names would therefore store those names; deleting project data removes them.
 
 **ADR-007. Simulation hosting (proposed, decision G1).** Forge Containers run SimPy on Atlassian infrastructure but are in Preview and bill reserved capacity per region with no free allowance. Railway is permitted by the rules, but sends workflow data outside Atlassian and must stay up through judging, January 5 to February 3. A TypeScript engine in a Forge queue worker needs no infrastructure or egress and has 15 minutes per invocation. Proposal: TypeScript in the app, with SimPy as an independent reference in CI. The specification allows "SimPy or an equivalent engine".
 
@@ -47,6 +47,8 @@ Forge SDK imports are confined to `src/index.ts`, `forgeTransport.ts`, and `forg
 **ADR-010. The agent reads, code calculates.** Plaudit Analyst has four GET actions over the stored observation snapshot. Each runs as the person chatting and repeats the same view check as the dashboard. Model-written inputs are validated and never decide access. Figures arrive already formatted, so the model has nothing to calculate, and every response carries the rules that durations are not labor time and that no simulation exists. Results contain aggregates only: no issue keys and no people. The prompt adds guardrails, but the limits that matter are enforced in code.
 
 **ADR-011. Layout follows the card, not the window.** Jira's sidebar and the Rovo panel shrink the app without changing the screen size, so sizing uses CSS container queries. Tables become labelled rows when their card is narrow, with explicit ARIA roles, instead of hiding columns or scrolling sideways.
+
+**ADR-012. Tags are calculated once per import.** At the end of each import Plaudit calculates results for the 100 most used labels and 20 most used work types, plus the most common completed routes for each. Picking a tag reads one stored record instead of every case. Each task's lifecycle is built on demand, 25 tasks at a time, from one batch read and one permission check. Only one tag can be selected at a time; combining tags would need on-demand calculation.
 
 ## Deviations from the specification
 

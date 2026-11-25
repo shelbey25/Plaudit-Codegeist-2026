@@ -19,11 +19,20 @@ export function computeObservations(
   job: ImportJob,
   generatedAt: string,
 ): ObservationSnapshot {
+  return summarizeObserved(selectObserved(bundles, job), job, generatedAt);
+}
+
+export interface ObservedCase {
+  bundle: CaseBundle;
+  timeline: Timeline;
+}
+
+/** Cases that were part of operations during the window, replayed to its end. */
+export function selectObserved(bundles: readonly CaseBundle[], job: ImportJob): ObservedCase[] {
   const from = Date.parse(job.window.from);
   const to = Date.parse(job.window.to);
   const inWindow = (at: number) => at >= from && at <= to;
-
-  const observed: { bundle: CaseBundle; timeline: Timeline }[] = [];
+  const observed: ObservedCase[] = [];
   for (const bundle of bundles) {
     const timeline = buildTimeline(bundle, to);
     if (!timeline) continue;
@@ -34,6 +43,13 @@ export function computeObservations(
       timeline.transitions.some((transition) => inWindow(transition.at));
     if (active) observed.push({ bundle, timeline });
   }
+  return observed;
+}
+
+export function summarizeObserved(observed: readonly ObservedCase[], job: ImportJob, generatedAt: string): ObservationSnapshot {
+  const from = Date.parse(job.window.from);
+  const to = Date.parse(job.window.to);
+  const inWindow = (at: number) => at >= from && at <= to;
 
   const states = new Map<string, {
     state: StateRef;

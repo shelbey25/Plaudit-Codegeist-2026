@@ -55,6 +55,16 @@ Depends on: nothing. Spec: FR-001, FR-003, parts of FR-005 and FR-024, §5, §17
 | 1.12 | Import at least 500 issues end to end (synthetic API responses) | 1.7 | Integration test asserts exact counts | [x] |
 | 1.13 | Register, deploy, install on a real site | 1.11 | App opens in a Jira project and imports real issues | [~] first live import completed without errors on Nov 25 (one page, so at most 100 issues); counts still to be compared with Jira |
 
+## M1.1: Tags and lifecycles (added November 25 on request)
+
+| ID | Task | Acceptance criteria | Status |
+|---|---|---|---|
+| 1.14 | Import Jira labels as tags | Counts match the source labels. Works when no labels exist | [x] |
+| 1.15 | Results per tag and work type, and the most common routes | Matches the main results when every task has the tag | [x] |
+| 1.16 | Each task's lifecycle, paged, hiding tasks the person cannot see | Every tagged task appears exactly once | [x] |
+| 1.17 | Rovo agent answers for a tag, and never falls back to the whole project | Unknown tag returns the known tags, no figures | [x] |
+| 1.18 | Select several tags at once | | [ ] not planned yet |
+
 ## M2: Demonstration data (P0, time critical)
 
 Depends on: 1.13 for verification only. Spec §19.

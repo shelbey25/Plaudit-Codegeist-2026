@@ -8,7 +8,10 @@ import { DeleteDataDialog } from './components/DeleteDataDialog';
 import { ImportControls } from './components/ImportControls';
 import { ImportStatus } from './components/ImportStatus';
 import { ProjectPicker } from './components/ProjectPicker';
+import { TagFilter } from './components/TagFilter';
+import { useGroup } from './hooks/useGroup';
 import { isRunning, useOverview } from './hooks/useOverview';
+import { LifecyclePage } from './pages/LifecyclePage';
 import { OverviewPage } from './pages/OverviewPage';
 import { WorkflowPage } from './pages/WorkflowPage';
 import { api, ApiRequestError } from './services/api';
@@ -17,6 +20,7 @@ export function App() {
   const [projectId, setProjectId] = useState<string>();
   const { data, error, loading, refresh, setImportJob } = useOverview(projectId);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [groupId, setGroupId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<'closed' | 'open' | 'busy'>('closed');
 
   const attempt = async (action: () => Promise<void>) => {
@@ -32,7 +36,12 @@ export function App() {
   const job = data?.importJob ?? null;
   const running = isRunning(job);
   const canAdminister = data?.permissions.canAdminister ?? false;
-  const snapshot = data?.snapshot ?? null;
+  const projectSnapshot = data?.snapshot ?? null;
+  const { detail, error: groupError } = useGroup(project?.id, groupId, projectSnapshot?.importJobId);
+  // Until a tag's results arrive, nothing is shown in their place.
+  const snapshot = groupId ? (detail?.snapshot ?? null) : projectSnapshot;
+  const selected = data?.groups?.groups.find((group) => group.id === groupId) ?? null;
+  const scope = selected ? `${selected.kind === 'tag' ? 'tagged' : 'of type'} "${selected.name}"` : 'all tasks';
 
   return (
     <main className="app">
@@ -47,14 +56,20 @@ export function App() {
           <p className="muted">Observed workflow history, before any technology is modeled.</p>
         </div>
         <div className="header-controls">
-          <ProjectPicker project={project} onChange={setProjectId} />
+          <ProjectPicker
+            project={project}
+            onChange={(id) => {
+              setGroupId(null);
+              setProjectId(id);
+            }}
+          />
           <ImportControls
             canImport={canAdminister}
             busy={running || !project}
-            hasData={snapshot !== null}
+            hasData={projectSnapshot !== null}
             onImport={(range) => attempt(async () => setImportJob(await api.startImport({ projectId: project!.id, ...range })))}
           />
-          {snapshot && <AskAnalyst projectKey={snapshot.projectKey} onError={setActionError} />}
+          {projectSnapshot && <AskAnalyst projectKey={projectSnapshot.projectKey} tag={selected?.name ?? null} onError={setActionError} />}
         </div>
       </header>
 
@@ -79,7 +94,7 @@ export function App() {
 
       {loading && !data && !error && <div className="centered"><Spinner size="large" label="Loading" /></div>}
 
-      {data && !snapshot && !running && (
+      {data && !projectSnapshot && !running && (
         <section className="empty">
           <h2>No history imported for {project!.name}</h2>
           <p>
@@ -94,20 +109,35 @@ export function App() {
         </section>
       )}
 
+      {projectSnapshot && <TagFilter index={data?.groups ?? null} selected={selected} onChange={setGroupId} />}
+      {groupError && (
+        <SectionMessage appearance="error" title="That tag could not be shown">
+          <p>{groupError}</p>
+          <Button onClick={() => setGroupId(null)}>Show all tasks</Button>
+        </SectionMessage>
+      )}
+      {groupId && !detail && !groupError && <div className="centered"><Spinner size="large" label="Loading" /></div>}
+
       {snapshot && (
         <div className={loading ? 'refreshing' : undefined}>
           <Tabs id="plaudit-tabs">
             <TabList>
               <Tab>Overview</Tab>
-              <Tab>Observed workflow</Tab>
+              <Tab>Workflow</Tab>
+              <Tab>Lifecycles</Tab>
             </TabList>
-            <TabPanel><div className="tab-body"><OverviewPage snapshot={snapshot} job={job} monitoring={data!.monitoring} /></div></TabPanel>
-            <TabPanel><div className="tab-body"><WorkflowPage snapshot={snapshot} /></div></TabPanel>
+            <TabPanel><div className="tab-body"><OverviewPage snapshot={snapshot} job={job} monitoring={data!.monitoring} scope={selected ? scope : null} /></div></TabPanel>
+            <TabPanel><div className="tab-body"><WorkflowPage snapshot={snapshot} filtered={groupId !== null} /></div></TabPanel>
+            <TabPanel>
+              <div className="tab-body">
+                <LifecyclePage snapshot={snapshot} groupId={groupId} scope={scope} />
+              </div>
+            </TabPanel>
           </Tabs>
         </div>
       )}
 
-      {data && canAdminister && (snapshot || job) && (
+      {data && canAdminister && (projectSnapshot || job) && (
         <footer className="app-footer">
           <Button appearance="subtle" isDisabled={running} onClick={() => setDeleting('open')}>Delete Plaudit data for this project</Button>
         </footer>
@@ -121,6 +151,7 @@ export function App() {
           setDeleting('busy');
           await attempt(async () => {
             await api.deleteData(project!.id);
+            setGroupId(null);
             await refresh();
           });
           setDeleting('closed');

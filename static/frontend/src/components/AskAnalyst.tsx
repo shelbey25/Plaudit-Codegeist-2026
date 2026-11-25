@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 export const ANALYST = { agentName: 'Plaudit Analyst', agentKey: 'plaudit-analyst' } as const;
 
 /** Appears only where Rovo is available. Everything else works without it. */
-export function AskAnalyst({ projectKey, onError }: { projectKey: string; onError: (message: string) => void }) {
+export function AskAnalyst({ projectKey, tag, onError }: { projectKey: string; tag: string | null; onError: (message: string) => void }) {
   const [available, setAvailable] = useState(false);
   useEffect(() => {
     let stopped = false;
@@ -24,7 +24,7 @@ export function AskAnalyst({ projectKey, onError }: { projectKey: string; onErro
     <Button
       onClick={() =>
         void rovo
-          .open({ type: 'forge', ...ANALYST, prompt: `Where does time accumulate in project ${projectKey}, and how reliable is that finding?` })
+          .open({ type: 'forge', ...ANALYST, prompt: `Where does time accumulate in project ${projectKey}${tag ? ` for tasks with the tag "${tag}"` : ''}, and how reliable is that finding?` })
           .catch(() => onError('Rovo chat could not be opened. You can find Plaudit Analyst in the Rovo chat panel.'))
       }
     >

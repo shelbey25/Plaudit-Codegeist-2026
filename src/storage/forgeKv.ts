@@ -14,6 +14,17 @@ export class ForgeKv implements KvPort {
     await kvs.delete(key);
   }
 
+  async batchGet<T>(keys: string[]): Promise<Map<string, T>> {
+    const result = await kvs.batchGet<T>(keys.map((key) => ({ key })));
+    // A missing key is an ordinary outcome. Any other failure must not look like one.
+    const failures = result.failedKeys.filter((item) => !/NOT_FOUND/i.test(item.error.code));
+    if (failures.length > 0) {
+      const codes = [...new Set(failures.map((item) => item.error.code))].join(', ');
+      throw new StorageError(`${failures.length} of ${keys.length} reads failed: ${codes}`);
+    }
+    return new Map(result.successfulKeys.filter((item) => item.value != null).map((item) => [item.key, item.value]));
+  }
+
   async batchSet(items: { key: string; value: unknown }[]): Promise<void> {
     const result = await kvs.batchSet(items);
     if (result.failedKeys.length > 0) {

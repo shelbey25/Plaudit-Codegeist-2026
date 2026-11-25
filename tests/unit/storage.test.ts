@@ -14,7 +14,7 @@ function bundle(projectId: string, caseId: string, eventCount = 1, padding = 0):
   }));
   return {
     case: {
-      schemaVersion: 1, installationId: 'i', projectId, caseId, caseKey: `T-${caseId}`, caseType: null, priority: null,
+      schemaVersion: 1, installationId: 'i', projectId, caseId, caseKey: `T-${caseId}`, caseType: null, priority: null, tags: [],
       createdAt: events[0]!.timestamp, updatedAt: null, resolvedAt: null, currentState: OPEN, assigneeId: null,
       recordedEffortSeconds: null, qualityFlags: [], sourceSystem: 'test', syncedAt: '2026-11-25T00:00:00.000Z', importJobId: 'job',
     },

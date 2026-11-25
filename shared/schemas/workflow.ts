@@ -83,6 +83,8 @@ export const workflowCaseSchema = z.object({
   caseKey: z.string().min(1),
   caseType: namedRef.nullable(),
   priority: namedRef.nullable(),
+  /** Labels people put on the case. Absent on records imported before tags existed. */
+  tags: z.array(z.string().min(1).max(255)).default([]),
   createdAt: isoUtc,
   updatedAt: isoUtc.nullable(),
   resolvedAt: isoUtc.nullable(),

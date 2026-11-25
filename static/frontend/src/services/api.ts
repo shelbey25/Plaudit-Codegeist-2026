@@ -2,7 +2,9 @@ import { invoke } from '@forge/bridge';
 import type {
   ApiError,
   ApiResult,
+  GroupDetail,
   ImportProgress,
+  LifecyclePage,
   OverviewResponse,
   ProjectSummary,
   RecentTransition,
@@ -38,5 +40,8 @@ export const api = {
   startImport: (input: StartImportInput) => call<ImportProgress>('beginImport', { ...input }),
   cancelImport: (projectId?: string) => call<{ requested: boolean }>('cancelImport', scoped(projectId)),
   recentTransitions: (projectId?: string) => call<RecentTransition[]>('getRecentTransitions', { ...scoped(projectId), limit: 25 }),
+  group: (projectId: string, groupId: string) => call<GroupDetail>('getGroup', { projectId, groupId }),
+  lifecycles: (projectId: string, groupId: string | null, offset: number) =>
+    call<LifecyclePage>('getLifecycles', { projectId, offset, ...(groupId ? { groupId } : {}) }),
   deleteData: (projectId?: string) => call<{ deletedKeys: number }>('deleteProjectData', scoped(projectId)),
 };

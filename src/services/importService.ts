@@ -7,7 +7,8 @@ import { loadPseudonymizer } from '../security/pseudonymize';
 import type { WorkflowStore } from '../storage/workflowStore';
 import { AppError, toApiError } from './errors';
 import { isActive, isStalled, type ImportJob, type ImportMessage, type ImportStep } from './importJob';
-import { computeObservations } from './observations';
+import { buildGroups } from './groups';
+import { selectObserved, summarizeObserved } from './observations';
 import { latestTransitions } from './recentTransitions';
 
 export const PAGE_SIZE = 100;
@@ -183,7 +184,10 @@ async function finalize(deps: ImportDeps, job: ImportJob, step: ImportStep): Pro
   const current = bundles.filter((b) => !stale.has(b.case.caseId));
   const finishedAt = iso(deps.now());
   await deps.store.putRecent(job.projectId, latestTransitions(current));
-  await deps.store.putSnapshot(computeObservations(current, job, finishedAt));
+  const observed = selectObserved(current, job);
+  const { index, records } = buildGroups(observed, job, finishedAt);
+  await deps.store.putGroups(job.projectId, index, records);
+  await deps.store.putSnapshot(summarizeObserved(observed, job, finishedAt));
   if (stale.size > 0) await deps.store.deleteCases(job.projectId, stale);
   await saveIfCurrent(deps, {
     ...job,

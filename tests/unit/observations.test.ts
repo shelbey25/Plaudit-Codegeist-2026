@@ -26,7 +26,7 @@ function makeCase(id: string, created: string, initial: StateRef, steps: [string
   });
   return {
     case: {
-      schemaVersion: 1, installationId: 'i', projectId: '10042', caseId: id, caseKey: `T-${id}`, caseType: { id: '1', name: 'Request' }, priority: null,
+      schemaVersion: 1, installationId: 'i', projectId: '10042', caseId: id, caseKey: `T-${id}`, caseType: { id: '1', name: 'Request' }, priority: null, tags: [],
       createdAt: created, updatedAt: null, resolvedAt: null, currentState: state, assigneeId: null, recordedEffortSeconds: null, qualityFlags: [],
       sourceSystem: 'test', syncedAt: at(31), importJobId: 'job', ...extra,
     },

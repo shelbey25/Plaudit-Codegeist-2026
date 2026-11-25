@@ -174,6 +174,7 @@ export function normalizeIssue(
       caseKey: issue.key,
       caseType: issue.fields.issuetype ?? null,
       priority: issue.fields.priority ?? null,
+      tags: toTags(issue.fields.labels),
       createdAt,
       updatedAt: parseJiraTimestamp(issue.fields.updated),
       resolvedAt: parseJiraTimestamp(issue.fields.resolutiondate),
@@ -249,6 +250,11 @@ function compareIds(a: string, b: string): number {
   const [x, y] = [Number(a), Number(b)];
   if (Number.isFinite(x) && Number.isFinite(y)) return x - y;
   return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** Jira labels, without blanks or repeats. */
+function toTags(labels: readonly string[] | null | undefined): string[] {
+  return [...new Set((labels ?? []).map((label) => label.trim().slice(0, 255)).filter(Boolean))].sort();
 }
 
 function toActorType(accountType: string | null | undefined): ActorType {

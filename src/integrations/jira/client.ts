@@ -86,6 +86,7 @@ export const ISSUE_FIELDS = [
   'resolutiondate',
   'assignee',
   'timespent',
+  'labels',
 ] as const;
 
 /** The API accepts at most 10 field IDs. */

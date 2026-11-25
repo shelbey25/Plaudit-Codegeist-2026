@@ -33,6 +33,7 @@ export const jiraIssueSchema = z.object({
     resolution: z.object({ name: z.string() }).nullish(),
     assignee: userSchema.nullish(),
     timespent: z.number().nullish(),
+    labels: z.array(z.string()).nullish(),
   }),
 });
 export type JiraIssue = z.infer<typeof jiraIssueSchema>;

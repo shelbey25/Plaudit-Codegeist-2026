@@ -3,6 +3,8 @@ export interface KvPort {
   get<T>(key: string): Promise<T | undefined>;
   set<T>(key: string, value: T): Promise<void>;
   delete(key: string): Promise<void>;
+  /** Values by key. Missing keys are absent from the result. */
+  batchGet<T>(keys: string[]): Promise<Map<string, T>>;
   /** Throws if any item fails, so a partial batch is never mistaken for success. */
   batchSet(items: { key: string; value: unknown }[]): Promise<void>;
   batchDelete(keys: string[]): Promise<void>;

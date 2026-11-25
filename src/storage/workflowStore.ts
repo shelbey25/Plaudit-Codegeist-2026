@@ -1,6 +1,7 @@
-import type { ObservationSnapshot } from '../../shared/schemas/api';
+import type { GroupIndex, ObservationSnapshot } from '../../shared/schemas/api';
 import { canonicalizeEvents, type CaseBundle, type WorkflowCase, type WorkflowEvent } from '../../shared/schemas/workflow';
 import type { SaltStore } from '../security/pseudonymize';
+import type { StoredGroup } from '../services/groups';
 import type { ImportJob } from '../services/importJob';
 import type { RecentCandidate } from '../services/recentTransitions';
 import { KV_BATCH_LIMIT, KV_BATCH_LIMIT_BYTES, KV_VALUE_LIMIT_BYTES, type KvPort } from './kvPort';
@@ -15,6 +16,8 @@ import { KV_BATCH_LIMIT, KV_BATCH_LIMIT_BYTES, KV_VALUE_LIMIT_BYTES, type KvPort
  *   import-cancel:{projectId}       job ID whose cancellation was requested
  *   obs:{projectId}                 latest observation snapshot
  *   recent:{projectId}              latest transitions, for the activity list
+ *   groups:{projectId}              list of tags and work types
+ *   group:{projectId}:{groupId}     results and case IDs for one of them, or for "all"
  */
 const SALT_KEY = 'pseudonym-salt';
 const PART_BYTES = Math.floor(KV_VALUE_LIMIT_BYTES * 0.8);
@@ -31,7 +34,10 @@ export class WorkflowStore implements SaltStore {
 
   /** Replaces each case. Writing the same bundle again leaves storage unchanged. */
   async putBundles(projectId: string, bundles: readonly CaseBundle[]): Promise<void> {
-    const items = bundles.flatMap((bundle) => toRecords(projectId, bundle));
+    await this.setMany(bundles.flatMap((bundle) => toRecords(projectId, bundle)));
+  }
+
+  private async setMany(items: { key: string; value: unknown }[]): Promise<void> {
     let batch: typeof items = [];
     let bytes = 0;
     for (const item of items) {
@@ -72,6 +78,22 @@ export class WorkflowStore implements SaltStore {
     return bundles;
   }
 
+  /** The named cases, in the order asked for. Unknown IDs are left out. */
+  async getCases(projectId: string, caseIds: readonly string[]): Promise<CaseBundle[]> {
+    const headers = await this.getMany<CaseRecord>(caseIds.map((id) => `case:${projectId}:${id}`));
+    const bundles: CaseBundle[] = [];
+    for (const id of caseIds) {
+      const key = `case:${projectId}:${id}`;
+      const header = headers.get(key);
+      if (!header?.case) continue;
+      const partKeys = Array.from({ length: (header.parts ?? 1) - 1 }, (_, n) => `${key}:${n + 1}`);
+      const parts = partKeys.length > 0 ? await this.getMany<CaseRecord>(partKeys) : new Map<string, CaseRecord>();
+      const events = [...header.events, ...partKeys.flatMap((partKey) => parts.get(partKey)?.events ?? [])];
+      bundles.push({ case: header.case, events: canonicalizeEvents(events) });
+    }
+    return bundles;
+  }
+
   async deleteCases(projectId: string, caseIds: ReadonlySet<string>): Promise<number> {
     const keys: string[] = [];
     for await (const { key } of this.scan<CaseRecord>(`case:${projectId}:`)) {
@@ -84,8 +106,10 @@ export class WorkflowStore implements SaltStore {
 
   /** Removes everything stored for a project. */
   async deleteProject(projectId: string): Promise<{ deletedKeys: number }> {
-    const keys = [`import:${projectId}`, `import-cancel:${projectId}`, `obs:${projectId}`, `recent:${projectId}`];
-    for await (const { key } of this.scan<CaseRecord>(`case:${projectId}:`)) keys.push(key);
+    const keys = [`import:${projectId}`, `import-cancel:${projectId}`, `obs:${projectId}`, `recent:${projectId}`, `groups:${projectId}`];
+    for (const prefix of [`case:${projectId}:`, `group:${projectId}:`]) {
+      for await (const { key } of this.scan<unknown>(prefix)) keys.push(key);
+    }
     await this.deleteKeys(keys);
     return { deletedKeys: keys.length };
   }
@@ -102,6 +126,21 @@ export class WorkflowStore implements SaltStore {
   }
   async putSnapshot(snapshot: ObservationSnapshot): Promise<void> {
     await this.kv.set(`obs:${snapshot.projectId}`, snapshot);
+  }
+
+  getGroupIndex(projectId: string): Promise<GroupIndex | undefined> {
+    return this.kv.get<GroupIndex>(`groups:${projectId}`);
+  }
+  getGroup(projectId: string, groupId: string): Promise<StoredGroup | undefined> {
+    return this.kv.get<StoredGroup>(`group:${projectId}:${groupId}`);
+  }
+  /** Replaces every group. The index is written last, so it never names a missing group. */
+  async putGroups(projectId: string, index: GroupIndex, groups: ReadonlyMap<string, StoredGroup>): Promise<void> {
+    const previous = await this.getGroupIndex(projectId);
+    await this.setMany([...groups].map(([id, value]) => ({ key: `group:${projectId}:${id}`, value })));
+    await this.kv.set(`groups:${projectId}`, index);
+    const stale = (previous?.groups ?? []).filter((group) => !groups.has(group.id));
+    await this.deleteKeys(stale.map((group) => `group:${projectId}:${group.id}`));
   }
 
   async getRecent(projectId: string): Promise<RecentCandidate[]> {
@@ -133,6 +172,14 @@ export class WorkflowStore implements SaltStore {
       yield* page.results;
       cursor = page.nextCursor;
     } while (cursor);
+  }
+
+  private async getMany<T>(keys: readonly string[]): Promise<Map<string, T>> {
+    const found = new Map<string, T>();
+    for (let i = 0; i < keys.length; i += KV_BATCH_LIMIT) {
+      for (const [key, value] of await this.kv.batchGet<T>(keys.slice(i, i + KV_BATCH_LIMIT))) found.set(key, value);
+    }
+    return found;
   }
 
   private async deleteKeys(keys: readonly string[]): Promise<void> {

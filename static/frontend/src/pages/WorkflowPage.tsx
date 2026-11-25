@@ -8,7 +8,7 @@ import { StatusTag } from '../components/StatusTag';
 import { api, ApiRequestError } from '../services/api';
 import { formatCount, formatDateTime, formatDuration, formatPercent } from '../utils/format';
 
-export function WorkflowPage({ snapshot }: { snapshot: ObservationSnapshot }) {
+export function WorkflowPage({ snapshot, filtered }: { snapshot: ObservationSnapshot; filtered: boolean }) {
   return (
     <div className="stack">
       <Card title="Observed transitions" subtitle="Every status change recorded in the period, most frequent first. Elapsed time is calendar time in the origin status before the change.">
@@ -47,7 +47,8 @@ export function WorkflowPage({ snapshot }: { snapshot: ObservationSnapshot }) {
         </Card>
       </div>
 
-      <RecentTransitions projectId={snapshot.projectId} jobId={snapshot.importJobId} />
+      {/* This list covers the whole project, so it would contradict a filtered page. */}
+      {!filtered && <RecentTransitions projectId={snapshot.projectId} jobId={snapshot.importJobId} />}
     </div>
   );
 }

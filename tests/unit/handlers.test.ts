@@ -10,7 +10,7 @@ describe('authorization', () => {
 
   it.each(names)('%s refuses a user who cannot browse the project', async (name) => {
     const h = createHarness(smallProject(5), { user: { permissions: [] } });
-    expect(await dispatch(name, h.deps, {}, h.ctx)).toMatchObject({ ok: false, error: { code: 'PROJECT_ACCESS_DENIED' } });
+    expect(await dispatch(name, h.deps, { groupId: '0123456789abcdef' }, h.ctx)).toMatchObject({ ok: false, error: { code: 'PROJECT_ACCESS_DENIED' } });
   });
 
   it.each(['beginImport', 'cancelImport', 'deleteProjectData'] as const)('%s needs a project administrator', async (name) => {

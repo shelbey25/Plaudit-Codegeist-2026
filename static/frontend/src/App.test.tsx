@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ImportProgress, ObservationSnapshot, OverviewResponse } from '../../../shared/schemas/api';
+import type { GroupIndex, ImportProgress, LifecyclePage, ObservationSnapshot, OverviewResponse } from '../../../shared/schemas/api';
 
 const invoke = vi.hoisted(() => vi.fn());
 const rovo = vi.hoisted(() => ({ isEnabled: vi.fn(), open: vi.fn() }));
@@ -37,10 +37,29 @@ const job = (extra: Partial<ImportProgress> = {}): ImportProgress => ({
   importedEvents: 5000, skippedCases: 0, truncated: false, startedAt: '2026-11-25T11:59:00.000Z', heartbeatAt: '2026-11-25T12:00:00.000Z',
   completedAt: '2026-11-25T12:00:00.000Z', waitingUntil: null, error: null, stalled: false, ...extra,
 });
+const BOOKING = { id: '0123456789abcdef', kind: 'tag' as const, name: 'booking-client', cases: 124 };
+const groups: GroupIndex = { importJobId: 'job-1', groups: [BOOKING, { id: 'fedcba9876543210', kind: 'type', name: 'Request', cases: 900 }], omitted: 0 };
+const bookingSnapshot: ObservationSnapshot = { ...snapshot, totals: { ...snapshot.totals, cases: 124, transitions: 777 } };
+const lifecycles = (extra: Partial<LifecyclePage> = {}): LifecyclePage => ({
+  items: [{
+    caseKey: 'SUP-9', caseType: 'Request', tags: ['booking-client'], createdAt: '2026-11-01T10:00:00.000Z', completedAt: '2026-11-02T10:00:00.000Z',
+    totalSeconds: 86_400, reopened: false, reliable: true,
+    steps: [{ state: OPEN, seconds: 86_400, ongoing: false }, { state: DONE, seconds: null, ongoing: false }],
+  }],
+  nextOffset: null, total: 1,
+  paths: { completedCases: 80, distinctPaths: 12, variants: [{ path: [OPEN, DONE], cases: 60, share: 0.75, cycleTimeSeconds: summary }] },
+  ...extra,
+});
+const pickTag = async () => {
+  const input = await screen.findByLabelText('Show tasks with');
+  await userEvent.click(input);
+  await userEvent.click(await screen.findByText('booking-client (124)'));
+};
+
 const overview = (extra: Partial<OverviewResponse> = {}): OverviewResponse => ({
   project: { id: '10042', key: 'SUP', name: 'Support', typeKey: 'service_desk' },
   permissions: { canView: true, canAdminister: true },
-  importJob: job(), snapshot,
+  importJob: job(), snapshot, groups,
   monitoring: { status: 'historical_only', message: 'Live monitoring is not enabled in this version.' },
   ...extra,
 });
@@ -118,7 +137,7 @@ describe('observations', () => {
   it('lists observed transitions on the second tab', async () => {
     respond({ getOverview: overview(), getRecentTransitions: [{ eventId: 'e', caseKey: 'SUP-9', from: OPEN, to: DONE, timestamp: '2026-11-25T10:00:00.000Z', actorType: 'human' }] });
     render(<App />);
-    await userEvent.click(await screen.findByRole('tab', { name: 'Observed workflow' }));
+    await userEvent.click(await screen.findByRole('tab', { name: 'Workflow' }));
     expect(await screen.findByText('SUP-9')).toBeTruthy();
     expect(screen.getAllByText('1,100').length).toBeGreaterThan(0);
   });
@@ -236,5 +255,109 @@ describe('Rovo', () => {
     render(<App />);
     await userEvent.click(await screen.findByRole('button', { name: 'Ask Plaudit Analyst' }));
     expect(await screen.findByText(/find Plaudit Analyst in the Rovo chat panel/)).toBeTruthy();
+  });
+});
+
+describe('tags', () => {
+  const tagged = { getOverview: overview(), getGroup: { group: BOOKING, snapshot: bookingSnapshot }, getLifecycles: lifecycles(), getRecentTransitions: [] };
+
+  it('shows only tasks with the chosen tag, and says so', async () => {
+    respond(tagged);
+    render(<App />);
+    await pickTag();
+    expect(await screen.findByText('777')).toBeTruthy();
+    expect(screen.queryByText('3,456')).toBeNull();
+    expect(screen.getByText('Tasks tagged "booking-client"')).toBeTruthy();
+    expect(calls('getGroup')).toEqual([{ projectId: '10042', groupId: BOOKING.id }]);
+  });
+
+  it('returns to all tasks', async () => {
+    respond(tagged);
+    render(<App />);
+    await pickTag();
+    await userEvent.click(await screen.findByRole('button', { name: 'Show all tasks' }));
+    expect(await screen.findByText('3,456')).toBeTruthy();
+  });
+
+  it('never shows project figures while a tag is loading', async () => {
+    let finish: (value: unknown) => void = () => {};
+    respond({ ...tagged, getGroup: () => new Promise((resolve) => { finish = resolve; }) });
+    render(<App />);
+    await pickTag();
+    expect(screen.queryByText('3,456')).toBeNull();
+    await act(async () => finish({ group: BOOKING, snapshot: bookingSnapshot }));
+    expect(await screen.findByText('777')).toBeTruthy();
+  });
+
+  it('shows each task step by step, and the common routes', async () => {
+    respond(tagged);
+    render(<App />);
+    await pickTag();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Lifecycles' }));
+    expect(await screen.findByText('SUP-9')).toBeTruthy();
+    expect(screen.getByText('75%')).toBeTruthy();
+    expect(screen.getByText(/11 less common routes/)).toBeTruthy();
+    expect(calls('getLifecycles').at(-1)).toEqual({ projectId: '10042', offset: 0, groupId: BOOKING.id });
+  });
+
+  it('shows lifecycles for all tasks too', async () => {
+    respond(tagged);
+    render(<App />);
+    await userEvent.click(await screen.findByRole('tab', { name: 'Lifecycles' }));
+    expect(await screen.findByText('SUP-9')).toBeTruthy();
+    expect(calls('getLifecycles')).toEqual([{ projectId: '10042', offset: 0 }]);
+  });
+
+  it('loads more tasks without repeating any', async () => {
+    const second = { ...lifecycles().items[0]!, caseKey: 'SUP-10' };
+    respond({ ...tagged, getLifecycles: ({ offset }: { offset: number }) => (offset === 0 ? lifecycles({ nextOffset: 25, total: 30 }) : lifecycles({ items: [second], paths: null })) });
+    render(<App />);
+    await userEvent.click(await screen.findByRole('tab', { name: 'Lifecycles' }));
+    await userEvent.click(await screen.findByRole('button', { name: /Load more/ }));
+    expect(await screen.findByText('SUP-10')).toBeTruthy();
+    expect(screen.getAllByText('SUP-9')).toHaveLength(1);
+    expect(screen.getByText('75%')).toBeTruthy();
+  });
+
+  it('says when a time is unknown or a task is still open', async () => {
+    const item = { ...lifecycles().items[0]!, completedAt: null, reliable: false, totalSeconds: 3600, steps: [{ state: OPEN, seconds: null, ongoing: false }, { state: { name: 'Doing', category: 'in_progress' as const }, seconds: 3600, ongoing: true }] };
+    respond({ ...tagged, getLifecycles: lifecycles({ items: [item] }) });
+    render(<App />);
+    await userEvent.click(await screen.findByRole('tab', { name: 'Lifecycles' }));
+    expect(await screen.findByText('time unknown')).toBeTruthy();
+    expect(screen.getAllByText('1 h so far').length).toBeGreaterThan(0);
+    expect(screen.getByText(/contradicts itself/)).toBeTruthy();
+  });
+
+  it('hides the project-wide activity list while filtered', async () => {
+    respond(tagged);
+    render(<App />);
+    await pickTag();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Workflow' }));
+    expect(screen.queryByText('Latest transitions')).toBeNull();
+  });
+
+  it('asks for a new import when the stored one predates tags', async () => {
+    respond({ getOverview: overview({ groups: null }) });
+    render(<App />);
+    expect(await screen.findByText(/Import again to look at tasks by tag/)).toBeTruthy();
+  });
+
+  it('explains a tag that has gone, with a way back', async () => {
+    respond({ ...tagged, getGroup: { ok: false, error: { code: 'NOT_FOUND', message: 'That tag is not in the latest import.' } } });
+    render(<App />);
+    await pickTag();
+    expect(await screen.findByText('That tag is not in the latest import.')).toBeTruthy();
+    await userEvent.click(screen.getAllByRole('button', { name: 'Show all tasks' })[0]!);
+    expect(await screen.findByText('3,456')).toBeTruthy();
+  });
+
+  it('asks Rovo about the chosen tag', async () => {
+    rovo.isEnabled.mockResolvedValue(true);
+    respond(tagged);
+    render(<App />);
+    await pickTag();
+    await userEvent.click(await screen.findByRole('button', { name: 'Ask Plaudit Analyst' }));
+    expect(rovo.open.mock.calls[0]![0].prompt).toContain('with the tag "booking-client"');
   });
 });

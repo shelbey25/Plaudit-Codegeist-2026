@@ -27,6 +27,8 @@ export interface GroundTruth {
   reopenedIssues: number;
   doneIssues: number;
   openIssues: number;
+  /** Issues carrying each label. */
+  labels: Record<string, number>;
 }
 export interface SyntheticProject {
   project: { id: string; key: string; name: string; projectTypeKey: string };
@@ -60,6 +62,13 @@ const PRIORITIES = [
   { id: '4', name: 'Low', weight: 0.25 },
 ] as const;
 
+const LABELS = [
+  { name: 'booking-client', chance: 0.18 },
+  { name: 'onboarding', chance: 0.12 },
+  { name: 'vip', chance: 0.06 },
+  { name: 'Rückfrage / 確認', chance: 0.03 },
+] as const;
+
 const HOUR = 3_600_000;
 
 export function mulberry32(seed: number): () => number {
@@ -84,7 +93,9 @@ export function generateProject(options: GenerateOptions): SyntheticProject {
   const random = mulberry32(options.seed);
   const start = Date.parse(options.from);
   const end = Date.parse(options.to);
-  const truth: GroundTruth = { issues: 0, statusChanges: 0, assignmentChanges: 0, reopenedIssues: 0, doneIssues: 0, openIssues: 0 };
+  const truth: GroundTruth = { issues: 0, statusChanges: 0, assignmentChanges: 0, reopenedIssues: 0, doneIssues: 0, openIssues: 0, labels: {} };
+  // A separate stream, so adding labels does not change the histories for a seed.
+  const labelRandom = mulberry32(options.seed ^ 0x5f3759df);
   let historyId = 50_000;
 
   const exponential = (meanHours: number) => -Math.log(1 - random()) * meanHours * HOUR;
@@ -172,6 +183,9 @@ export function generateProject(options: GenerateOptions): SyntheticProject {
       }
     }
 
+    const labels = LABELS.filter(({ chance }) => labelRandom() < chance).map(({ name }) => name);
+    for (const label of labels) truth.labels[label] = (truth.labels[label] ?? 0) + 1;
+
     truth.issues += 1;
     if (reopened) truth.reopenedIssues += 1;
     if ((status as StatusKey) === 'resolved') truth.doneIssues += 1;
@@ -192,6 +206,7 @@ export function generateProject(options: GenerateOptions): SyntheticProject {
           resolution: resolvedAt === null ? null : { name: 'Done' },
           assignee: assignee === null ? null : { accountId: assignee, accountType: 'atlassian', displayName: 'Synthetic Person', emailAddress: 'synthetic@example.invalid' },
           timespent: null,
+          labels,
         },
       },
       histories,

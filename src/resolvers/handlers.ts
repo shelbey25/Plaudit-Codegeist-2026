@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import type {
+  GroupDetail,
   ImportProgress,
+  LifecyclePage,
   ObservationSnapshot,
   OverviewResponse,
   ProjectSummary,
@@ -11,11 +13,15 @@ import type { JiraClient } from '../integrations/jira/client';
 import { buildWindowJql } from '../integrations/jira/jql';
 import { requireAdmin, requireView } from '../security/access';
 import { AppError } from '../services/errors';
+import { ALL_CASES } from '../services/groups';
 import { isActive, isStalled, toProgress } from '../services/importJob';
 import { startImport, type ImportDeps } from '../services/importService';
+import { toLifecycle } from '../services/lifecycle';
 
 export const DEFAULT_WINDOW_DAYS = 90;
 export const MAX_WINDOW_DAYS = 730;
+/** One storage batch, and one permission check. */
+export const LIFECYCLE_PAGE = 25;
 const DAY_MS = 86_400_000;
 
 export interface HandlerDeps extends ImportDeps {
@@ -42,21 +48,30 @@ const startInput = projectInput
 const searchInput = z.object({ query: z.string().max(100).default('') });
 const recentInput = projectInput.extend({ limit: z.number().int().min(1).max(100).default(25) });
 
+const groupId = z.string().regex(/^[0-9a-f]{16}$/, 'must be a group ID');
+const groupInput = projectInput.extend({ groupId });
+const lifecycleInput = projectInput.extend({
+  groupId: z.union([z.literal(ALL_CASES), groupId]).default(ALL_CASES),
+  offset: z.number().int().min(0).max(100_000).default(0),
+});
+
 type Handler<T> = (deps: HandlerDeps, payload: unknown, ctx: RequestContext) => Promise<T>;
 
 export const getOverview: Handler<OverviewResponse> = async (deps, payload, ctx) => {
   const id = resolveProjectId(parse(projectInput, payload).projectId, ctx);
   const permissions = await requireView(deps.userClient, id);
-  const [project, job, snapshot] = await Promise.all([
+  const [project, job, snapshot, groups] = await Promise.all([
     deps.userClient.getProject(id),
     deps.store.getJob(id),
     deps.store.getSnapshot(id),
+    deps.store.getGroupIndex(id),
   ]);
   return {
     project,
     permissions,
     importJob: job ? toProgress(job, deps.now()) : null,
     snapshot: snapshot ?? null,
+    groups: groups ?? null,
     monitoring: {
       status: 'historical_only',
       message: 'Showing imported history. Live monitoring is not enabled in this version.',
@@ -120,6 +135,40 @@ export const getRecentTransitions: Handler<RecentTransition[]> = async (deps, pa
     .map(({ caseId: _caseId, ...transition }) => transition);
 };
 
+/** Results for one tag or work type. Aggregates only, like the main snapshot. */
+export const getGroup: Handler<GroupDetail> = async (deps, payload, ctx) => {
+  const input = parse(groupInput, payload);
+  const id = resolveProjectId(input.projectId, ctx);
+  await requireView(deps.userClient, id);
+  const stored = await deps.store.getGroup(id, input.groupId);
+  if (!stored?.summary || !stored.snapshot) {
+    throw new AppError('NOT_FOUND', 'That tag is not in the latest import. Choose another, or import again.');
+  }
+  return { group: stored.summary, snapshot: stored.snapshot };
+};
+
+/** Names individual issues, so each one is checked against the person asking. */
+export const getLifecycles: Handler<LifecyclePage> = async (deps, payload, ctx) => {
+  const input = parse(lifecycleInput, payload);
+  const id = resolveProjectId(input.projectId, ctx);
+  await requireView(deps.userClient, id);
+  const [stored, snapshot] = await Promise.all([deps.store.getGroup(id, input.groupId), deps.store.getSnapshot(id)]);
+  if (!stored || !snapshot) {
+    throw new AppError('NOT_FOUND', 'Task lifecycles are not available yet. Import again to create them.');
+  }
+  const caseIds = stored.caseIds.slice(input.offset, input.offset + LIFECYCLE_PAGE);
+  const visible = await deps.userClient.browsableIssues(caseIds);
+  const bundles = await deps.store.getCases(id, caseIds.filter((caseId) => visible.has(caseId)));
+  const until = Date.parse(snapshot.window.to);
+  const nextOffset = input.offset + LIFECYCLE_PAGE;
+  return {
+    items: bundles.flatMap((bundle) => toLifecycle(bundle, until) ?? []),
+    nextOffset: nextOffset < stored.caseIds.length ? nextOffset : null,
+    total: stored.caseIds.length,
+    paths: input.offset === 0 ? stored.paths : null,
+  };
+};
+
 export const deleteProjectData: Handler<{ deletedKeys: number }> = async (deps, payload, ctx) => {
   const id = resolveProjectId(parse(projectInput, payload).projectId, ctx);
   await requireAdmin(deps.userClient, id);
@@ -139,6 +188,8 @@ export const handlers = {
   cancelImport,
   getSnapshot,
   getRecentTransitions,
+  getGroup,
+  getLifecycles,
   deleteProjectData,
 } as const;
 export type HandlerName = keyof typeof handlers;

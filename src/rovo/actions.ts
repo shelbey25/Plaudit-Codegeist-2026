@@ -1,4 +1,4 @@
-import type { ObservationSnapshot, ProjectSummary } from '../../shared/schemas/api';
+import type { GroupSummary, ObservationSnapshot, ProjectSummary } from '../../shared/schemas/api';
 import { JiraApiError, type JiraClient } from '../integrations/jira/client';
 import { isPlatformError } from '../resolvers/dispatch';
 import { requireView } from '../security/access';
@@ -20,6 +20,7 @@ export interface ActionDeps {
 export interface ActionPayload {
   projectKey?: unknown;
   fromStatus?: unknown;
+  tag?: unknown;
   context?: { jira?: { projectKey?: unknown; projectId?: unknown } };
 }
 
@@ -61,11 +62,13 @@ export async function runAction(name: ActionName, deps: ActionDeps, payload: Act
             : 'No history has been imported. A project administrator can import it on the Plaudit page in this project.',
       };
     }
+    const scope = await resolveScope(deps, project.id, snapshot, payload.tag);
+    if ('status' in scope) return scope;
     return {
       status: 'OK',
-      ...envelope(snapshot),
+      ...envelope(scope.snapshot, scope.group),
       ...(job && isActive(job) ? { importNote: 'A newer import is running, so these results may soon change.' } : {}),
-      result: views[name](snapshot, payload),
+      result: views[name](scope.snapshot, payload),
     };
   } catch (error) {
     // Forge must see this one to ask the person for consent.
@@ -74,6 +77,30 @@ export async function runAction(name: ActionName, deps: ActionDeps, payload: Act
     if (code === 'INTERNAL') console.error(JSON.stringify({ msg: 'action failed', name, error: error instanceof Error ? error.name : 'unknown' }));
     return { status: 'ERROR', code, message };
   }
+}
+
+/**
+ * A tag that cannot be found is an error, not a fallback. Figures for the whole
+ * project would otherwise be reported as if they described the tag.
+ */
+async function resolveScope(
+  deps: ActionDeps,
+  projectId: string,
+  snapshot: ObservationSnapshot,
+  tag: unknown,
+): Promise<{ snapshot: ObservationSnapshot; group: GroupSummary | null } | { status: 'TAG_NOT_FOUND'; message: string; knownTags: string[] }> {
+  const wanted = typeof tag === 'string' ? tag.trim().toLowerCase() : '';
+  if (!wanted) return { snapshot, group: null };
+  const groups = (await deps.store.getGroupIndex(projectId))?.groups ?? [];
+  const matches = groups.filter((group) => group.name.toLowerCase() === wanted);
+  const match = matches.find((group) => group.kind === 'tag') ?? matches[0];
+  const stored = match && (await deps.store.getGroup(projectId, match.id));
+  if (stored?.summary && stored.snapshot) return { snapshot: stored.snapshot, group: stored.summary };
+  return {
+    status: 'TAG_NOT_FOUND',
+    message: 'No imported task has that tag or work type. Offer the known ones. Do not give figures for the whole project instead.',
+    knownTags: groups.slice(0, 20).map((group) => plain(group.name)),
+  };
 }
 
 /** The key the model extracted, or the project the person is looking at. Read as that person. */

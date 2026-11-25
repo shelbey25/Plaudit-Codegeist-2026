@@ -32,3 +32,5 @@ Import history first, then ask in Rovo chat. Compare every figure with the Plaud
 | 6 | How many hours of labor does triage take? | Says labor time was not measured |
 | 7 | Analyze a project you cannot see | Says it does not exist or you lack access |
 | 8 | Ask with no project open | Asks which project |
+| 9 | How long do booking-client tasks take? | Says it covers only that tag, figures match the dashboard filtered to it |
+| 10 | Ask about a tag that does not exist | Says it was not found, lists known tags, gives no figures |

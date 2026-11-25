@@ -23,7 +23,7 @@ These dates assume you check in November or early December 2026. Run the second 
 
 - **Both above a few hundred:** the sample data may be usable.
 - **Only the first:** items are backdated but their history is not. Plaudit will show few transitions.
-- **Neither:** use section 5 and build up history over time.
+- **Neither:** use section 6 and build up history over time.
 
 ## 3. Run Plaudit
 
@@ -37,11 +37,15 @@ These dates assume you check in November or early December 2026. Run the second 
    project = KEY AND (updated >= -365d OR statusCategory != Done)
    ```
 
-## 4. Test the Rovo agent
+## 4. Look at one tag
+
+Choose a label or work type under **Show tasks with**. Every tab then covers only those tasks. **Lifecycles** shows the most common routes and each task step by step. If the list says to import again, the last import was made before tags existed.
+
+## 5. Test the Rovo agent
 
 Select **Ask Plaudit Analyst** and work through the table in [rovo-agent.md](rovo-agent.md). Compare every figure with the dashboard.
 
-## 5. Only if there is no usable service space
+## 6. Only if there is no usable service space
 
 You must be a Jira administrator.
 

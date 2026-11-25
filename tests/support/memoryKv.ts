@@ -24,6 +24,11 @@ export class MemoryKv implements KvPort {
     this.data.delete(key);
   }
 
+  async batchGet<T>(keys: string[]): Promise<Map<string, T>> {
+    this.checkBatch(keys);
+    return new Map(keys.flatMap((key) => (this.data.has(key) ? [[key, JSON.parse(this.data.get(key)!) as T] as const] : [])));
+  }
+
   async batchSet(items: { key: string; value: unknown }[]): Promise<void> {
     this.checkBatch(items.map((item) => item.key));
     if (this.failNextBatchSet) {

@@ -5,14 +5,15 @@ import { StateDurationsCard } from '../components/StateDurations';
 import { StatTile } from '../components/StatTile';
 import { formatCount, formatDate, formatDateTime, formatDuration } from '../utils/format';
 
-export function OverviewPage({ snapshot, job, monitoring }: { snapshot: ObservationSnapshot; job: ImportProgress | null; monitoring: OverviewResponse['monitoring'] }) {
+export function OverviewPage({ snapshot, job, monitoring, scope }: { snapshot: ObservationSnapshot; job: ImportProgress | null; monitoring: OverviewResponse['monitoring']; scope: string | null }) {
   const { totals, coverage, cycleTimeSeconds } = snapshot;
   return (
     <div className="stack">
       <dl className="facts">
+        {scope && <Fact term="Showing only" value={`Tasks ${scope}`} />}
         <Fact term="Observed period" value={`${formatDate(snapshot.window.from)} to ${formatDate(snapshot.window.to)}`} />
         <Fact term="Activity recorded on" value={`${formatCount(coverage.activeDays)} of ${formatCount(coverage.windowDays)} days`} />
-        <Fact term="Issues imported" value={job?.jobId === snapshot.importJobId ? formatCount(job.importedCases) : 'See latest import'} />
+        <Fact term={scope ? 'Issues imported, whole project' : 'Issues imported'} value={job?.jobId === snapshot.importJobId ? formatCount(job.importedCases) : 'See latest import'} />
         <Fact term="Last synchronized" value={formatDateTime(snapshot.generatedAt)} />
         <Fact term="Monitoring" value={monitoring.message} wide />
       </dl>
