@@ -2,6 +2,7 @@ import Button from '@atlaskit/button/new';
 import { useState, type ReactNode } from 'react';
 import { formatCount } from '../utils/format';
 import { Card } from './Card';
+import { DataTable, type Column } from './DataTable';
 
 export interface TableData {
   columns: string[];
@@ -21,24 +22,22 @@ export function ChartCard({ title, subtitle, table, children }: { title: string;
         </Button>
       }
     >
-      {asTable ? <SimpleTable {...table} /> : children}
+      {asTable ? <SimpleTable label={title} {...table} /> : children}
     </Card>
   );
 }
 
-export function SimpleTable({ columns, rows }: TableData) {
-  return (
-    <div className="table-scroll">
-      <table className="simple-table">
-        <thead>
-          <tr>{columns.map((column) => <th key={column} scope="col">{column}</th>)}</tr>
-        </thead>
-        <tbody>
-          {rows.map((row, i) => (
-            <tr key={i}>{row.map((cell, j) => <td key={j} className={typeof cell === 'number' ? 'numeric' : undefined}>{typeof cell === 'number' ? formatCount(cell) : cell}</td>)}</tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
+export function SimpleTable({ label, columns, rows }: TableData & { label: string }) {
+  type Row = (string | number)[];
+  const definitions: Column<Row>[] = columns.map((name, index) => ({
+    key: name,
+    label: name,
+    primary: index === 0,
+    numeric: rows.length > 0 && rows.every((row) => typeof row[index] === 'number'),
+    cell: (row) => {
+      const value = row[index]!;
+      return typeof value === 'number' ? formatCount(value) : value;
+    },
+  }));
+  return <DataTable label={label} columns={definitions} rows={rows} rowKey={(_row, index) => String(index)} stack={columns.length > 2 ? 'medium' : 'never'} pageSize={100} />;
 }

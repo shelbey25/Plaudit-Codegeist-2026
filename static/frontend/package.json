@@ -12,7 +12,6 @@
   "dependencies": {
     "@atlaskit/button": "^25.8.3",
     "@atlaskit/css-reset": "^8.4.10",
-    "@atlaskit/dynamic-table": "^19.3.9",
     "@atlaskit/lozenge": "^17.0.9",
     "@atlaskit/modal-dialog": "^17.3.1",
     "@atlaskit/progress-bar": "^5.3.7",

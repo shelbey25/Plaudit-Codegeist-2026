@@ -1,68 +1,49 @@
-import Button from '@atlaskit/button/new';
-import DynamicTable from '@atlaskit/dynamic-table';
-import Lozenge from '@atlaskit/lozenge';
 import { router } from '@forge/bridge';
 import { useEffect, useState } from 'react';
 import type { ObservationSnapshot, RecentTransition } from '../../../../shared/schemas/api';
-import type { StateCategory } from '../../../../shared/schemas/workflow';
 import { Card } from '../components/Card';
 import { SimpleTable } from '../components/ChartCard';
+import { DataTable } from '../components/DataTable';
+import { StatusTag } from '../components/StatusTag';
 import { api, ApiRequestError } from '../services/api';
 import { formatCount, formatDateTime, formatDuration, formatPercent } from '../utils/format';
-
-const APPEARANCE = { todo: 'default', in_progress: 'inprogress', done: 'success', unknown: 'moved' } as const;
-
-function Status({ name, category }: { name: string; category: StateCategory }) {
-  return <Lozenge appearance={APPEARANCE[category]} maxWidth={180}>{name}</Lozenge>;
-}
 
 export function WorkflowPage({ snapshot }: { snapshot: ObservationSnapshot }) {
   return (
     <div className="stack">
       <Card title="Observed transitions" subtitle="Every status change recorded in the period, most frequent first. Elapsed time is calendar time in the origin status before the change.">
-        <DynamicTable
-          caption={undefined}
-          head={{
-            cells: [
-              { key: 'from', content: 'From', isSortable: true },
-              { key: 'to', content: 'To', isSortable: true },
-              { key: 'count', content: 'Transitions', isSortable: true },
-              { key: 'share', content: 'Share of exits', isSortable: true },
-              { key: 'cases', content: 'Issues', isSortable: true },
-              { key: 'median', content: 'Median elapsed', isSortable: true },
-              { key: 'p90', content: 'P90 elapsed', isSortable: true },
-            ],
-          }}
-          rows={snapshot.transitions.map((t) => ({
-            key: `${t.from.id}-${t.to.id}`,
-            cells: [
-              { key: t.from.name, content: <Status {...t.from} /> },
-              { key: t.to.name, content: <Status {...t.to} /> },
-              { key: t.count, content: formatCount(t.count) },
-              { key: t.shareOfOutgoing, content: formatPercent(t.shareOfOutgoing) },
-              { key: t.cases, content: formatCount(t.cases) },
-              { key: t.elapsedSeconds?.median ?? -1, content: t.elapsedSeconds ? formatDuration(t.elapsedSeconds.median) : 'Unknown' },
-              { key: t.elapsedSeconds?.p90 ?? -1, content: t.elapsedSeconds ? formatDuration(t.elapsedSeconds.p90) : 'Unknown' },
-            ],
-          }))}
-          defaultSortKey="count"
-          defaultSortOrder="DESC"
-          rowsPerPage={15}
-          emptyView={<p className="muted">No status changes were recorded in this period.</p>}
+        <DataTable
+          label="Observed transitions"
+          rows={snapshot.transitions}
+          rowKey={(t) => `${t.from.id}-${t.to.id}`}
+          stack="wide"
+          initialSort={{ key: 'count', descending: true }}
+          pageSize={15}
+          empty={<p className="muted">No status changes were recorded in this period.</p>}
+          columns={[
+            { key: 'from', label: 'From', primary: true, cell: (t) => <StatusTag {...t.from} />, sort: (t) => t.from.name },
+            { key: 'to', label: 'To', primary: true, cell: (t) => <StatusTag {...t.to} />, sort: (t) => t.to.name },
+            { key: 'count', label: 'Transitions', numeric: true, cell: (t) => formatCount(t.count), sort: (t) => t.count },
+            { key: 'share', label: 'Share of exits', numeric: true, cell: (t) => formatPercent(t.shareOfOutgoing), sort: (t) => t.shareOfOutgoing },
+            { key: 'cases', label: 'Issues', numeric: true, cell: (t) => formatCount(t.cases), sort: (t) => t.cases },
+            { key: 'median', label: 'Median elapsed', numeric: true, cell: (t) => (t.elapsedSeconds ? formatDuration(t.elapsedSeconds.median) : 'Unknown'), sort: (t) => t.elapsedSeconds?.median ?? -1 },
+            { key: 'p90', label: 'P90 elapsed', numeric: true, cell: (t) => (t.elapsedSeconds ? formatDuration(t.elapsedSeconds.p90) : 'Unknown'), sort: (t) => t.elapsedSeconds?.p90 ?? -1 },
+          ]}
         />
       </Card>
 
       <div className="grid-2">
         <Card title="Statuses" subtitle="A return is an issue re-entering a status it had already been in.">
           <SimpleTable
+            label="Statuses"
             columns={['Status', 'Issues', 'Visits', 'Here at period end', 'Returns']}
             rows={snapshot.states.map((s) => [s.state.name, s.caseVolume, s.visits, s.ongoingVisits, s.reentries])}
           />
         </Card>
         <Card title="Issue types and priorities">
-          <SimpleTable columns={['Issue type', 'Issues']} rows={snapshot.caseTypes.map((c) => [c.name, c.count])} />
+          <SimpleTable label="Issue types" columns={['Issue type', 'Issues']} rows={snapshot.caseTypes.map((c) => [c.name, c.count])} />
           <div className="gap" />
-          <SimpleTable columns={['Priority', 'Issues']} rows={snapshot.priorities.map((c) => [c.name, c.count])} />
+          <SimpleTable label="Priorities" columns={['Priority', 'Issues']} rows={snapshot.priorities.map((c) => [c.name, c.count])} />
         </Card>
       </div>
 
@@ -90,28 +71,34 @@ function RecentTransitions({ projectId, jobId }: { projectId: string; jobId: str
   return (
     <Card title="Latest transitions" subtitle="The most recent imported status changes on issues you have permission to see.">
       {error && <p className="muted">{error}</p>}
-      <DynamicTable
-        isLoading={rows === null && error === null}
-        head={{ cells: ['Issue', 'From', 'To', 'When', 'Changed by'].map((content) => ({ key: content, content })) }}
-        rows={(rows ?? []).map((row) => ({
-          key: row.eventId,
-          cells: [
+      {rows === null && error === null && <p className="muted">Loading the latest transitions.</p>}
+      {rows !== null && (
+        <DataTable
+          label="Latest transitions"
+          rows={rows}
+          rowKey={(row) => row.eventId}
+          stack="wide"
+          pageSize={10}
+          empty={<p className="muted">No transitions are visible to you.</p>}
+          columns={[
             {
               key: 'issue',
-              content: (
-                <Button appearance="subtle" spacing="compact" onClick={() => void router.open(`/browse/${row.caseKey}`)}>
+              label: 'Issue',
+              primary: true,
+              nowrap: true,
+              cell: (row) => (
+                <button type="button" className="link-button" onClick={() => void router.open(`/browse/${row.caseKey}`)}>
                   {row.caseKey}
-                </Button>
+                </button>
               ),
             },
-            { key: 'from', content: row.from ? <Status {...row.from} /> : 'Unknown' },
-            { key: 'to', content: row.to ? <Status {...row.to} /> : 'Unknown' },
-            { key: 'when', content: formatDateTime(row.timestamp) },
-            { key: 'by', content: { human: 'Person', automation: 'Automation', customer: 'Customer' }[row.actorType] ?? 'Unknown' },
-          ],
-        }))}
-        emptyView={<p className="muted">No transitions are visible to you.</p>}
-      />
+            { key: 'from', label: 'From', primary: true, cell: (row) => (row.from ? <StatusTag {...row.from} /> : 'Unknown') },
+            { key: 'to', label: 'To', primary: true, cell: (row) => (row.to ? <StatusTag {...row.to} /> : 'Unknown') },
+            { key: 'when', label: 'When', nowrap: true, cell: (row) => formatDateTime(row.timestamp) },
+            { key: 'by', label: 'Changed by', cell: (row) => ({ human: 'Person', automation: 'Automation', customer: 'Customer' })[row.actorType] ?? 'Unknown' },
+          ]}
+        />
+      )}
     </Card>
   );
 }

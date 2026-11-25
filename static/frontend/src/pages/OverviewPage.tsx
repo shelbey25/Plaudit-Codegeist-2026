@@ -14,7 +14,7 @@ export function OverviewPage({ snapshot, job, monitoring }: { snapshot: Observat
         <Fact term="Activity recorded on" value={`${formatCount(coverage.activeDays)} of ${formatCount(coverage.windowDays)} days`} />
         <Fact term="Issues imported" value={job?.jobId === snapshot.importJobId ? formatCount(job.importedCases) : 'See latest import'} />
         <Fact term="Last synchronized" value={formatDateTime(snapshot.generatedAt)} />
-        <Fact term="Monitoring" value={monitoring.message} />
+        <Fact term="Monitoring" value={monitoring.message} wide />
       </dl>
 
       <div className="tiles">
@@ -42,9 +42,9 @@ export function OverviewPage({ snapshot, job, monitoring }: { snapshot: Observat
   );
 }
 
-function Fact({ term, value }: { term: string; value: string }) {
+function Fact({ term, value, wide }: { term: string; value: string; wide?: boolean }) {
   return (
-    <div>
+    <div className={wide ? 'fact-wide' : undefined}>
       <dt>{term}</dt>
       <dd>{value}</dd>
     </div>

@@ -43,8 +43,8 @@ export function ImportControls({ canImport, busy, hasData, onImport }: { canImpo
       </div>
       {custom && (
         <>
-          <Textfield type="date" aria-label="From date" value={from} onChange={(e) => setFrom(e.currentTarget.value)} />
-          <Textfield type="date" aria-label="To date" value={to} onChange={(e) => setTo(e.currentTarget.value)} />
+          <div className="date-field"><Textfield type="date" aria-label="From date" value={from} onChange={(e) => setFrom(e.currentTarget.value)} /></div>
+          <div className="date-field"><Textfield type="date" aria-label="To date" value={to} onChange={(e) => setTo(e.currentTarget.value)} /></div>
         </>
       )}
       <Button appearance="primary" isDisabled={!canImport || busy || invalid} onClick={submit}>

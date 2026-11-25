@@ -4,11 +4,9 @@ export function Card({ title, subtitle, action, children }: { title: string; sub
   return (
     <section className="card" aria-label={title}>
       <header className="card-header">
-        <div>
-          <h2 className="card-title">{title}</h2>
-          {subtitle && <p className="card-subtitle">{subtitle}</p>}
-        </div>
+        <h2 className="card-title">{title}</h2>
         {action}
+        {subtitle && <p className="card-subtitle">{subtitle}</p>}
       </header>
       {children}
     </section>

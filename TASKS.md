@@ -146,11 +146,12 @@ Confluence, Teamwork Graph, Atlassian MCP tools, Marketplace listing, multiple i
 | # | Issue | Owner |
 |---|---|---|
 | O1 | A live import completed on one-atlas-cuve.atlassian.net. Its counts still have to be compared with a Jira search | Product lead |
+| O10 | Layout was audited by hand in a real browser from 320 to 1440 px with long names and large numbers, on both tabs and every state. Automate this before M6, since new pages can regress | Frontend |
 | O9 | Import logs say a step finished but not how many issues were imported or skipped, so a schema mismatch could go unnoticed in the logs. Log counts only, never content | Engineering |
 | O2 | The installed Node 24.11.0 is below the Forge CLI minimum. Run `nvm install 24` before using the CLI directly | Product lead |
 | O3 | G1 hosting decision | Product lead |
 | O4 | Workspace folder name contains a space. Local tools and the Forge bundler work; confirm with `forge deploy` | Engineering |
 | O5 | Live Jira response shapes are validated against published schemas only. Confirm on a real site, especially bulk changelog `created` and `accountType` | Engineering |
-| O6 | Main UI bundle is 1.3 MB (379 KB compressed). Split charts and tables before M6 | Frontend |
+| O6 | Main UI bundle is 1.3 MB. Split charts before M6 | Frontend |
 | O8 | Forge's free monthly allowance is 0.1 GB of KVS writes and 0.1 GB of reads per app, then $1.09 and $0.055 per GB ([pricing](https://developer.atlassian.com/platform/forge/forge-platform-pricing/)). A 5,000-issue import writes about 20 MB. Skip unchanged cases on re-import | Engineering |
 | O7 | At 5,000 issues stored data is about 20 MB, near half the per-minute KVS read limit per full scan. Engines must reuse stored results | Engineering |

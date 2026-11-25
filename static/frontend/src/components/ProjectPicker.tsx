@@ -15,6 +15,11 @@ export function ProjectPicker({ project, onChange }: { project: ProjectSummary |
         inputId="project-picker"
         aria-label="Jira project"
         placeholder="Select a project"
+        styles={{
+          // Long names wrap instead of ending in an ellipsis.
+          singleValue: (base) => ({ ...base, whiteSpace: 'normal', overflow: 'visible', textOverflow: 'clip', overflowWrap: 'anywhere' }),
+          option: (base) => ({ ...base, whiteSpace: 'normal', overflowWrap: 'anywhere' }),
+        }}
         defaultOptions
         value={project ? toOption(project) : null}
         loadOptions={async (query: string) => (await api.projects(query)).map(toOption)}

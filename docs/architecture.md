@@ -46,6 +46,8 @@ Forge SDK imports are confined to `src/index.ts`, `forgeTransport.ts`, and `forg
 
 **ADR-010. The agent reads, code calculates.** Plaudit Analyst has four GET actions over the stored observation snapshot. Each runs as the person chatting and repeats the same view check as the dashboard. Model-written inputs are validated and never decide access. Figures arrive already formatted, so the model has nothing to calculate, and every response carries the rules that durations are not labor time and that no simulation exists. Results contain aggregates only: no issue keys and no people. The prompt adds guardrails, but the limits that matter are enforced in code.
 
+**ADR-011. Layout follows the card, not the window.** Jira's sidebar and the Rovo panel shrink the app without changing the screen size, so sizing uses CSS container queries. Tables become labelled rows when their card is narrow, with explicit ARIA roles, instead of hiding columns or scrolling sideways.
+
 ## Deviations from the specification
 
 | Specification | Implementation | Reason |
