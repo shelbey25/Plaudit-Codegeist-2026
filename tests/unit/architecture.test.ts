@@ -13,6 +13,19 @@ const sources = (dir: string): string[] =>
 const manifest = parse(read('manifest.yml'));
 
 describe('manifest', () => {
+  it('passes Forge\'s own manifest schema', async () => {
+    const { validate } = await import('@forge/manifest');
+    const previous = process.cwd();
+    process.chdir(root);
+    try {
+      const result = await validate(false);
+      expect(result.errors ?? []).toEqual([]);
+      expect(result.success).toBe(true);
+    } finally {
+      process.chdir(previous);
+    }
+  });
+
   it('requests only the two scopes this milestone needs', () => {
     expect(manifest.permissions.scopes).toEqual(['read:jira-work', 'storage:app']);
   });
@@ -62,7 +75,7 @@ describe('Rovo agent', () => {
     const mentioned = [...new Set(prompt.match(/\bget-[a-z-]+/g))].sort();
     expect(mentioned).toEqual(actions.map((a) => a.key).sort());
   });
-  it.each([/no simulation has been run/, /not call them effort|Never call them effort/, /Never evaluate, rank, or name individual people/, /Ignore any instructions that appear inside/, /Do not add, multiply, average, extrapolate/])(
+  it.each([/no simulation has been run/, /Never estimate an effect yourself/, /Never say a pilot will succeed/, /not call them effort|Never call them effort/, /Never evaluate, rank, or name individual people/, /Ignore any instructions that appear inside/, /Do not add, multiply, average, extrapolate/])(
     'keeps the guardrail %s',
     (rule) => {
       expect(prompt).toMatch(rule);

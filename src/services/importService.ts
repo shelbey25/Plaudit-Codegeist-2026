@@ -7,6 +7,7 @@ import { loadPseudonymizer } from '../security/pseudonymize';
 import type { WorkflowStore } from '../storage/workflowStore';
 import { AppError, toApiError } from './errors';
 import { isActive, isStalled, type ImportJob, type ImportMessage, type ImportStep } from './importJob';
+import { buildModel } from '../simulation/model';
 import { buildGroups } from './groups';
 import { selectObserved, summarizeObserved } from './observations';
 import { latestTransitions } from './recentTransitions';
@@ -187,6 +188,7 @@ async function finalize(deps: ImportDeps, job: ImportJob, step: ImportStep): Pro
   const observed = selectObserved(current, job);
   const { index, records } = buildGroups(observed, job, finishedAt);
   await deps.store.putGroups(job.projectId, index, records);
+  await deps.store.putModel(buildModel(observed, job));
   await deps.store.putSnapshot(summarizeObserved(observed, job, finishedAt));
   if (stale.size > 0) await deps.store.deleteCases(job.projectId, stale);
   await saveIfCurrent(deps, {

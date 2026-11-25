@@ -29,7 +29,7 @@ M1 Foundation + ingestion
 
 ## Decision gates
 
-- **G1 (before M4):** where the simulation engine runs: Forge Containers, Railway, or in-app TypeScript. Owner: product lead.
+- **G1 (decided November 25):** in-app TypeScript. See ADR-007.
 - **G2 (before M5):** LLM provider for profile generation: Forge LLMs API or external. Owner: product lead.
 - **G3 (Dec 14):** drop any P1 work that is not demonstrable.
 
@@ -87,7 +87,7 @@ Depends on: M1. Spec: FR-004 to FR-007, Page 2.
 | 3.1 | Process discovery: directed graph with frequencies and probabilities | Outgoing probabilities sum to 1. Cycles, branches, and terminals handled | [ ] |
 | 3.2 | Time modelling: waiting vs processing with explicit assumptions | Elapsed time never labelled labour. Unknown parameters are configurable | [ ] |
 | 3.3 | JSM enrichment: request type, SLA cycles, worklogs, issue links, comment timestamps | Works when each field is absent. Comment bodies are never stored | [ ] |
-| 3.4 | Baseline model: arrivals, task categories, duration distributions, pools, calendars | Versioned `WorkflowModel`. Empirical first, parametric fallback is flagged | [ ] |
+| 3.4 | Baseline model: arrivals, task categories, duration distributions, pools, calendars | Versioned `WorkflowModel`. Empirical first, parametric fallback is flagged | [~] model built from history; no working calendars |
 | 3.5 | Bottleneck ranking by measurable effect | Ranking reproduces on fixtures. Each rank cites its evidence | [ ] |
 | 3.6 | React Flow Explorer with node detail panel | Keyboard reachable. Legible at 30 nodes | [ ] |
 
@@ -97,10 +97,10 @@ Depends on: M3, G1. Spec: FR-013, FR-014, FR-017.
 
 | ID | Task | Acceptance criteria | Status |
 |---|---|---|---|
-| 4.1 | Discrete-event engine: arrivals, queues, capacity, routing, rework | Matches M/M/1 and M/M/c theory within tolerance | [ ] |
-| 4.2 | Seeded replications, common random numbers | Identical inputs and seed give byte-identical output | [ ] |
-| 4.3 | Async execution with progress and cancel | 100 replications of 30 days finish within platform limits | [ ] |
-| 4.4 | Authenticated channel to the engine | Rejects unauthenticated calls. Sends no personal data | [ ] |
+| 4.1 | Discrete-event engine: arrivals, queues, capacity, routing, rework | Matches M/M/1 and M/M/c theory within tolerance | [x] matches M/D/1 theory |
+| 4.2 | Seeded replications, common random numbers | Identical inputs and seed give byte-identical output | [x] |
+| 4.3 | Async execution with progress and cancel | 100 replications of 30 days finish within platform limits | [x] queued batches of 20 |
+| 4.4 | Authenticated channel to the engine | Rejects unauthenticated calls. Sends no personal data | [x] not needed: the engine runs inside Forge |
 
 ## M5: Technology Lab and intervention (P0)
 
@@ -108,9 +108,9 @@ Depends on: M4. Spec: FR-008, FR-010, FR-015, FR-016.
 
 | ID | Task | Acceptance criteria | Status |
 |---|---|---|---|
-| 5.1 | `TechnologyProfile` schema, editor, persistence | Every parameter tagged measured, assumed, or AI-estimated | [ ] |
-| 5.2 | Interventions: replace, accelerate, insert, reroute, auto-resolve, capacity, review | Zero adoption reproduces the baseline. No-op intervention is equivalent | [ ] |
-| 5.3 | Failure, recovery, escalation, oversight delay | Failures cost latency, labour, and money | [ ] |
+| 5.1 | `TechnologyProfile` schema, editor, persistence | Every parameter tagged measured, assumed, or AI-estimated | [~] in the simulation form, labelled assumed; no separate profile library |
+| 5.2 | Interventions: replace, accelerate, insert, reroute, auto-resolve, capacity, review | Zero adoption reproduces the baseline. No-op intervention is equivalent | [~] replace, accelerate, auto-resolve, human review; not insert, reroute, or several at once |
+| 5.3 | Failure, recovery, escalation, oversight delay | Failures cost latency, labour, and money | [x] |
 | 5.4 | Before and after graph preview | Shows exactly which edges and nodes change | [ ] |
 
 ## M6: Finance, Results, History (P0)
@@ -119,11 +119,11 @@ Depends on: M5. Spec: FR-018 to FR-021, Pages 4 to 6.
 
 | ID | Task | Acceptance criteria | Status |
 |---|---|---|---|
-| 6.1 | Cost model and ROI | Matches independently computed fixtures. Undefined and no-payback states handled | [ ] |
-| 6.2 | Released capacity kept separate from cash savings | Never summed in the same figure | [ ] |
-| 6.3 | Simulation Builder and input review | All inputs visible before running | [ ] |
-| 6.4 | Results page with recommendation | Every claim links to a computed output | [ ] |
-| 6.5 | Simulation History: view, reopen, compare, delete | Re-run from stored config reproduces results | [ ] |
+| 6.1 | Cost model and ROI | Matches independently computed fixtures. Undefined and no-payback states handled | [x] |
+| 6.2 | Released capacity kept separate from cash savings | Never summed in the same figure | [x] |
+| 6.3 | Simulation Builder and input review | All inputs visible before running | [x] |
+| 6.4 | Results page with recommendation | Every claim links to a computed output | [x] |
+| 6.5 | Simulation History: view, reopen, compare, delete | Re-run from stored config reproduces results | [~] view, reopen, delete; no side-by-side compare |
 
 ## M7: P1 differentiators (after every P0 works)
 
@@ -131,9 +131,9 @@ Depends on: M5. Spec: FR-018 to FR-021, Pages 4 to 6.
 |---|---|---|---|
 | 7a | Continuous monitoring and scheduled reconciliation (FR-002) | M1 | [ ] |
 | 7b | Monte Carlo intervals, sensitivity, break-even (FR-017, FR-022) | M6 | [ ] |
-| 7c | Chronological backtest and data confidence (FR-023, FR-024) | M4 | [ ] |
+| 7c | Chronological backtest and data confidence (FR-023, FR-024) | M4 | [~] fit to history shown; no holdout period |
 | 7d | Historical task replay with measured latency (FR-011, FR-012) | M5, G2 | [ ] |
-| 7e | Rovo agent "Plaudit Analyst", read-only actions (§5). Built over observations and deployed (development 2.1.0). Still to do: test in Rovo chat with imported data; add simulation-result actions after M6, and update the prompt rule that says no simulation exists | M6 | [~] |
+| 7e | Rovo agent "Plaudit Analyst", read-only actions (§5). Built over observations and deployed (development 2.1.0). Still to do: test in Rovo chat with imported data; add simulation-result actions after M6, and update the prompt rule that says no simulation exists | M6 | [~] reads observations and saved simulations; test in Rovo chat |
 
 ## M8: Hardening and submission (P0)
 

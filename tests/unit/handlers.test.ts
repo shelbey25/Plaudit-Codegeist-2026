@@ -2,15 +2,17 @@ import { describe, expect, it, vi } from 'vitest';
 import { dispatch } from '../../src/resolvers/dispatch';
 import { beginImport, getOverview, getRecentTransitions, handlers, listProjects, type HandlerName } from '../../src/resolvers/handlers';
 import { createHarness, NOW, smallProject } from '../support/harness';
+import { configFor, flat, oneStepModel } from '../support/simulation';
 
 const DAY = 86_400_000;
+const VALID_CONFIG = configFor(oneStepModel({ arrivalsPerDay: 1, workMinutes: 1, quantiles: flat(60) }));
 
 describe('authorization', () => {
   const names = (Object.keys(handlers) as HandlerName[]).filter((name) => name !== 'listProjects');
 
   it.each(names)('%s refuses a user who cannot browse the project', async (name) => {
     const h = createHarness(smallProject(5), { user: { permissions: [] } });
-    expect(await dispatch(name, h.deps, { groupId: '0123456789abcdef' }, h.ctx)).toMatchObject({ ok: false, error: { code: 'PROJECT_ACCESS_DENIED' } });
+    expect(await dispatch(name, h.deps, { groupId: '0123456789abcdef', runId: 'run-1', name: 'x', config: VALID_CONFIG }, h.ctx)).toMatchObject({ ok: false, error: { code: 'PROJECT_ACCESS_DENIED' } });
   });
 
   it.each(['beginImport', 'cancelImport', 'deleteProjectData'] as const)('%s needs a project administrator', async (name) => {

@@ -6,6 +6,7 @@ import { AppError, toApiError } from '../services/errors';
 import { isActive } from '../services/importJob';
 import type { WorkflowStore } from '../storage/workflowStore';
 import { envelope, plain, summaryView, timeByStatusView, transitionsView, weeklyFlowView } from './present';
+import { SIMULATION_RULE, simulationView } from './simulationView';
 
 /**
  * Tools the Rovo agent calls. All read-only, all acting as the person chatting.
@@ -21,6 +22,7 @@ export interface ActionPayload {
   projectKey?: unknown;
   fromStatus?: unknown;
   tag?: unknown;
+  simulationName?: unknown;
   context?: { jira?: { projectKey?: unknown; projectId?: unknown } };
 }
 
@@ -37,7 +39,7 @@ const views = {
     transitionsView(snapshot, typeof payload.fromStatus === 'string' ? payload.fromStatus.slice(0, 200) : undefined),
   weeklyFlow: weeklyFlowView,
 } satisfies Record<string, View>;
-export type ActionName = keyof typeof views;
+export type ActionName = keyof typeof views | 'simulation';
 
 export async function runAction(name: ActionName, deps: ActionDeps, payload: ActionPayload): Promise<object> {
   try {
@@ -52,6 +54,7 @@ export async function runAction(name: ActionName, deps: ActionDeps, payload: Act
     }
     await requireView(deps.userClient, project.id);
 
+    if (name === 'simulation') return await simulationResult(deps, project.id, payload);
     const [snapshot, job] = await Promise.all([deps.store.getSnapshot(project.id), deps.store.getJob(project.id)]);
     if (!snapshot) {
       return {
@@ -77,6 +80,25 @@ export async function runAction(name: ActionName, deps: ActionDeps, payload: Act
     if (code === 'INTERNAL') console.error(JSON.stringify({ msg: 'action failed', name, error: error instanceof Error ? error.name : 'unknown' }));
     return { status: 'ERROR', code, message };
   }
+}
+
+/** The named simulation, or the newest finished one. */
+async function simulationResult(deps: ActionDeps, projectId: string, payload: ActionPayload): Promise<object> {
+  const finished = (await deps.store.listRuns(projectId)).filter((run) => run.status === 'completed');
+  const wanted = typeof payload.simulationName === 'string' ? payload.simulationName.trim().toLowerCase() : '';
+  const match = wanted ? finished.find((run) => run.name.toLowerCase() === wanted) : finished[0];
+  if (!match) {
+    return {
+      status: 'NO_SIMULATION',
+      message: wanted
+        ? 'No finished simulation has that name. Offer the ones listed.'
+        : 'No simulation has been run for this project. Explain that one can be run on the Simulate tab of the Plaudit page. Do not estimate the effect yourself.',
+      finishedSimulations: finished.slice(0, 10).map((run) => plain(run.name)),
+    };
+  }
+  const run = await deps.store.getRun(projectId, match.id);
+  if (!run?.results) return { status: 'NO_SIMULATION', message: 'That simulation has no results.' };
+  return { status: 'OK', rules: [SIMULATION_RULE], result: simulationView(run, run.results) };
 }
 
 /**

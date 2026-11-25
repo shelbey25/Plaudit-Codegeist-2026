@@ -21,11 +21,13 @@ modules:
         - How long does it take to finish a request?
         - Is our backlog growing or shrinking?
         - How far can I trust this data?
+        - What did the last simulation find?
       actions:
         - get-workflow-summary
         - get-time-by-status
         - get-transitions
         - get-weekly-flow
+        - get-simulation-results
   action:
     # Every action is GET: the agent can read Plaudit's results and nothing else.
     - key: get-workflow-summary
@@ -106,15 +108,40 @@ modules:
           type: string
           required: false
           description: Only cover tasks with this Jira label or work type, for example booking-client. Leave empty for all tasks.
+    - key: get-simulation-results
+      name: Get simulation results
+      function: rovo-simulation
+      actionVerb: GET
+      description: |
+        Returns a saved simulation of the workflow with and without a technology: resolution time,
+        hands-on hours, net benefit, break-even, success chance, and assumptions. Use for "what if",
+        savings, or pilot questions.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: The Jira project key, for example SUP. Leave empty to use the project being viewed.
+        simulationName:
+          title: Simulation name
+          type: string
+          required: false
+          description: The name of a saved simulation. Leave empty for the most recent one.
   consumer:
     - key: import-consumer
       queue: plaudit-import
       function: import-worker
+    - key: simulation-consumer
+      queue: plaudit-simulate
+      function: simulation-worker
   function:
     - key: resolver
       handler: index.resolver
     - key: import-worker
       handler: index.importWorker
+      timeoutSeconds: 300
+    - key: simulation-worker
+      handler: index.simulationWorker
       timeoutSeconds: 300
     - key: rovo-summary
       handler: index.getWorkflowSummary
@@ -124,6 +151,8 @@ modules:
       handler: index.getTransitions
     - key: rovo-weekly
       handler: index.getWeeklyFlow
+    - key: rovo-simulation
+      handler: index.getSimulationResults
 resources:
   - key: agent-resource
     path: resources/agent

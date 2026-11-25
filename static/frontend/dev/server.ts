@@ -24,16 +24,24 @@ export function previewBackend(): Plugin {
       });
       const harness = createHarness(project);
       harness.deps.now = Date.now;
+      harness.runDeps.now = Date.now;
 
       // One message at a time with a pause, so import progress is visible.
       let busy = false;
       const timer = setInterval(async () => {
+        if (busy) return;
         const message = harness.queue[0];
-        if (busy || !message) return;
+        const simulation = harness.simQueue[0];
+        if (!message && !simulation) return;
         busy = true;
-        harness.queue.shift();
         try {
-          await harness.consume(message);
+          if (message) {
+            harness.queue.shift();
+            await harness.consume(message);
+          } else {
+            harness.simQueue.shift();
+            await harness.consumeSimulation(simulation!);
+          }
         } finally {
           busy = false;
         }

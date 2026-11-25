@@ -32,7 +32,7 @@ export function SimpleTable({ label, columns, rows }: TableData & { label: strin
   const definitions: Column<Row>[] = columns.map((name, index) => ({
     key: name,
     label: name,
-    primary: index === 0,
+    heading: index === 0,
     numeric: rows.length > 0 && rows.every((row) => typeof row[index] === 'number'),
     cell: (row) => {
       const value = row[index]!;

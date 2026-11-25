@@ -2,7 +2,7 @@
 
 Plaudit is an Atlassian Forge app that observes how work actually moves through a Jira project, so that a proposed technology can later be simulated against that baseline before anyone pays for a pilot.
 
-**Current state: milestone 1.** The app imports real Jira issue history and shows workflow observations. Simulation, technology profiles, and financial analysis are not built yet. See [TASKS.md](TASKS.md).
+**Current state:** imports real Jira history, shows observations by tag, and simulates a proposed technology against the observed workflow with financial results. See [TASKS.md](TASKS.md) and [docs/simulation.md](docs/simulation.md).
 
 ## Commands
 
@@ -26,4 +26,4 @@ To run it in Jira, follow [docs/installation.md](docs/installation.md).
 | `fixtures/` | Synthetic data generator for tests and preview, never deployed |
 | `tests/` | Unit and integration tests |
 | `simulation/` | Reserved for milestone 4 |
-| `docs/` | [Architecture](docs/architecture.md), [assumptions](docs/assumptions.md), [installation](docs/installation.md), [demo site setup](docs/demo-site-setup.md), [milestone 1 summary](docs/milestone-1-summary.md) |
+| `docs/` | [Architecture](docs/architecture.md), [assumptions](docs/assumptions.md), [installation](docs/installation.md), [demo site setup](docs/demo-site-setup.md), [simulation](docs/simulation.md), [milestone 1 summary](docs/milestone-1-summary.md) |

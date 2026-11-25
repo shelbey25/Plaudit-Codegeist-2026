@@ -38,7 +38,7 @@ Forge SDK imports are confined to `src/index.ts`, `forgeTransport.ts`, and `forg
 
 **ADR-006. Personal data stays out.** Summaries, descriptions, comments, reporters, names, and emails are not requested. Account IDs become HMAC-SHA256 pseudonyms with a random per-installation salt kept in Forge's encrypted secret store. Response validation drops unlisted fields. Jira labels are stored as written, because they are how teams classify work. A team that labels issues with people's names would therefore store those names; deleting project data removes them.
 
-**ADR-007. Simulation hosting (proposed, decision G1).** Forge Containers run SimPy on Atlassian infrastructure but are in Preview and bill reserved capacity per region with no free allowance. Railway is permitted by the rules, but sends workflow data outside Atlassian and must stay up through judging, January 5 to February 3. A TypeScript engine in a Forge queue worker needs no infrastructure or egress and has 15 minutes per invocation. Proposal: TypeScript in the app, with SimPy as an independent reference in CI. The specification allows "SimPy or an equivalent engine".
+**ADR-007. Simulation hosting (decided November 25: in the app).** Forge Containers run SimPy on Atlassian infrastructure but are in Preview and bill reserved capacity per region with no free allowance. Railway is permitted by the rules, but sends workflow data outside Atlassian and must stay up through judging, January 5 to February 3. A TypeScript engine in a Forge queue worker needs no infrastructure or egress and has 15 minutes per invocation. Chosen: TypeScript in a Forge queue worker, checked against queueing theory in the test suite. The specification allows "SimPy or an equivalent engine". A SimPy cross-check is not built yet.
 
 **ADR-008. React 18.** With React 19, the app compiled and built but crashed on load, because code bundled for `@atlaskit/modal-dialog` reads internals that React 19 removed. Atlaskit supports both versions.
 
@@ -49,6 +49,8 @@ Forge SDK imports are confined to `src/index.ts`, `forgeTransport.ts`, and `forg
 **ADR-011. Layout follows the card, not the window.** Jira's sidebar and the Rovo panel shrink the app without changing the screen size, so sizing uses CSS container queries. Tables become labelled rows when their card is narrow, with explicit ARIA roles, instead of hiding columns or scrolling sideways.
 
 **ADR-012. Tags are calculated once per import.** At the end of each import Plaudit calculates results for the 100 most used labels and 20 most used work types, plus the most common completed routes for each. Picking a tag reads one stored record instead of every case. Each task's lifecycle is built on demand, 25 tasks at a time, from one batch read and one permission check. Only one tag can be selected at a time; combining tags would need on-demand calculation.
+
+**ADR-013. How the simulation models work.** Each status visit is split into hands-on work, done by a shared team of limited size, and waiting that needs nobody, taken from the observed time per visit minus the work. With enough people the observed distributions are reproduced exactly, and queues appear when the team is too small. The default team is the smallest that could have handled the observed workload at 85% busy, because history shows the team kept up. Every case has its own random streams per kind of decision, so both scenarios share arrivals, routes, and durations, and technology decisions nest as adoption rises. Done statuses are terminal except for the observed reopening rate. Runs simulate the chosen period after a 14-day warm-up from empty.
 
 ## Deviations from the specification
 
@@ -61,6 +63,8 @@ Forge SDK imports are confined to `src/index.ts`, `forgeTransport.ts`, and `forg
 | §15 HTTP endpoints | Forge resolvers | §15 permits this. No public endpoints exist |
 | §14 `actorId` | Pseudonym, or null | §17 |
 | Unlimited import | 5,000 issues per import, reported when reached | Bounds API and storage use |
+| §3 Python, FastAPI, SimPy simulation service | TypeScript engine inside the Forge app | ADR-007 |
+| FR-022 sensitivity analysis, FR-023 holdout backtest | Not built. Baseline fit to history is shown instead | See [simulation.md](simulation.md) |
 | `SPEC.md` | File on disk is `Spec.md` | Left as provided |
 
 ## Verified against official sources

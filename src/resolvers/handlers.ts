@@ -17,6 +17,9 @@ import { ALL_CASES } from '../services/groups';
 import { isActive, isStalled, toProgress } from '../services/importJob';
 import { startImport, type ImportDeps } from '../services/importService';
 import { toLifecycle } from '../services/lifecycle';
+import { simulationConfigSchema, type SimulationRunView, type SimulationSetup, type SimulationSummary } from '../../shared/schemas/simulation';
+import { cancelRun, deleteRun, startRun, toView, type SimulationMessage } from '../simulation/runService';
+import { toSetup } from '../simulation/setup';
 
 export const DEFAULT_WINDOW_DAYS = 90;
 export const MAX_WINDOW_DAYS = 730;
@@ -27,6 +30,7 @@ const DAY_MS = 86_400_000;
 export interface HandlerDeps extends ImportDeps {
   /** Acts as the person in the browser. */
   userClient: JiraClient;
+  enqueueSimulation: (message: SimulationMessage) => Promise<void>;
 }
 
 export interface RequestContext {
@@ -54,6 +58,9 @@ const lifecycleInput = projectInput.extend({
   groupId: z.union([z.literal(ALL_CASES), groupId]).default(ALL_CASES),
   offset: z.number().int().min(0).max(100_000).default(0),
 });
+
+const runInput = projectInput.extend({ runId: z.string().regex(/^[0-9a-zA-Z-]{1,64}$/, 'must be a simulation ID') });
+const startSimulationInput = projectInput.extend({ name: z.string().trim().min(1).max(80), config: simulationConfigSchema });
 
 type Handler<T> = (deps: HandlerDeps, payload: unknown, ctx: RequestContext) => Promise<T>;
 
@@ -169,6 +176,56 @@ export const getLifecycles: Handler<LifecyclePage> = async (deps, payload, ctx) 
   };
 };
 
+export const getSimulationSetup: Handler<SimulationSetup> = async (deps, payload, ctx) => {
+  const id = resolveProjectId(parse(projectInput, payload).projectId, ctx);
+  await requireView(deps.userClient, id);
+  const model = await deps.store.getModel(id);
+  if (!model) throw new AppError('NOT_FOUND', 'Import history again to enable simulation. The last import was made before it existed.');
+  return toSetup(model);
+};
+
+export const startSimulation: Handler<SimulationSummary> = async (deps, payload, ctx) => {
+  const input = parse(startSimulationInput, payload);
+  const id = resolveProjectId(input.projectId, ctx);
+  await requireView(deps.userClient, id);
+  const run = await startRun(runDeps(deps), id, input.name, input.config);
+  return toView(run);
+};
+
+export const listSimulations: Handler<SimulationSummary[]> = async (deps, payload, ctx) => {
+  const id = resolveProjectId(parse(projectInput, payload).projectId, ctx);
+  await requireView(deps.userClient, id);
+  return deps.store.listRuns(id);
+};
+
+export const getSimulation: Handler<SimulationRunView> = async (deps, payload, ctx) => {
+  const input = parse(runInput, payload);
+  const id = resolveProjectId(input.projectId, ctx);
+  await requireView(deps.userClient, id);
+  const run = await deps.store.getRun(id, input.runId);
+  if (!run) throw new AppError('NOT_FOUND', 'That simulation no longer exists.');
+  return toView(run);
+};
+
+export const cancelSimulation: Handler<{ cancelled: boolean }> = async (deps, payload, ctx) => {
+  const input = parse(runInput, payload);
+  const id = resolveProjectId(input.projectId, ctx);
+  await requireView(deps.userClient, id);
+  return { cancelled: await cancelRun(runDeps(deps), id, input.runId) };
+};
+
+export const deleteSimulation: Handler<{ deleted: boolean }> = async (deps, payload, ctx) => {
+  const input = parse(runInput, payload);
+  const id = resolveProjectId(input.projectId, ctx);
+  await requireAdmin(deps.userClient, id);
+  await deleteRun(runDeps(deps), id, input.runId);
+  return { deleted: true };
+};
+
+function runDeps(deps: HandlerDeps) {
+  return { store: deps.store, enqueue: deps.enqueueSimulation, now: deps.now, newId: deps.newId };
+}
+
 export const deleteProjectData: Handler<{ deletedKeys: number }> = async (deps, payload, ctx) => {
   const id = resolveProjectId(parse(projectInput, payload).projectId, ctx);
   await requireAdmin(deps.userClient, id);
@@ -190,6 +247,12 @@ export const handlers = {
   getRecentTransitions,
   getGroup,
   getLifecycles,
+  getSimulationSetup,
+  startSimulation,
+  listSimulations,
+  getSimulation,
+  cancelSimulation,
+  deleteSimulation,
   deleteProjectData,
 } as const;
 export type HandlerName = keyof typeof handlers;

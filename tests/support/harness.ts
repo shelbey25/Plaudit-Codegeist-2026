@@ -3,6 +3,8 @@ import { consumeImportMessage, type ConsumerDecision } from '../../src/events/im
 import { JiraClient } from '../../src/integrations/jira/client';
 import type { HandlerDeps, RequestContext } from '../../src/resolvers/handlers';
 import type { ImportMessage } from '../../src/services/importJob';
+import type { SimulationMessage } from '../../src/simulation/runService';
+import { consumeSimulationMessage } from '../../src/events/simulationConsumer';
 import { WorkflowStore } from '../../src/storage/workflowStore';
 import { FakeJira, type FakeJiraOptions } from './fakeJira';
 import { MemoryKv } from './memoryKv';
@@ -20,6 +22,7 @@ export function createHarness(project: SyntheticProject, options: { user?: FakeJ
   const userJira = new FakeJira(project, options.user);
   const appJira = new FakeJira(project, options.app);
   const queue: ImportMessage[] = [];
+  const simQueue: SimulationMessage[] = [];
   let ids = 0;
   let clock = NOW;
   const sleep = async () => {};
@@ -32,13 +35,24 @@ export function createHarness(project: SyntheticProject, options: { user?: FakeJ
     },
     now: () => clock,
     newId: () => `job-${(ids += 1)}`,
+    enqueueSimulation: async (message) => {
+      simQueue.push(structuredClone(message));
+    },
   };
+  const runDeps = { store, enqueue: deps.enqueueSimulation, now: () => clock, newId: deps.newId };
   const ctx: RequestContext = { contextProjectId: project.project.id };
   const consume = (message: ImportMessage, retryCount = 0): Promise<ConsumerDecision> =>
     consumeImportMessage(deps, message, INSTALLATION, retryCount);
 
   return {
-    kv, store, userJira, appJira, queue, deps, ctx, consume,
+    kv, store, userJira, appJira, queue, simQueue, deps, ctx, consume, runDeps,
+    consumeSimulation: (message: SimulationMessage, retryCount = 0) => consumeSimulationMessage(runDeps, message, retryCount),
+    async drainSimulations(): Promise<void> {
+      for (let guard = 0; simQueue.length > 0; guard += 1) {
+        if (guard > 500) throw new Error('simulation queue did not drain');
+        await consumeSimulationMessage(runDeps, simQueue.shift()!, 0);
+      }
+    },
     advance: (ms: number) => {
       clock += ms;
     },

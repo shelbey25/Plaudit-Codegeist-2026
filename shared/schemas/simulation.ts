@@ -1,0 +1,201 @@
+/**
+ * What a person configures for a simulation, and what comes back. Validated at
+ * the resolver boundary. Nothing here refers to Jira.
+ */
+import { z } from 'zod';
+import type { DistributionSummary } from './api';
+import type { StateCategory } from './workflow';
+
+export const SIMULATION_MODEL_VERSION = 1 as const;
+
+export const technologyCategories = [
+  'ai_support_agent',
+  'ai_classification',
+  'ai_document_processing',
+  'ai_recommendation',
+  'automation',
+  'custom',
+] as const;
+
+/** How the technology changes the target activity. */
+export const interventionModes = ['automate', 'assist', 'auto_resolve'] as const;
+export type InterventionMode = (typeof interventionModes)[number];
+
+const share = z.number().min(0).max(1);
+const money = z.number().min(0).max(1e9);
+const minutes = z.number().min(0).max(10_000);
+
+export const technologySchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  category: z.enum(technologyCategories),
+  targetStateId: z.string().min(1).max(64),
+  mode: z.enum(interventionModes),
+  /** Share of cases reaching the activity that the technology handles. */
+  adoptionRate: share,
+  /** Share of handled cases it completes correctly. */
+  successRate: share,
+  /** Technology processing time per case. */
+  techMinutes: minutes,
+  /** Assist only: share of human hands-on time it removes. */
+  humanTimeSaved: share,
+  /** Share of the non-work waiting in the activity that disappears when it succeeds. */
+  waitingReduction: share,
+  /** Share of successful outputs a person checks, and how long that takes. */
+  reviewRate: share,
+  reviewMinutes: minutes,
+  /** Extra human time when it fails, on top of doing the work by hand. */
+  recoveryMinutes: minutes,
+  implementationCost: money,
+  monthlyCost: money,
+  costPerCase: z.number().min(0).max(10_000),
+});
+export type TechnologyConfig = z.infer<typeof technologySchema>;
+
+export const operationsSchema = z.object({
+  /** People available to do hands-on work at any moment. */
+  peopleAvailable: z.number().int().min(1).max(1000),
+  /** Hands-on human minutes per visit, by state ID. */
+  workMinutes: z.record(z.string().max(64), minutes),
+  /** -0.5 means half the observed arrivals, 1 means double. */
+  workloadChange: z.number().min(-0.9).max(5),
+  resolutionTargetHours: z.number().min(0.25).max(10_000),
+  hourlyCost: money,
+  /** Share of released human time that becomes cash savings, for example by avoiding a hire. */
+  savingsRealization: share,
+});
+export type OperationsConfig = z.infer<typeof operationsSchema>;
+
+export const runSchema = z.object({
+  days: z.number().int().min(7).max(180),
+  replications: z.number().int().min(10).max(200),
+  seed: z.number().int().min(0).max(2_147_483_647),
+});
+export type RunConfig = z.infer<typeof runSchema>;
+
+export const criteriaSchema = z.object({
+  /** Median resolution time must fall by at least this share. */
+  medianReduction: share.nullable(),
+  /** Resolution target compliance must rise by at least this many points (0.1 = 10 points). */
+  targetComplianceGain: share.nullable(),
+  positiveNetBenefit: z.boolean(),
+  /** Human hours must fall without more rework. */
+  lessWorkNoMoreRework: z.boolean(),
+});
+export type SuccessCriteria = z.infer<typeof criteriaSchema>;
+
+export const simulationConfigSchema = z.object({
+  technology: technologySchema,
+  operations: operationsSchema,
+  run: runSchema,
+  criteria: criteriaSchema,
+});
+export type SimulationConfig = z.infer<typeof simulationConfigSchema>;
+
+/** Where a default value came from, shown beside every input. */
+export type ValueSource = 'measured' | 'assumed';
+
+export interface ModelStateView {
+  id: string;
+  name: string;
+  category: StateCategory;
+  visitsMeasured: number;
+  visitsPerDay: number;
+  medianSojournSeconds: number | null;
+  defaultWorkMinutes: number;
+}
+
+export interface SimulationSetup {
+  importJobId: string;
+  window: { from: string; to: string };
+  states: ModelStateView[];
+  defaults: Omit<SimulationConfig, 'technology'> & { technology: Omit<TechnologyConfig, 'targetStateId'> & { targetStateId: string | null } };
+  sources: { peopleAvailable: ValueSource; workMinutes: ValueSource; arrivals: ValueSource };
+  observed: { arrivalsPerDay: number; medianCycleSeconds: number | null; completionsPerDay: number; distinctActors: number };
+  warnings: string[];
+}
+
+export type RunStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
+
+/** Mean and the middle 90% across replications. */
+export interface Spread {
+  mean: number;
+  p5: number;
+  p50: number;
+  p95: number;
+}
+
+export interface ScenarioResult {
+  meanResolutionHours: Spread;
+  medianResolutionHours: Spread;
+  p90ResolutionHours: Spread;
+  completedPerDay: Spread;
+  backlogAtEnd: Spread;
+  averageQueue: Spread;
+  humanUtilization: Spread;
+  humanHoursPerMonth: Spread;
+  targetCompliance: Spread;
+  reworkRate: Spread;
+  escalationRate: Spread;
+  techCasesPerMonth: Spread;
+  operatingCostPerMonth: Spread;
+}
+
+export interface FinancialResult {
+  releasedHoursPerMonth: Spread;
+  releasedValuePerMonth: Spread;
+  techCostPerMonth: Spread;
+  monthlyNetBenefit: Spread;
+  annualNetBenefit: Spread;
+  /** Null when there is no technology cost to divide by. */
+  firstYearRoi: Spread | null;
+  /** Months. Null when no replication pays back. */
+  paybackMonths: number | null;
+  /** Share of released time that must become savings to break even. Null when no time is released. */
+  breakEvenRealization: number | null;
+  probabilityPositive: number;
+}
+
+export interface Validation {
+  observedMedianCycleHours: number | null;
+  simulatedMedianResolutionHours: number;
+  medianError: number | null;
+  observedCompletionsPerDay: number;
+  simulatedCompletionsPerDay: number;
+  throughputError: number | null;
+  limitations: string[];
+}
+
+export type Recommendation = 'proceed_to_pilot' | 'revise_technology' | 'gather_evidence';
+
+export interface SimulationResults {
+  baseline: ScenarioResult;
+  technology: ScenarioResult;
+  /** Technology minus baseline, paired by replication. */
+  difference: ScenarioResult;
+  financial: FinancialResult;
+  probabilityOfSuccess: number | null;
+  criteriaUsed: string[];
+  validation: Validation;
+  recommendation: { verdict: Recommendation; reasons: string[] };
+  assumptions: { label: string; value: string; source: ValueSource }[];
+}
+
+export interface SimulationSummary {
+  id: string;
+  name: string;
+  status: RunStatus;
+  progress: number;
+  createdAt: string;
+  completedAt: string | null;
+  headline: string | null;
+}
+
+export interface SimulationRunView extends SimulationSummary {
+  config: SimulationConfig;
+  modelVersion: number;
+  importJobId: string;
+  error: string | null;
+  results: SimulationResults | null;
+}
+
+export type { DistributionSummary };

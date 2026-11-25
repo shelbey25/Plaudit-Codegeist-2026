@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { InvocationError, InvocationErrorCode, Queue, type AsyncEvent } from '@forge/events';
 import Resolver from '@forge/resolver';
 import { consumeImportMessage } from './events/importConsumer';
+import { consumeSimulationMessage } from './events/simulationConsumer';
+import type { SimulationMessage } from './simulation/runService';
 import { JiraClient } from './integrations/jira/client';
 import { ForgeJiraTransport } from './integrations/jira/forgeTransport';
 import { dispatch } from './resolvers/dispatch';
@@ -14,6 +16,11 @@ import { ForgeKv } from './storage/forgeKv';
 import { WorkflowStore } from './storage/workflowStore';
 
 const importQueue = new Queue<ImportMessage>({ key: 'plaudit-import' });
+const simulationQueue = new Queue<SimulationMessage>({ key: 'plaudit-simulate' });
+const enqueueSimulation = async (body: SimulationMessage) => {
+  // One batch at a time per run, so batches arrive in order.
+  await simulationQueue.push({ body, concurrency: { key: `sim-${body.runId}`, limit: 1 } });
+};
 const store = new WorkflowStore(new ForgeKv());
 
 /** The worker has minutes to run, so it can sit out longer waits than a resolver. */
@@ -33,6 +40,7 @@ for (const name of Object.keys(handlers) as HandlerName[]) {
     const deps: HandlerDeps = {
       ...importDeps(2),
       userClient: new JiraClient(new ForgeJiraTransport('user'), { maxInlineWaitSeconds: 2 }),
+      enqueueSimulation,
     };
     const contextProjectId: unknown = context.extension?.project?.id;
     return dispatch(name, deps, payload, {
@@ -70,3 +78,13 @@ export const getWorkflowSummary = action('summary');
 export const getTimeByStatus = action('timeByStatus');
 export const getTransitions = action('transitions');
 export const getWeeklyFlow = action('weeklyFlow');
+export const getSimulationResults = action('simulation');
+
+export async function simulationWorker(event: AsyncEvent<SimulationMessage>): Promise<InvocationError | void> {
+  const outcome = await consumeSimulationMessage(
+    { store, enqueue: enqueueSimulation, now: Date.now, newId: randomUUID },
+    event.body,
+    event.retryContext?.retryCount ?? 0,
+  );
+  if (outcome === 'retry') return new InvocationError({ retryAfter: 10, retryReason: InvocationErrorCode.FUNCTION_RETRY_REQUEST });
+}

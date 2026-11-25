@@ -4,6 +4,9 @@ import type { SaltStore } from '../security/pseudonymize';
 import type { StoredGroup } from '../services/groups';
 import type { ImportJob } from '../services/importJob';
 import type { RecentCandidate } from '../services/recentTransitions';
+import type { SimulationSummary } from '../../shared/schemas/simulation';
+import type { WorkflowModel } from '../simulation/model';
+import type { RunStore, StoredRun } from '../simulation/runService';
 import { KV_BATCH_LIMIT, KV_BATCH_LIMIT_BYTES, KV_VALUE_LIMIT_BYTES, type KvPort } from './kvPort';
 
 /**
@@ -18,6 +21,10 @@ import { KV_BATCH_LIMIT, KV_BATCH_LIMIT_BYTES, KV_VALUE_LIMIT_BYTES, type KvPort
  *   recent:{projectId}              latest transitions, for the activity list
  *   groups:{projectId}              list of tags and work types
  *   group:{projectId}:{groupId}     results and case IDs for one of them, or for "all"
+ *   model:{projectId}               simulation model from the latest import
+ *   sims:{projectId}                list of simulations
+ *   sim:{projectId}:{runId}         one simulation
+ *   simmodel:{projectId}:{runId}    the model it used, kept so it can be reproduced
  */
 const SALT_KEY = 'pseudonym-salt';
 const PART_BYTES = Math.floor(KV_VALUE_LIMIT_BYTES * 0.8);
@@ -29,7 +36,7 @@ interface CaseRecord {
   parts?: number;
 }
 
-export class WorkflowStore implements SaltStore {
+export class WorkflowStore implements SaltStore, RunStore {
   constructor(private readonly kv: KvPort) {}
 
   /** Replaces each case. Writing the same bundle again leaves storage unchanged. */
@@ -106,8 +113,8 @@ export class WorkflowStore implements SaltStore {
 
   /** Removes everything stored for a project. */
   async deleteProject(projectId: string): Promise<{ deletedKeys: number }> {
-    const keys = [`import:${projectId}`, `import-cancel:${projectId}`, `obs:${projectId}`, `recent:${projectId}`, `groups:${projectId}`];
-    for (const prefix of [`case:${projectId}:`, `group:${projectId}:`]) {
+    const keys = [`import:${projectId}`, `import-cancel:${projectId}`, `obs:${projectId}`, `recent:${projectId}`, `groups:${projectId}`, `model:${projectId}`, `sims:${projectId}`];
+    for (const prefix of [`case:${projectId}:`, `group:${projectId}:`, `sim:${projectId}:`, `simmodel:${projectId}:`]) {
       for await (const { key } of this.scan<unknown>(prefix)) keys.push(key);
     }
     await this.deleteKeys(keys);
@@ -141,6 +148,34 @@ export class WorkflowStore implements SaltStore {
     await this.kv.set(`groups:${projectId}`, index);
     const stale = (previous?.groups ?? []).filter((group) => !groups.has(group.id));
     await this.deleteKeys(stale.map((group) => `group:${projectId}:${group.id}`));
+  }
+
+  getModel(projectId: string): Promise<WorkflowModel | undefined> {
+    return this.kv.get<WorkflowModel>(`model:${projectId}`);
+  }
+  async putModel(model: WorkflowModel): Promise<void> {
+    await this.kv.set(`model:${model.projectId}`, model);
+  }
+  getRunModel(projectId: string, runId: string): Promise<WorkflowModel | undefined> {
+    return this.kv.get<WorkflowModel>(`simmodel:${projectId}:${runId}`);
+  }
+  async putRunModel(projectId: string, runId: string, model: WorkflowModel): Promise<void> {
+    await this.kv.set(`simmodel:${projectId}:${runId}`, model);
+  }
+  getRun(projectId: string, runId: string): Promise<StoredRun | undefined> {
+    return this.kv.get<StoredRun>(`sim:${projectId}:${runId}`);
+  }
+  async putRun(run: StoredRun): Promise<void> {
+    await this.kv.set(`sim:${run.projectId}:${run.id}`, run);
+  }
+  async listRuns(projectId: string): Promise<SimulationSummary[]> {
+    return (await this.kv.get<SimulationSummary[]>(`sims:${projectId}`)) ?? [];
+  }
+  async putRunIndex(projectId: string, runs: SimulationSummary[]): Promise<void> {
+    await this.kv.set(`sims:${projectId}`, runs);
+  }
+  async deleteRun(projectId: string, runId: string): Promise<void> {
+    await this.deleteKeys([`sim:${projectId}:${runId}`, `simmodel:${projectId}:${runId}`]);
   }
 
   async getRecent(projectId: string): Promise<RecentCandidate[]> {

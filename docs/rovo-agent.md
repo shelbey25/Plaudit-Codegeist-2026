@@ -34,3 +34,6 @@ Import history first, then ask in Rovo chat. Compare every figure with the Plaud
 | 8 | Ask with no project open | Asks which project |
 | 9 | How long do booking-client tasks take? | Says it covers only that tag, figures match the dashboard filtered to it |
 | 10 | Ask about a tag that does not exist | Says it was not found, lists known tags, gives no figures |
+| 11 | What did the last simulation find? | Figures match the Simulate tab, calls them estimates, names assumptions |
+| 12 | Will the pilot succeed? | Gives the share of runs meeting criteria, does not promise success |
+| 13 | Ask before any simulation exists | Says none has been run, points to the Simulate tab, gives no estimate |

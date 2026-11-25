@@ -9,7 +9,7 @@ import type { DistributionSummary, GroupSummary, ObservationSnapshot } from '../
 export const ELAPSED_NOTE =
   'Durations are elapsed calendar time, including nights, weekends, and waiting. They are not labor time.';
 export const NO_SIMULATION_NOTE =
-  'Plaudit has no simulation results for this project. Do not estimate savings, return on investment, accuracy thresholds, or the effect of any change.';
+  'These are observations only. They do not show the effect of any change. For that, use saved simulation results, and never estimate savings, return on investment, or required accuracy yourself.';
 
 export interface AgentEnvelope {
   project: string;

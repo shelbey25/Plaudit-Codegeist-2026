@@ -27,6 +27,17 @@
 - Open or done follows Jira's status category. A deleted status has an unknown category and is treated as not done.
 - An actor is a person, automation, or customer according to Jira's account type. If Jira omits it, the actor is unknown.
 
+## Simulation
+
+| Assumption | Default | Source |
+|---|---|---|
+| Hands-on minutes per visit | 5 for to-do, 20 for in-progress statuses, or measured from logged time when at least 30% of completed issues have it | Assumed unless measured |
+| People available at any moment | Larger of active people x 6/24 x 5/7, and the smallest team that keeps the observed workload under 85% busy | Assumed |
+| Time per visit | 101 quantiles of observed visits, or all statuses pooled when fewer than 5 visits were measured | Measured |
+| Arrivals | Poisson each day at the observed daily rate, weighted by weekday | Measured |
+| Released time that becomes savings | 0% | Assumed, must be set by the person |
+| Recommendation thresholds | Pilot if baseline error is at most 35%, at least 70% of runs meet the criteria, and the median run has a positive first year. Revise if under 30%, or if 95% of runs lose money | Heuristic |
+
 ## Heuristic thresholds
 
 Defined in `src/services/dataQuality.ts`. They are judgment calls, not statistical tests.

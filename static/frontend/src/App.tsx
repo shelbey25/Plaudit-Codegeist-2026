@@ -12,6 +12,7 @@ import { TagFilter } from './components/TagFilter';
 import { useGroup } from './hooks/useGroup';
 import { isRunning, useOverview } from './hooks/useOverview';
 import { LifecyclePage } from './pages/LifecyclePage';
+import { SimulatePage } from './pages/SimulatePage';
 import { OverviewPage } from './pages/OverviewPage';
 import { WorkflowPage } from './pages/WorkflowPage';
 import { api, ApiRequestError } from './services/api';
@@ -125,12 +126,18 @@ export function App() {
               <Tab>Overview</Tab>
               <Tab>Workflow</Tab>
               <Tab>Lifecycles</Tab>
+              <Tab>Simulate</Tab>
             </TabList>
             <TabPanel><div className="tab-body"><OverviewPage snapshot={snapshot} job={job} monitoring={data!.monitoring} scope={selected ? scope : null} /></div></TabPanel>
             <TabPanel><div className="tab-body"><WorkflowPage snapshot={snapshot} filtered={groupId !== null} /></div></TabPanel>
             <TabPanel>
               <div className="tab-body">
                 <LifecyclePage snapshot={snapshot} groupId={groupId} scope={scope} />
+              </div>
+            </TabPanel>
+            <TabPanel>
+              <div className="tab-body">
+                <SimulatePage projectId={snapshot.projectId} importJobId={snapshot.importJobId} canAdminister={canAdminister} filtered={groupId !== null} />
               </div>
             </TabPanel>
           </Tabs>
