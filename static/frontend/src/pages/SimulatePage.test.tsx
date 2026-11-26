@@ -216,15 +216,20 @@ describe('checks on a result', () => {
   });
 
   it('shows where the first year turns positive for each input, as a chart or a table', async () => {
-    respond({ getSimulationSetup: setup, listSimulations: [run('completed')], getSimulation: run('completed', { results: { ...results!, sensitivity } }) });
+    const counted = run('completed', { results: { ...results!, sensitivity } });
+    counted.config = { ...counted.config, operations: { ...counted.config.operations, savingsRealization: 0.5 } };
+    respond({ getSimulationSetup: setup, listSimulations: [run('completed')], getSimulation: counted });
     draw();
     await userEvent.click(await screen.findByRole('button', { name: 'Triage pilot' }));
     const card = await screen.findByRole('region', { name: 'What the result depends on' });
+    expect(within(card).queryByText(/counts as \$0 of savings/)).toBeNull();
     expect(within(card).getAllByText(/above 65%/).length).toBeGreaterThan(0);
     expect(within(card).getByText(/no positive first year at any value tried/)).toBeTruthy();
     expect(within(card).getByRole('heading', { name: 'Annual net benefit by cases it gets right' })).toBeTruthy();
     await userEvent.click(within(card).getByLabelText(/Technology costs/));
     expect(within(card).getByRole('heading', { name: 'Annual net benefit by technology costs' })).toBeTruthy();
+    await userEvent.click(within(card).getByLabelText('Median resolution time'));
+    expect(within(card).getByRole('heading', { name: 'Median resolution time by technology costs' })).toBeTruthy();
     await userEvent.click(within(card).getByRole('button', { name: 'View as table' }));
     const table = within(card).getByRole('table');
     expect(within(table).getByText('100% (your input)')).toBeTruthy();
@@ -318,6 +323,8 @@ describe('comparing simulations', () => {
     const outcomes = screen.getByRole('table', { name: 'Outcomes of Cautious and Bold' });
     const net = within(outcomes).getByText('Annual net benefit').closest('tr')!;
     expect(within(net).getByText('+$25,240')).toBeTruthy();
+    // Each run is fetched once.
+    expect(calls('getSimulation').map((p) => (p as { runId: string }).runId).sort()).toEqual(['run-a', 'run-b']);
   });
 
   it('is offered only with two finished runs', async () => {
@@ -325,5 +332,16 @@ describe('comparing simulations', () => {
     draw();
     await screen.findByRole('button', { name: 'New simulation' });
     expect(screen.queryByRole('button', { name: 'Compare' })).toBeNull();
+  });
+});
+
+describe('sensitivity with no savings counted', () => {
+  it('explains why net benefit cannot turn positive, and starts with time', async () => {
+    respond({ getSimulationSetup: setup, listSimulations: [run('completed')], getSimulation: run('completed', { results: { ...results!, sensitivity } }) });
+    draw();
+    await userEvent.click(await screen.findByRole('button', { name: 'Triage pilot' }));
+    const card = await screen.findByRole('region', { name: 'What the result depends on' });
+    expect(within(card).getByText(/counts as \$0 of savings/)).toBeTruthy();
+    expect(within(card).getByRole('heading', { name: 'Median resolution time by cases it gets right' })).toBeTruthy();
   });
 });

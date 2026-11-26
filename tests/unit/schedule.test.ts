@@ -63,3 +63,13 @@ describe('simulation with working hours', () => {
     expect(office[0]!.humanUtilization / allDay[0]!.humanUtilization).toBeCloseTo((24 * 7) / 40, 0);
   });
 });
+
+describe('working hours in words', () => {
+  it('matches the form wording', async () => {
+    const { scheduleText } = await import('../../src/simulation/analysis');
+    const base = { enabled: true, workingDays: [true, true, true, true, true, false, false], startHour: 9, endHour: 17, utcOffsetHours: -5 };
+    expect(scheduleText(base)).toBe('Mon to Fri, 09:00 to 17:00 UTC-5');
+    expect(scheduleText({ ...base, workingDays: [true, false, true, false, false, false, true], utcOffsetHours: 5.5 })).toBe('Mon, Wed, Sun, 09:00 to 17:00 UTC+5.5');
+    expect(scheduleText({ ...base, utcOffsetHours: 0 })).toBe('Mon to Fri, 09:00 to 17:00 UTC');
+  });
+});

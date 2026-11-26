@@ -165,7 +165,7 @@ export function SimulationForm({ setup, initial, initialName, draft, onSubmit, o
           </label>
           <p className="field-hint">
             {schedule.enabled
-              ? 'Hands-on work waits for the next working hour. Cases still arrive at any time, as observed.'
+              ? 'Hands-on work waits for the next working hour. Cases still arrive at any time, as observed. Observed times already include nights and weekends, so the baseline may run slower than history: check it against history in the results.'
               : 'Off: people are assumed to be available around the clock, which suits teams with shifts or on-call cover.'}
           </p>
           {schedule.enabled && (

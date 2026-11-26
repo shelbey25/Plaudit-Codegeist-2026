@@ -56,7 +56,7 @@ export function buildHoldout(bundles: readonly CaseBundle[], job: ImportJob): { 
     if (isOpenAt(timeline, to)) openAtEnd += 1;
     const finished = completionTime(timeline);
     if (finished !== null && finished >= split && finished <= to) completions += 1;
-    if (timeline.createdAt <= to) {
+    if (timeline.createdAt >= split && timeline.createdAt <= to) {
       cases.push([Math.round((timeline.createdAt - split) / 1000), finished === null ? null : Math.round((finished - split) / 1000)]);
     }
   }

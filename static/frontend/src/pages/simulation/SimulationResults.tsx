@@ -163,7 +163,7 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
         </Card>
       </div>
 
-      {r.sensitivity && r.sensitivity.parameters.length > 0 && <SensitivityCard sensitivity={r.sensitivity} />}
+      {r.sensitivity && r.sensitivity.parameters.length > 0 && <SensitivityCard sensitivity={r.sensitivity} savingsRealization={run.config.operations.savingsRealization} />}
 
       {r.criteriaUsed.length > 0 && (
         <Card title="Success criteria">

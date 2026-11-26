@@ -12,6 +12,11 @@ describe('break-even crossing', () => {
     expect(down.direction).toBe('below');
     expect(down.value).toBeCloseTo(1.25, 12);
   });
+  it('counts only a benefit above zero as positive', () => {
+    // Free technology with no savings counted gives exactly $0, which is not a positive first year.
+    expect(crossing([{ value: 0, annualNetBenefit: 0 }, { value: 0.5, annualNetBenefit: -500 }, { value: 1, annualNetBenefit: -1000 }])).toBeNull();
+    expect(crossing([{ value: 1, annualNetBenefit: -100 }, { value: 2, annualNetBenefit: 0 }, { value: 3, annualNetBenefit: 100 }])).toEqual({ value: 2, direction: 'above' });
+  });
   it('reports none when the sign never changes', () => {
     expect(crossing([{ value: 0, annualNetBenefit: -1 }, { value: 1, annualNetBenefit: -2 }])).toBeNull();
   });

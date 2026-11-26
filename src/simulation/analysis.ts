@@ -43,7 +43,7 @@ export function analyze(
   const money = financePerRun(pairs, config);
   const financial = finance(money, config);
   const { probability, used } = successProbability(pairs, money, config);
-  const validation = validate(model, baseline, extras);
+  const validation = validate(model, config, baseline, extras);
   const results: SimulationResults = {
     baseline: scenario(baseline, false),
     technology: scenario(technology, true),
@@ -164,12 +164,17 @@ export function successProbability(
   return { probability: passed / pairs.length, used: tests.map((t) => t.label) };
 }
 
-function validate(model: WorkflowModel, baseline: readonly ReplicationMetrics[], extras: AnalysisExtras): SimulationResults['validation'] {
+function validate(model: WorkflowModel, config: SimulationConfig, baseline: readonly ReplicationMetrics[], extras: AnalysisExtras): SimulationResults['validation'] {
   const simulatedMedian = spread(baseline.map((r) => r.medianResolutionHours)).mean;
   const simulatedThroughput = spread(baseline.map((r) => r.completedPerDay)).mean;
   const observedMedian = model.observed.medianCycleSeconds === null ? null : model.observed.medianCycleSeconds / 3600;
   const limitations = [
-    'Compared with the same history the model was built from, not a separate holdout period. This shows the model reproduces the past; it is not a test of prediction.',
+    extras.holdout
+      ? 'These figures compare the model with the same history it was built from, which shows fit. The check below, on a period it never saw, tests prediction.'
+      : 'Compared with the same history the model was built from, not a separate holdout period. This shows the model reproduces the past; it is not a test of prediction.',
+    ...(config.operations.schedule?.enabled
+      ? ['Observed times already include nights and weekends. With working hours on, hands-on work also waits for opening time, so the baseline can run slower than history.']
+      : []),
     ...model.warnings,
   ];
   return {
@@ -254,10 +259,13 @@ const round = (n: number) => Math.round(n * 10) / 10;
 
 export const HOLDOUT_MEDIAN = 'Median resolution time';
 const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-function scheduleText(s: SimulationConfig['operations']['schedule']): string {
-  const days = DAY_NAMES.filter((_, i) => s.workingDays[i]).join(', ');
-  const offset = s.utcOffsetHours === 0 ? 'UTC' : `UTC${s.utcOffsetHours > 0 ? '+' : ''}${s.utcOffsetHours}`;
-  return `${days} ${s.startHour}:00 to ${s.endHour}:00 ${offset}`;
+/** Same wording as the form, so the review and the results read alike. */
+export function scheduleText(s: SimulationConfig['operations']['schedule']): string {
+  const weekdays = s.workingDays.slice(0, 5).every(Boolean) && !s.workingDays[5] && !s.workingDays[6];
+  const days = weekdays ? 'Mon to Fri' : DAY_NAMES.filter((_, i) => s.workingDays[i]).join(', ');
+  const hour = (h: number) => `${String(h).padStart(2, '0')}:00`;
+  const offset = s.utcOffsetHours === 0 ? 'UTC' : `UTC${s.utcOffsetHours > 0 ? '+' : '-'}${Math.abs(s.utcOffsetHours)}`;
+  return `${days}, ${hour(s.startHour)} to ${hour(s.endHour)} ${offset}`;
 }
 /** Cents only where they matter, such as a price per case. */
 export function usd(n: number): string {

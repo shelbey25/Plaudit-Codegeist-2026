@@ -9,27 +9,66 @@ import { formatSensitivityValue } from './inputs';
 
 const axis = { tick: { fill: 'var(--pl-ink-2)', fontSize: 12 }, axisLine: { stroke: 'var(--pl-axis)' }, tickLine: false } as const;
 const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
-/** Short money labels for the axis, with the sign before the dollar. */
-export const moneyAxis = (value: number) => `${value < 0 ? '-' : ''}$${Math.abs(value) < 10_000 ? Math.round(Math.abs(value)).toLocaleString('en-US') : compact.format(Math.abs(value))}`;
+
+/** Round-number ticks from 1, 2, 2.5, or 5 times a power of ten, always including zero for money. */
+export function niceTicks(values: number[], includeZero: boolean, target = 5): number[] {
+  const finite = values.filter(Number.isFinite);
+  let low = Math.min(...finite, ...(includeZero ? [0] : []));
+  let high = Math.max(...finite, ...(includeZero ? [0] : []));
+  if (!Number.isFinite(low) || !Number.isFinite(high)) return [0];
+  if (low === high) {
+    const pad = Math.abs(low) * 0.1 || 1;
+    low -= pad;
+    high += pad;
+  }
+  const raw = (high - low) / (target - 1);
+  const power = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * power).find((candidate) => candidate >= raw)!;
+  const ticks: number[] = [];
+  for (let t = Math.floor(low / step) * step; t <= high + step * 1e-9; t += step) ticks.push(Math.round(t / step) * step);
+  if (ticks[ticks.length - 1]! < high) ticks.push(ticks[ticks.length - 1]! + step);
+  return ticks.map((t) => (Object.is(t, -0) ? 0 : t));
+}
+
+/** Money labels for one axis, all in the same style: compact once any reaches $10,000. */
+export function moneyAxis(ticks: number[]): (value: number) => string {
+  const short = ticks.some((t) => Math.abs(t) >= 10_000);
+  return (value) => `${value < 0 ? '-' : ''}$${short ? compact.format(Math.abs(value)) : Math.round(Math.abs(value)).toLocaleString('en-US')}`;
+}
+
+type Measure = 'net' | 'median';
+const MEASURES: { value: Measure; label: string }[] = [
+  { value: 'net', label: 'Annual net benefit' },
+  { value: 'median', label: 'Median resolution time' },
+];
 
 /** One input varied at a time, with where the first year turns positive (FR-022). */
-export function SensitivityCard({ sensitivity }: { sensitivity: SensitivityResult }) {
+export function SensitivityCard({ sensitivity, savingsRealization }: { sensitivity: SensitivityResult; savingsRealization: number }) {
   const [selected, setSelected] = useState(sensitivity.parameters[0]?.key);
+  // With no savings counted, net benefit is only the cost, so start with time.
+  const [measure, setMeasure] = useState<Measure>(savingsRealization > 0 ? 'net' : 'median');
   const [asTable, setAsTable] = useState(false);
   const group = useId();
   const parameter = sensitivity.parameters.find((p) => p.key === selected) ?? sensitivity.parameters[0];
   if (!parameter) return null;
+  const measureLabel = MEASURES.find((m) => m.value === measure)!.label;
 
   return (
     <Card
       title="What the result depends on"
-      subtitle={`Each input is changed on its own while the others stay as entered, over ${sensitivity.replicationsPerPoint} runs per value with the same random arrivals. Annual net benefit is the first year, after implementation.`}
+      subtitle={`Each input is changed on its own while the others stay as entered, over ${sensitivity.replicationsPerPoint} runs per value with the same random arrivals. Annual net benefit is the first year, after implementation. Median resolution time is with the technology.`}
       action={
         <Button appearance="subtle" spacing="compact" onClick={() => setAsTable(!asTable)}>
           {asTable ? 'View as chart' : 'View as table'}
         </Button>
       }
     >
+      {savingsRealization === 0 && (
+        <p className="sensitivity-note">
+          Released time counts as $0 of savings in this run, so net benefit reflects only technology costs and cannot turn positive. To find break-even values, set{' '}
+          <strong>Released time that becomes savings</strong> above 0% and run again.
+        </p>
+      )}
       <div className="sensitivity">
         <fieldset className="sensitivity-list">
           <legend className="visually-hidden">Input to show</legend>
@@ -44,35 +83,48 @@ export function SensitivityCard({ sensitivity }: { sensitivity: SensitivityResul
           ))}
         </fieldset>
         <div className="sensitivity-detail">
+          {!asTable && (
+            <fieldset className="segmented">
+              <legend className="visually-hidden">Measure to chart</legend>
+              {MEASURES.map((m) => (
+                <label key={m.value} className={measure === m.value ? 'segmented-on' : undefined}>
+                  <input type="radio" name={`${group}-measure`} value={m.value} checked={measure === m.value} onChange={() => setMeasure(m.value)} />
+                  {m.label}
+                </label>
+              ))}
+            </fieldset>
+          )}
           <h3 className="section-title sensitivity-title">
-            Annual net benefit by {parameter.label.toLowerCase()}
+            {asTable ? 'Results' : measureLabel} by {parameter.label.toLowerCase()}
           </h3>
-          {asTable ? <PointsTable parameter={parameter} /> : <PointsChart parameter={parameter} />}
+          {asTable ? <PointsTable parameter={parameter} /> : <PointsChart parameter={parameter} measure={measure} />}
         </div>
       </div>
     </Card>
   );
 }
 
-function PointsChart({ parameter }: { parameter: SensitivityParameter }) {
+function PointsChart({ parameter, measure }: { parameter: SensitivityParameter; measure: Measure }) {
   const show = (v: number) => formatSensitivityValue(parameter.unit, v, parameter.key);
   const data = parameter.points;
-  const values = data.map((p) => p.annualNetBenefit);
-  const width = 16 + 7 * Math.max(...[...values, 0].map((v) => moneyAxis(v).length));
+  const key = measure === 'net' ? 'annualNetBenefit' : 'medianResolutionHours';
+  const ticks = niceTicks(data.map((p) => p[key]), measure === 'net');
+  const format = measure === 'net' ? moneyAxis(ticks) : formatHours;
+  const width = 16 + 7 * Math.max(...ticks.map((t) => format(t).length));
   return (
     <>
-      <div className="chart" role="img" aria-label={`Line chart. ${parameter.summary} The table view lists every value.`}>
+      <div className="chart" role="img" aria-label={`Line chart of ${measure === 'net' ? 'annual net benefit' : 'median resolution time'} by ${parameter.label.toLowerCase()}. ${parameter.summary} The table view lists every value.`}>
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data} margin={{ top: 20, right: 24, bottom: 0, left: 0 }}>
             <CartesianGrid vertical={false} stroke="var(--pl-grid)" />
             <XAxis dataKey="value" type="number" domain={['dataMin', 'dataMax']} ticks={data.map((p) => p.value)} tickFormatter={show} {...axis} interval="preserveStartEnd" minTickGap={8} />
-            <YAxis {...axis} axisLine={false} tickFormatter={moneyAxis} width={width} domain={[(min: number) => Math.min(0, min), (max: number) => Math.max(0, max)]} />
-            <ReferenceLine y={0} stroke="var(--pl-axis)" strokeDasharray="4 3" label={{ value: 'Break-even', position: 'insideTopLeft', fill: 'var(--pl-ink-2)', fontSize: 12 }} />
+            <YAxis {...axis} axisLine={false} tickFormatter={format} width={width} ticks={ticks} domain={[ticks[0]!, ticks[ticks.length - 1]!]} interval={0} />
+            {measure === 'net' && <ReferenceLine y={0} stroke="var(--pl-axis)" strokeDasharray="4 3" label={{ value: 'Break-even', position: 'insideTopLeft', fill: 'var(--pl-ink-2)', fontSize: 12 }} />}
             <ReferenceLine x={parameter.current} stroke="var(--pl-axis)" label={{ value: 'Your input', position: 'top', fill: 'var(--pl-ink-2)', fontSize: 12 }} />
             <Tooltip content={<PointTooltip parameter={parameter} />} cursor={{ stroke: 'var(--pl-axis)' }} />
             <Line
-              dataKey="annualNetBenefit"
-              name="Annual net benefit"
+              dataKey={key}
+              name={measure === 'net' ? 'Annual net benefit' : 'Median resolution time'}
               stroke="var(--pl-series-1)"
               strokeWidth={2}
               dot={{ r: 4, fill: 'var(--pl-series-1)', stroke: 'var(--pl-surface)', strokeWidth: 2 }}
@@ -109,7 +161,7 @@ function PointTooltip({ active, payload, parameter }: { active?: boolean; payloa
 function PointsTable({ parameter }: { parameter: SensitivityParameter }) {
   return (
     <DataTable
-      label={`Annual net benefit by ${parameter.label.toLowerCase()}`}
+      label={`Results by ${parameter.label.toLowerCase()}`}
       rows={parameter.points}
       rowKey={(p) => String(p.value)}
       stack="medium"

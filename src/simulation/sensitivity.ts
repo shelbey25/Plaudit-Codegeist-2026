@@ -98,7 +98,8 @@ export function crossing(points: readonly { value: number; annualNetBenefit: num
     const a = points[i - 1]!;
     const b = points[i]!;
     if (!Number.isFinite(a.annualNetBenefit) || !Number.isFinite(b.annualNetBenefit)) continue;
-    if ((a.annualNetBenefit < 0) === (b.annualNetBenefit < 0)) continue;
+    // Positive means above zero: a first year of exactly $0 has not paid back.
+    if ((a.annualNetBenefit > 0) === (b.annualNetBenefit > 0)) continue;
     const value = a.value + ((0 - a.annualNetBenefit) / (b.annualNetBenefit - a.annualNetBenefit)) * (b.value - a.value);
     return { value, direction: b.annualNetBenefit > a.annualNetBenefit ? 'above' : 'below' };
   }

@@ -266,6 +266,9 @@ describe('held-out validation', () => {
     const holdout = h.model.holdout!;
     expect(holdout.cases.every(([created, done]) => created >= 0 && (done === null || done >= created))).toBe(true);
     expect(holdout.trainingDays + holdout.holdoutDays).toBeGreaterThanOrEqual(88);
+    // The last third of the 89-day window is held out.
+    expect([holdout.trainingDays, holdout.holdoutDays]).toEqual([59, 30]);
+    expect(Date.parse(holdout.split)).toBe(Date.parse(RANGE.from) + ((Date.parse(RANGE.to) - Date.parse(RANGE.from)) * 2) / 3);
   });
 
   it('is unavailable, with a reason, for short histories', async () => {
@@ -319,14 +322,14 @@ describe('drafts from the agent', () => {
   it('keeps AI estimates labelled through to the run, unless the person changed them', async () => {
     const h = await imported(200);
     const activity = h.model.states.find((s) => s.category !== 'done' && s.exitChance > 0)!;
-    await runAction('draft', h.deps, { ...inProject, name: 'Bot', targetActivity: activity.name, handlesPercent: 50, correctPercent: 70 } as never);
+    await runAction('draft', h.deps, { ...inProject, name: 'Bot', targetActivity: activity.name, handlesPercent: 50, correctPercent: 70, otherEstimates: 'waitingRemovedPercent=40' } as never);
     const [draft] = await listDrafts(h.deps, {}, h.ctx);
-    expect(draft!.aiFields.sort()).toEqual(['adoptionRate', 'successRate', 'targetStateId']);
+    expect(draft!.aiFields.sort()).toEqual(['adoptionRate', 'successRate', 'targetStateId', 'waitingReduction']);
 
     // The person keeps two estimates and replaces one with their own figure.
     const config = configFor(h.model, { technology: { ...draft!.technology, successRate: 0.85 }, run: { replications: 10, days: 14 } });
     const run = await startSimulation(h.deps, { name: 'From draft', config, draftId: draft!.id }, h.ctx);
-    expect(run.aiEstimatedFields.sort()).toEqual(['adoptionRate', 'targetStateId']);
+    expect(run.aiEstimatedFields.sort()).toEqual(['adoptionRate', 'targetStateId', 'waitingReduction']);
     await h.drainSimulations();
     const done = await getSimulation(h.deps, { runId: run.id }, h.ctx);
     expect(done.status).toBe('completed');
@@ -334,11 +337,12 @@ describe('drafts from the agent', () => {
     expect(await listDrafts(h.deps, {}, h.ctx)).toEqual([]);
     // Running it again keeps the labels on estimates that are still unchanged.
     const again = await startSimulation(h.deps, { name: 'Again', config: { ...config, technology: { ...config.technology, adoptionRate: 0.4 } }, fromRunId: run.id }, h.ctx);
-    expect(again.aiEstimatedFields).toEqual(['targetStateId']);
+    expect(again.aiEstimatedFields.sort()).toEqual(['targetStateId', 'waitingReduction']);
     const assumption = (label: RegExp) => done.results!.assumptions.find((a) => label.test(a.label))!;
     expect(assumption(/^Technology$/).source).toBe('ai_estimate');
     expect(assumption(/handles/i).source).toBe('ai_estimate');
     expect(assumption(/^Technology costs$/).source).toBe('assumed');
+    expect(assumption(/^Time it removes/).source).toBe('ai_estimate');
   });
 
   it('runs without labels when no draft is named, and ignores a draft that does not exist', async () => {

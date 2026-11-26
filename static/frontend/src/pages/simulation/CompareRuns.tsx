@@ -2,7 +2,7 @@ import Button from '@atlaskit/button/new';
 import SectionMessage from '@atlaskit/section-message';
 import Select from '@atlaskit/select';
 import Spinner from '@atlaskit/spinner';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { SimulationRunView, SimulationSetup, SimulationSummary } from '../../../../../shared/schemas/simulation';
 import { Card } from '../../components/Card';
 import { DataTable } from '../../components/DataTable';
@@ -94,20 +94,27 @@ export function CompareRuns({ projectId, runs, setup, onBack }: { projectId: str
   const [ids, setIds] = useState<[string | undefined, string | undefined]>([finished[1]?.id, finished[0]?.id]);
   const [views, setViews] = useState<Record<string, SimulationRunView>>({});
   const [error, setError] = useState<string | null>(null);
+  // Each run is fetched once, however often the choice changes.
+  const requested = useRef(new Set<string>());
+  const mounted = useRef(true);
+  useEffect(() => {
+    // Set again on mount, because React's strict mode mounts twice in development.
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   useEffect(() => {
-    let stopped = false;
     for (const id of ids) {
-      if (!id || views[id]) continue;
+      if (!id || requested.current.has(id)) continue;
+      requested.current.add(id);
       api.simulation(projectId, id).then(
-        (view) => !stopped && setViews((current) => ({ ...current, [id]: view })),
-        (cause: ApiRequestError) => !stopped && setError(cause.message),
+        (view) => mounted.current && setViews((current) => ({ ...current, [id]: view })),
+        (cause: ApiRequestError) => mounted.current && setError(cause.message),
       );
     }
-    return () => {
-      stopped = true;
-    };
-  }, [projectId, ids, views]);
+  }, [projectId, ids]);
 
   const [a, b] = ids.map((id) => (id ? views[id] : undefined));
   const rows = a?.results && b?.results ? compareRows(a, b, setup) : null;
@@ -127,7 +134,7 @@ export function CompareRuns({ projectId, runs, setup, onBack }: { projectId: str
         </SectionMessage>
       )}
       <Card title="Choose two finished simulations" subtitle="Each result is compared with its own baseline first. Here, the second column is set beside the first, and the last column is the second minus the first.">
-        <div className="form-grid">
+        <div className="compare-pickers">
           {(['First', 'Second'] as const).map((label, i) => (
             <div className="field" key={label}>
               <label htmlFor={`compare-${i}`}>{label}</label>
@@ -137,6 +144,8 @@ export function CompareRuns({ projectId, runs, setup, onBack }: { projectId: str
                 value={options.find((o) => o.value === ids[i]) ?? null}
                 onChange={(v) => v && setIds((current) => (i === 0 ? [v.value, current[1]] : [current[0], v.value]))}
                 placeholder="Choose a simulation"
+                // Long names wrap instead of being cut off.
+                styles={{ singleValue: (base) => ({ ...base, whiteSpace: 'normal', overflow: 'visible', textOverflow: 'clip' }) }}
               />
             </div>
           ))}
