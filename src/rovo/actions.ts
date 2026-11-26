@@ -5,7 +5,7 @@ import { requireView } from '../security/access';
 import { AppError, toApiError } from '../services/errors';
 import { isActive } from '../services/importJob';
 import type { WorkflowStore } from '../storage/workflowStore';
-import { envelope, plain, summaryView, timeByStatusView, transitionsView, weeklyFlowView } from './present';
+import { envelope, plain, SAMPLE_NOTE, summaryView, timeByStatusView, transitionsView, weeklyFlowView } from './present';
 import { randomUUID } from 'node:crypto';
 import { addSideEffect, draftFromInput, findDraft, saveDraft, type DraftInput, type SideEffectInput } from '../simulation/drafts';
 import { describeEffect } from '../simulation/analysis';
@@ -104,6 +104,7 @@ async function draftProfile(deps: ActionDeps, projectId: string, payload: Action
   await saveDraft(deps.store, projectId, draft);
   return {
     status: 'DRAFT_SAVED',
+    ...(model.sample ? { historySource: SAMPLE_NOTE } : {}),
     message:
       'The draft is saved but has not been run. Tell the person every figure you chose is an AI estimate, list them, and ask them to open the Simulate tab on the Plaudit page, check each figure, and run it. Do not describe any results.',
     estimatedByYou: draft.aiFields,
@@ -117,7 +118,10 @@ async function walkthrough(deps: ActionDeps, projectId: string, payload: ActionP
   if (!model) return { status: 'NO_DATA', message: 'History must be imported again before the workflow can be walked through.' };
   const draft = findDraft(drafts, (payload as { draftName?: unknown }).draftName);
   const view = walkthroughView(model, snapshot ?? null, draft);
-  return { status: 'OK', rules: [WALKTHROUGH_RULE], result: { ...view, organization: await organizationFor(deps, projectId, model.defaults.peopleAvailable, snapshot?.totals.distinctActors ?? null) } };
+  const organization = model.sample
+    ? 'Not looked up for sample history, because its work items and people are invented.'
+    : await organizationFor(deps, projectId, model.defaults.peopleAvailable, snapshot?.totals.distinctActors ?? null);
+  return { status: 'OK', ...(model.sample ? { historySource: SAMPLE_NOTE } : {}), rules: [WALKTHROUGH_RULE], result: { ...view, organization } };
 }
 
 /** Teams and goals from Teamwork Graph, if it can be read as this person in chat. Small, so the action answers quickly. */
@@ -183,7 +187,7 @@ async function simulationResult(deps: ActionDeps, projectId: string, payload: Ac
   }
   const run = await deps.store.getRun(projectId, match.id);
   if (!run?.results) return { status: 'NO_SIMULATION', message: 'That simulation has no results.' };
-  return { status: 'OK', rules: [SIMULATION_RULE], result: simulationView(run, run.results) };
+  return { status: 'OK', ...(run.sampleHistory ? { historySource: SAMPLE_NOTE } : {}), rules: [SIMULATION_RULE], result: simulationView(run, run.results) };
 }
 
 /**

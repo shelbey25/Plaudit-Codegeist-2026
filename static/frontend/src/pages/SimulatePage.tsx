@@ -2,7 +2,8 @@ import Button from '@atlaskit/button/new';
 import ProgressBar from '@atlaskit/progress-bar';
 import SectionMessage from '@atlaskit/section-message';
 import Spinner from '@atlaskit/spinner';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { READINESS_HELP, readinessText } from '../../../../shared/readiness';
 import type { SimulationConfig, SimulationRunView, SimulationSetup, SimulationSummary, TechnologyDraft } from '../../../../shared/schemas/simulation';
 import { Card } from '../components/Card';
 import { DataTable } from '../components/DataTable';
@@ -20,7 +21,22 @@ type View = { kind: 'list' } | { kind: 'form'; config: SimulationConfig; name: s
 const POLL_MS = 1500;
 const STATUS = { queued: 'Waiting to start', running: 'Running', completed: 'Finished', failed: 'Failed', cancelled: 'Cancelled' } as const;
 
-export function SimulatePage({ projectId, importJobId, canAdminister, filtered }: { projectId: string; importJobId: string; canAdminister: boolean; filtered: boolean }) {
+export function SimulatePage({
+  projectId,
+  importJobId,
+  canAdminister,
+  filtered,
+  formRequests = 0,
+  onLoadSample,
+}: {
+  projectId: string;
+  importJobId: string;
+  canAdminister: boolean;
+  filtered: boolean;
+  /** Goes up each time another page asks to start a new simulation. */
+  formRequests?: number;
+  onLoadSample?: () => void;
+}) {
   const [setup, setSetup] = useState<SimulationSetup | null>(null);
   const [runs, setRuns] = useState<SimulationSummary[] | null>(null);
   const [drafts, setDrafts] = useState<TechnologyDraft[]>([]);
@@ -58,18 +74,41 @@ export function SimulatePage({ projectId, importJobId, canAdminister, filtered }
     return { ...d, operations: { ...d.operations, schedule: d.operations.schedule ?? DEFAULT_SCHEDULE }, technology: { ...d.technology, targetStateId: d.technology.targetStateId ?? '' } } as SimulationConfig;
   };
   const finished = runs?.filter((r) => r.status === 'completed').length ?? 0;
+  // Older setups have no readiness; their runs fail with the same explanation instead.
+  const ready = setup !== null && setup.readiness?.ready !== false;
+
+  // Opens the form once per request from the Overview, as soon as the setup has loaded.
+  const handled = useRef(0);
+  useEffect(() => {
+    if (formRequests <= handled.current || !setup) return;
+    handled.current = formRequests;
+    if (ready) setView({ kind: 'form', config: fresh()!, name: `Simulation ${(runs?.length ?? 0) + 1}` });
+    else setView({ kind: 'list' });
+    // fresh and runs are read at the moment of the request, not tracked.
+  }, [formRequests, setup, ready]);
 
   return (
     <div className="stack">
       {filtered && <p className="muted">Simulations always cover all tasks in the project, whichever tag is selected above.</p>}
       {error && <SectionMessage appearance="error" title="Simulation is not available"><p>{error}</p></SectionMessage>}
+      {setup?.readiness && !setup.readiness.ready && (
+        <SectionMessage appearance="warning" title="Not enough history to simulate yet">
+          <p>{readinessText(setup.readiness)}</p>
+          <p>{READINESS_HELP}</p>
+          {canAdminister && onLoadSample && !setup.sample && (
+            <div className="actions">
+              <Button onClick={onLoadSample}>Load sample history</Button>
+            </div>
+          )}
+        </SectionMessage>
+      )}
 
       {view.kind === 'list' && (
         <Card
           title="Simulations"
           subtitle="Test a technology against your own workflow before paying for a pilot. Each simulation runs the observed workflow twice, with and without it."
           action={
-            setup && (
+            ready && (
               <span className="run-actions">
                 {finished >= 2 && <Button onClick={() => setView({ kind: 'compare' })}>Compare</Button>}
                 <Button appearance="primary" onClick={() => setView({ kind: 'form', config: fresh()!, name: `Simulation ${(runs?.length ?? 0) + 1}` })}>
@@ -220,6 +259,11 @@ function RunView({ projectId, runId, canAdminister, onBack, onEdit, onDeleted }:
       )}
       {run?.status === 'failed' && <SectionMessage appearance="error" title="The simulation failed"><p>{run.error ?? 'No reason was recorded.'}</p></SectionMessage>}
       {run?.status === 'cancelled' && <SectionMessage appearance="information" title="The simulation was cancelled"><p>Change the inputs and run it again to see results.</p></SectionMessage>}
+      {run?.sampleHistory && (
+        <SectionMessage appearance="discovery" title="Run on sample history">
+          <p>This simulation used the invented service desk Plaudit generated, so its results say nothing about this project. Import history and run it again for real figures.</p>
+        </SectionMessage>
+      )}
       {run?.status === 'completed' && run.results && <SimulationResults run={run} />}
     </div>
   );

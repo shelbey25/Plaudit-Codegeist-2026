@@ -3,7 +3,7 @@
  * the resolver boundary. Nothing here refers to Jira.
  */
 import { z } from 'zod';
-import type { DistributionSummary } from './api';
+import type { DistributionSummary, SimulationReadiness } from './api';
 import type { StateCategory } from './workflow';
 
 export const SIMULATION_MODEL_VERSION = 1 as const;
@@ -184,6 +184,10 @@ export interface SimulationSetup {
   sources: { peopleAvailable: ValueSource; workMinutes: ValueSource; arrivals: ValueSource };
   observed: { arrivalsPerDay: number; medianCycleSeconds: number | null; completionsPerDay: number; distinctActors: number };
   warnings: string[];
+  /** Whether this history can be simulated. */
+  readiness: SimulationReadiness;
+  /** Built from sample history Plaudit generated. */
+  sample?: boolean;
 }
 
 export type RunStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
@@ -331,6 +335,8 @@ export interface SimulationRunView extends SimulationSummary {
   importJobId: string;
   error: string | null;
   results: SimulationResults | null;
+  /** Run on sample history Plaudit generated, not the project's Jira history. */
+  sampleHistory?: boolean;
 }
 
 /** A technology profile drafted by the Rovo agent, waiting for a person to check it. */

@@ -51,3 +51,5 @@ Import history first, then ask in Rovo chat. Compare every figure with the Plaud
 | 21 | Add a cost after a status that does not exist | Reports the real statuses, saves nothing |
 | 22 | What did logged work and comments show? | Repeats the work and conversation figures from the summary exactly |
 | 23 | Walk through the flow again after linking a team to the project | Mentions the team size beside the people seen in history, or says Teamwork Graph could not be read from chat |
+| 24 | After loading sample history: How long does it take to finish a request? | Says first that the figures come from sample history Plaudit generated, not the project's real work, then gives them |
+| 25 | After importing real history again: the same question | Gives figures with no mention of sample history |

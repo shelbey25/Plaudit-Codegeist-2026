@@ -15,7 +15,7 @@ describe('authorization', () => {
     expect(await dispatch(name, h.deps, { groupId: '0123456789abcdef', runId: 'run-1', draftId: 'draft-1', name: 'x', config: VALID_CONFIG }, h.ctx)).toMatchObject({ ok: false, error: { code: 'PROJECT_ACCESS_DENIED' } });
   });
 
-  it.each(['beginImport', 'cancelImport', 'deleteProjectData'] as const)('%s needs a project administrator', async (name) => {
+  it.each(['beginImport', 'loadSampleHistory', 'cancelImport', 'deleteProjectData'] as const)('%s needs a project administrator', async (name) => {
     const h = createHarness(smallProject(5), { user: { permissions: ['BROWSE_PROJECTS'] } });
     expect(await dispatch(name, h.deps, {}, h.ctx)).toMatchObject({ ok: false, error: { code: 'PROJECT_ADMIN_REQUIRED' } });
     expect(h.queue).toHaveLength(0);

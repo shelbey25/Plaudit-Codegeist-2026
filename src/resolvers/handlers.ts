@@ -23,6 +23,7 @@ import { aiLabels } from '../../shared/aiLabels';
 import { simulationConfigSchema, type SimulationRunView, type SimulationSetup, type SimulationSummary, type TechnologyDraft } from '../../shared/schemas/simulation';
 import { cancelRun, deleteRun, startRun, toView, type SimulationMessage } from '../simulation/runService';
 import { toSetup } from '../simulation/setup';
+import { isSampleCase, sampleCount, sampleWindow } from '../sample/sampleHistory';
 
 export const DEFAULT_WINDOW_DAYS = 90;
 export const MAX_WINDOW_DAYS = 730;
@@ -116,6 +117,20 @@ export const beginImport: Handler<ImportProgress> = async (deps, payload, ctx) =
   return toProgress(job, deps.now());
 };
 
+/**
+ * Replaces the project's history in Plaudit with invented sample history, so a
+ * site without history can try every feature. Jira itself is not touched, and
+ * the next import of real history replaces it.
+ */
+export const loadSampleHistory: Handler<ImportProgress> = async (deps, payload, ctx) => {
+  const id = resolveProjectId(parse(projectInput, payload).projectId, ctx);
+  await requireAdmin(deps.userClient, id);
+  const project = await deps.userClient.getProject(id);
+  const window = sampleWindow(deps.now());
+  const job = await startImport(deps, { project, window, expectedCases: sampleCount(window), source: 'sample' });
+  return toProgress(job, deps.now());
+};
+
 export const getImportProgress: Handler<ImportProgress | null> = async (deps, payload, ctx) => {
   const id = resolveProjectId(parse(projectInput, payload).projectId, ctx);
   await requireView(deps.userClient, id);
@@ -148,7 +163,7 @@ export const getRecentTransitions: Handler<RecentTransition[]> = async (deps, pa
   await requireView(deps.userClient, id);
 
   const candidates = await deps.store.getRecent(id);
-  const visible = await deps.userClient.browsableIssues([...new Set(candidates.map((c) => c.caseId))]);
+  const visible = await visibleCases(deps, [...new Set(candidates.map((c) => c.caseId))]);
   return candidates
     .filter((c) => visible.has(c.caseId))
     .slice(0, input.limit)
@@ -177,7 +192,7 @@ export const getLifecycles: Handler<LifecyclePage> = async (deps, payload, ctx) 
     throw new AppError('NOT_FOUND', 'Task lifecycles are not available yet. Import again to create them.');
   }
   const caseIds = stored.caseIds.slice(input.offset, input.offset + LIFECYCLE_PAGE);
-  const visible = await deps.userClient.browsableIssues(caseIds);
+  const visible = await visibleCases(deps, caseIds);
   const bundles = await deps.store.getCases(id, caseIds.filter((caseId) => visible.has(caseId)));
   const until = Date.parse(snapshot.window.to);
   const nextOffset = input.offset + LIFECYCLE_PAGE;
@@ -270,15 +285,34 @@ export const getOrganizationContext: Handler<OrganizationContextResponse> = asyn
     throw new AppError('NOT_FOUND', 'Teamwork Graph is not available here.');
   }
   const [all, snapshot, model] = await Promise.all([deps.store.getGroup(id, ALL_CASES), deps.store.getSnapshot(id), deps.store.getModel(id)]);
+  // Sample work items are invented, so there is nothing of theirs to look up, and its people are not this team.
+  const sample = snapshot?.sample === true;
   const context = await collectOrganizationContext(deps.graph, {
     cloudId: ctx.cloudId,
     projectId: id,
-    workItemIds: (all?.caseIds ?? []).filter((caseId) => /^\d+$/.test(caseId)),
+    workItemIds: sample ? [] : (all?.caseIds ?? []).filter((caseId) => /^\d+$/.test(caseId)),
     budgetMs: CONTEXT_BUDGET_MS,
     now: deps.now,
   });
-  return { context, insights: contextInsights(context, { activePeople: snapshot?.totals.distinctActors ?? null, modelPeople: model?.defaults.peopleAvailable ?? null }) };
+  if (sample) context.notes.push(SAMPLE_GRAPH_NOTE);
+  return {
+    context,
+    insights: contextInsights(context, sample ? { activePeople: null, modelPeople: null } : { activePeople: snapshot?.totals.distinctActors ?? null, modelPeople: model?.defaults.peopleAvailable ?? null }),
+  };
 };
+
+export const SAMPLE_GRAPH_NOTE = 'Goals and engineering work are not looked up for sample history, because its work items are invented.';
+
+/**
+ * Of these cases, those the person may see. Jira decides for real issues.
+ * Sample cases are invented and have IDs no Jira issue can have.
+ */
+async function visibleCases(deps: HandlerDeps, caseIds: readonly string[]): Promise<Set<string>> {
+  const real = caseIds.filter((caseId) => !isSampleCase(caseId));
+  const visible = real.length > 0 ? await deps.userClient.browsableIssues(real) : new Set<string>();
+  for (const caseId of caseIds) if (isSampleCase(caseId)) visible.add(caseId);
+  return visible;
+}
 
 function runDeps(deps: HandlerDeps) {
   return { store: deps.store, enqueue: deps.enqueueSimulation, now: deps.now, newId: deps.newId };
@@ -299,6 +333,7 @@ export const handlers = {
   getOverview,
   listProjects,
   beginImport,
+  loadSampleHistory,
   getImportProgress,
   cancelImport,
   getSnapshot,

@@ -1,9 +1,9 @@
-import { router } from '@forge/bridge';
 import { useEffect, useState } from 'react';
 import type { ObservationSnapshot, RecentTransition } from '../../../../shared/schemas/api';
 import { Card } from '../components/Card';
 import { SimpleTable } from '../components/ChartCard';
 import { DataTable } from '../components/DataTable';
+import { IssueKey } from '../components/IssueKey';
 import { StatusTag } from '../components/StatusTag';
 import { api, ApiRequestError } from '../services/api';
 import { formatCount, formatDateTime, formatDuration, formatPercent } from '../utils/format';
@@ -48,12 +48,12 @@ export function WorkflowPage({ snapshot, filtered }: { snapshot: ObservationSnap
       </div>
 
       {/* This list covers the whole project, so it would contradict a filtered page. */}
-      {!filtered && <RecentTransitions projectId={snapshot.projectId} jobId={snapshot.importJobId} />}
+      {!filtered && <RecentTransitions projectId={snapshot.projectId} jobId={snapshot.importJobId} sample={snapshot.sample} />}
     </div>
   );
 }
 
-function RecentTransitions({ projectId, jobId }: { projectId: string; jobId: string }) {
+function RecentTransitions({ projectId, jobId, sample }: { projectId: string; jobId: string; sample?: boolean }) {
   const [rows, setRows] = useState<RecentTransition[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -87,11 +87,7 @@ function RecentTransitions({ projectId, jobId }: { projectId: string; jobId: str
               label: 'Issue',
               primary: true,
               nowrap: true,
-              cell: (row) => (
-                <button type="button" className="link-button" onClick={() => void router.open(`/browse/${row.caseKey}`)}>
-                  {row.caseKey}
-                </button>
-              ),
+              cell: (row) => <IssueKey caseKey={row.caseKey} sample={sample} />,
             },
             { key: 'from', label: 'From', primary: true, cell: (row) => (row.from ? <StatusTag {...row.from} /> : 'Unknown') },
             { key: 'to', label: 'To', primary: true, cell: (row) => (row.to ? <StatusTag {...row.to} /> : 'Unknown') },

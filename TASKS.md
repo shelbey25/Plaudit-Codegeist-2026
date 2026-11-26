@@ -136,6 +136,8 @@ Depends on: M5. Spec: FR-018 to FR-021, Pages 4 to 6.
 | 7d | Historical task replay with measured latency (FR-011, FR-012) | M5, G2 | [ ] |
 | 7e | Rovo agent "Plaudit Analyst", read-only actions (§5). Built over observations and deployed (development 2.1.0). Still to do: test in Rovo chat with imported data; add simulation-result actions after M6, and update the prompt rule that says no simulation exists | M6 | [~] reads observations and saved simulations, drafts technology profiles; test in Rovo chat, including the confirmation for the draft action |
 | 7f | Organizational context from Teamwork Graph: linked teams and size, goals, linked pull requests and deployments | M4 | [x] live per viewer, nothing stored; deployed in 3.0.0; to verify on the demo site with a linked team and goals |
+| 7g | Sample history for sites without any, and readiness to simulate explained with counts (FR-006 fallback) | M6 | [x] real import over invented data, labelled in app, runs, and chat; replaced by the next import. Configurable distributions for real but thin history are still to do |
+| 7h | Overview redesigned to answer first: summary, readiness and Create simulation, four tiles, sections, details on request (spec §13 Page 1) | M3 | [x] includes existing simulations on the Overview |
 
 ## M8: Hardening and submission (P0)
 

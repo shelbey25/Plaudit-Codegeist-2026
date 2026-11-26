@@ -1,5 +1,6 @@
 import { DEFAULT_SCHEDULE, type SimulationSetup } from '../../shared/schemas/simulation';
 import type { WorkflowModel } from './model';
+import { readinessOf } from './readiness';
 
 /** Defaults offered on the form. Every one is labelled as measured or assumed. */
 export function toSetup(model: WorkflowModel): SimulationSetup {
@@ -57,5 +58,7 @@ export function toSetup(model: WorkflowModel): SimulationSetup {
       distinctActors: model.observed.humanActors,
     },
     warnings: model.warnings,
+    readiness: readinessOf(model),
+    ...(model.sample ? { sample: true } : {}),
   };
 }

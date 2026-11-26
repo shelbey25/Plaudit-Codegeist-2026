@@ -14,6 +14,8 @@ import { buildModel } from '../simulation/model';
 import { buildGroups } from './groups';
 import { selectObserved, summarizeObserved } from './observations';
 import { latestTransitions } from './recentTransitions';
+import { sampleClient } from '../sample/sampleHistory';
+import { readinessOf } from '../simulation/readiness';
 
 export const PAGE_SIZE = 100;
 export const MAX_CASES_PER_IMPORT = 5000;
@@ -35,6 +37,8 @@ export interface StartRequest {
   window: TimeWindow;
   /** Issues the requesting user can see, for comparison with what the app can see. */
   expectedCases: number | null;
+  /** Sample history instead of the project's Jira history. */
+  source?: 'sample';
 }
 
 export async function startImport(deps: ImportDeps, request: StartRequest): Promise<ImportJob> {
@@ -42,7 +46,7 @@ export async function startImport(deps: ImportDeps, request: StartRequest): Prom
   if (existing && isActive(existing) && !isStalled(existing, deps.now())) {
     throw new AppError('IMPORT_ALREADY_RUNNING', 'An import is already running for this project.');
   }
-  if (!(await deps.appClient.myPermissions(request.project.id, ['BROWSE_PROJECTS'])).has('BROWSE_PROJECTS')) {
+  if (request.source !== 'sample' && !(await deps.appClient.myPermissions(request.project.id, ['BROWSE_PROJECTS'])).has('BROWSE_PROJECTS')) {
     throw new AppError(
       'APP_LACKS_PROJECT_ACCESS',
       'Plaudit cannot browse this project. Ask a Jira administrator to give apps access to it.',
@@ -73,6 +77,7 @@ export async function startImport(deps: ImportDeps, request: StartRequest): Prom
     completedAt: null,
     waitingUntil: null,
     error: null,
+    ...(request.source === 'sample' ? { source: 'sample' as const } : {}),
   };
   await deps.store.putJob(job);
   try {
@@ -120,16 +125,17 @@ async function importPage(
   step: Extract<ImportStep, { kind: 'page' }>,
   installationId: string,
 ): Promise<void> {
-  const statesList = step.step === 0 ? [...(await deps.appClient.projectStatuses(job.projectId)).values()] : job.states;
-  const serviceFields = step.step === 0 ? await deps.appClient.serviceFieldIds() : (job.serviceFields ?? NO_SERVICE_FIELDS);
+  const client = clientFor(deps, job);
+  const statesList = step.step === 0 ? [...(await client.projectStatuses(job.projectId)).values()] : job.states;
+  const serviceFields = step.step === 0 ? await client.serviceFieldIds() : (job.serviceFields ?? NO_SERVICE_FIELDS);
   const states = new Map<string, StateRef>(statesList.map((state) => [state.id, state]));
 
   const jql = buildWindowJql(job.projectId, job.window) + IMPORT_ORDER;
   const retrievedSoFar = job.importedCases + job.skippedCases;
   const pageSize = Math.min(PAGE_SIZE, MAX_CASES_PER_IMPORT - retrievedSoFar);
-  const page = await deps.appClient.searchIssues(jql, step.pageToken, pageSize, serviceFields);
-  const changelogs = await deps.appClient.changelogs(page.issues.map((issue) => issue.id));
-  const extras = await completeLists(deps.appClient, page.issues);
+  const page = await client.searchIssues(jql, step.pageToken, pageSize, serviceFields);
+  const changelogs = await client.changelogs(page.issues.map((issue) => issue.id));
+  const extras = await completeLists(client, page.issues);
   const pseudonymize = await loadPseudonymizer(deps.store);
 
   const bundles: CaseBundle[] = [];
@@ -233,8 +239,13 @@ async function finalize(deps: ImportDeps, job: ImportJob, step: ImportStep): Pro
   const { index, records } = buildGroups(observed, job, finishedAt);
   await deps.store.putGroups(job.projectId, index, records);
   const holdout = buildHoldout(current, job);
-  await deps.store.putModel({ ...buildModel(observed, job), holdout: holdout.data, holdoutUnavailable: holdout.reason });
-  await deps.store.putSnapshot(summarizeObserved(observed, job, finishedAt));
+  const model = buildModel(observed, job);
+  await deps.store.putModel({ ...model, holdout: holdout.data, holdoutUnavailable: holdout.reason });
+  const snapshot = summarizeObserved(observed, job, finishedAt);
+  const readiness = readinessOf(model);
+  await deps.store.putSnapshot({ ...snapshot, readiness });
+  // Counts only, so a site's import can be diagnosed from the logs without any of its content.
+  console.log(JSON.stringify({ msg: 'import finished', jobId: job.id, sample: job.source === 'sample', cases: snapshot.totals.cases, created: snapshot.totals.casesCreated, statusChanges: snapshot.totals.transitions, measuredVisits: readiness.measuredVisits, ready: readiness.ready }));
   if (stale.size > 0) await deps.store.deleteCases(job.projectId, stale);
   await saveIfCurrent(deps, {
     ...job,
@@ -269,6 +280,11 @@ async function saveIfCurrent(deps: ImportDeps, job: ImportJob): Promise<void> {
     throw new AppError('NOT_FOUND', 'This import was replaced or its data was deleted.');
   }
   await deps.store.putJob(job);
+}
+
+/** Jira, as the app, or the invented project for sample history. */
+function clientFor(deps: ImportDeps, job: ImportJob): JiraClient {
+  return job.source === 'sample' ? sampleClient(job.projectId, job.window) : deps.appClient;
 }
 
 function send(deps: ImportDeps, job: ImportJob, step: ImportStep): Promise<void> {

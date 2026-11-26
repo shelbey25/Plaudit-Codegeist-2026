@@ -17,6 +17,10 @@ import { OverviewPage } from './pages/OverviewPage';
 import { WorkflowPage } from './pages/WorkflowPage';
 import { api, ApiRequestError } from './services/api';
 
+const TABS = ['Overview', 'Workflow', 'Lifecycles', 'Simulate'] as const;
+/** Matches the backend's sample period. */
+const SAMPLE_DAYS = 90;
+
 /** How the scope reads after "tasks". */
 const SCOPE = { tag: 'tagged', type: 'of type', component: 'in component', request_type: 'of request type' } as const;
 
@@ -26,6 +30,9 @@ export function App() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [groupId, setGroupId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<'closed' | 'open' | 'busy'>('closed');
+  const [tab, setTab] = useState(0);
+  // Counts requests from the Overview to open a new simulation form.
+  const [formRequests, setFormRequests] = useState(0);
 
   const attempt = async (action: () => Promise<void>) => {
     setActionError(null);
@@ -46,6 +53,11 @@ export function App() {
   const snapshot = groupId ? (detail?.snapshot ?? null) : projectSnapshot;
   const selected = data?.groups?.groups.find((group) => group.id === groupId) ?? null;
   const scope = selected ? `${SCOPE[selected.kind]} "${selected.name}"` : 'all tasks';
+  const loadSample = () => attempt(async () => setImportJob(await api.loadSampleHistory(project!.id)));
+  const createSimulation = () => {
+    setTab(TABS.indexOf('Simulate'));
+    setFormRequests((n) => n + 1);
+  };
 
   return (
     <main className="app">
@@ -102,15 +114,37 @@ export function App() {
         <section className="empty">
           <h2>No history imported for {project!.name}</h2>
           <p>
-            Plaudit reads issue status changes, assignments, and timestamps to describe how work actually moves. It does not read
-            descriptions or comments, and it never changes issues.
+            Plaudit reads issue status changes, assignments, and timestamps to describe how work actually moves. It counts
+            comments and logged work without storing their text, does not read descriptions, and never changes issues.
           </p>
           <p className="muted">
             {canAdminister
               ? 'Choose a period above, then import history.'
               : 'Only a project administrator can import history. Ask one to open this page.'}
           </p>
+          {canAdminister && (
+            <div className="empty-sample">
+              <h3>No history on this site yet?</h3>
+              <p className="muted">
+                Jira cannot backdate status changes, so a new site has nothing to measure. Load {SAMPLE_DAYS} days of sample history
+                from an invented service desk to try every feature now. It is labelled as sample everywhere, is never written to Jira,
+                and is replaced when you import.
+              </p>
+              <div className="actions">
+                <Button onClick={() => void loadSample()}>Load sample history</Button>
+              </div>
+            </div>
+          )}
         </section>
+      )}
+
+      {projectSnapshot?.sample && (
+        <SectionMessage appearance="discovery" title="You are looking at sample history">
+          <p>
+            Every figure here comes from an invented service desk that Plaudit generated, not from {project?.name ?? 'this project'}'s
+            Jira. Import history above to replace it with real history.
+          </p>
+        </SectionMessage>
       )}
 
       {projectSnapshot && <TagFilter index={data?.groups ?? null} selected={selected} onChange={setGroupId} />}
@@ -124,14 +158,26 @@ export function App() {
 
       {snapshot && (
         <div className={loading ? 'refreshing' : undefined}>
-          <Tabs id="plaudit-tabs">
+          <Tabs id="plaudit-tabs" selected={tab} onChange={(index) => setTab(index)}>
             <TabList>
-              <Tab>Overview</Tab>
-              <Tab>Workflow</Tab>
-              <Tab>Lifecycles</Tab>
-              <Tab>Simulate</Tab>
+              {TABS.map((name) => (
+                <Tab key={name}>{name}</Tab>
+              ))}
             </TabList>
-            <TabPanel><div className="tab-body"><OverviewPage snapshot={snapshot} job={job} monitoring={data!.monitoring} scope={selected ? scope : null} /></div></TabPanel>
+            <TabPanel>
+              <div className="tab-body">
+                <OverviewPage
+                  snapshot={snapshot}
+                  job={job}
+                  monitoring={data!.monitoring}
+                  scope={selected ? scope : null}
+                  readiness={projectSnapshot?.readiness}
+                  canAdminister={canAdminister}
+                  onCreateSimulation={createSimulation}
+                  onLoadSample={() => void loadSample()}
+                />
+              </div>
+            </TabPanel>
             <TabPanel><div className="tab-body"><WorkflowPage snapshot={snapshot} filtered={groupId !== null} /></div></TabPanel>
             <TabPanel>
               <div className="tab-body">
@@ -140,7 +186,14 @@ export function App() {
             </TabPanel>
             <TabPanel>
               <div className="tab-body">
-                <SimulatePage projectId={snapshot.projectId} importJobId={snapshot.importJobId} canAdminister={canAdminister} filtered={groupId !== null} />
+                <SimulatePage
+                  projectId={snapshot.projectId}
+                  importJobId={snapshot.importJobId}
+                  canAdminister={canAdminister}
+                  filtered={groupId !== null}
+                  formRequests={formRequests}
+                  onLoadSample={() => void loadSample()}
+                />
               </div>
             </TabPanel>
           </Tabs>

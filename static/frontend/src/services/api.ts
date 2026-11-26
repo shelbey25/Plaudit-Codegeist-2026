@@ -40,6 +40,8 @@ export const api = {
   progress: (projectId?: string) => call<ImportProgress | null>('getImportProgress', scoped(projectId)),
   projects: (query: string) => call<ProjectSummary[]>('listProjects', { query }),
   startImport: (input: StartImportInput) => call<ImportProgress>('beginImport', { ...input }),
+  /** Invented history, for trying Plaudit where a project has none. Replaced by the next import. */
+  loadSampleHistory: (projectId: string) => call<ImportProgress>('loadSampleHistory', { projectId }),
   cancelImport: (projectId?: string) => call<{ requested: boolean }>('cancelImport', scoped(projectId)),
   recentTransitions: (projectId?: string) => call<RecentTransition[]>('getRecentTransitions', { ...scoped(projectId), limit: 25 }),
   group: (projectId: string, groupId: string) => call<GroupDetail>('getGroup', { projectId, groupId }),

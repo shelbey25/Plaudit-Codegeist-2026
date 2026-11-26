@@ -25,6 +25,15 @@ Plaudit runs your observed workflow twice, once as it is and once with a propose
 3. Leave the defaults, select **Review inputs**, then **Run simulation**. A run of 100 takes seconds to a minute.
 4. Check **Does the baseline match history?** If simulated and observed figures differ by more than about 35%, the recommendation will be to gather more evidence. Adjust hands-on minutes or people and run again.
 
+### When it says there is not enough history
+
+Simulation times each step from the moment a work item enters a status to the moment it leaves, both inside the imported period, and needs at least five such steps. The Overview's summary and the Simulate tab say how many were found and why that is not enough, before any form is filled in.
+
+A site created recently has no history to find: Jira cannot backdate status changes, and the demo site was created on November 25, 2026. Two ways forward:
+
+1. **Load sample history.** An administrator selects **Load sample history** on the Overview's summary, on the Simulate tab, or on the page shown before any import. It loads 90 days of an invented IT service desk through the real import in a few seconds. A banner, the Source in **About this data**, and every agent answer say it is sample history. Issue keys start with SAMPLE and do not link to Jira. Importing real history later replaces it.
+2. **Build real history.** Move work items through their statuses over days or weeks, then import again. Each import logs its counts (issues, status changes, steps timed), which `forge logs` shows without any content.
+
 ### Sanity checks
 
 Use **Change inputs and run again** for each. They test the engine's logic, so each should behave as described every time.
@@ -77,7 +86,7 @@ If the agent says nothing after you confirm, open the Simulate tab anyway; the d
 
 ### Teams and goals from Teamwork Graph
 
-1. On **Overview**, under **Teams and goals around this work**, select **Load from Atlassian**. It reads as you, so it shows only teams and goals you can see, and it is not stored.
+1. On **Overview**, under **Teams and goals**, select **Load from Atlassian**. It reads as you, so it shows only teams and goals you can see, and it is not stored.
 2. With a team linked to the project in Jira, it lists the team and its size, and sets it beside the people seen moving issues and the team the simulation assumes. With none linked, it says team size remains an assumption. To link one, open the Jira project's settings, or the team's page in Atlassian, and connect the team to the project.
 3. Goals appear when recent work items are linked to goals in Atlassian Goals. Pull requests appear when a development tool is connected to Jira.
 4. In **New simulation**, under **3. Team and workload**, select **Check the team size in Atlassian**, then **Use** it. The people figure is tagged From Atlassian, and the results say so under Assumptions. Linked goals appear above the success criteria.

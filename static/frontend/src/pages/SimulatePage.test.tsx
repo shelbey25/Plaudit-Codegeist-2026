@@ -29,6 +29,7 @@ const setup: SimulationSetup = {
   sources: { peopleAvailable: 'assumed', workMinutes: 'assumed', arrivals: 'measured' },
   observed: { arrivalsPerDay: 7.2, medianCycleSeconds: 80_000, completionsPerDay: 7.1, distinctActors: 9 },
   warnings: [],
+  readiness: { ready: true, measuredVisits: 1500, needed: 5, statusChanges: 1600, casesCreated: 640 },
 };
 const run = (status: SimulationRunView['status'], extra: Partial<SimulationRunView> = {}): SimulationRunView => ({
   id: 'run-1', name: 'Triage pilot', status, progress: status === 'completed' ? 1 : 0.4, createdAt: '2026-11-25T12:00:00.000Z', completedAt: null, headline: null,
@@ -93,6 +94,32 @@ beforeEach(() => {
 });
 
 describe('Simulate tab', () => {
+  it('opens the form straight away when the Overview asks for a new simulation', async () => {
+    respond({ getSimulationSetup: setup, listSimulations: [] });
+    render(<SimulatePage projectId="10042" importJobId="job-1" canAdminister filtered={false} formRequests={1} />);
+    expect(await screen.findByLabelText('Cases it handles')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Review inputs' })).toBeTruthy();
+  });
+
+  it('explains why there is too little history, offers sample history, and never shows a form that would fail', async () => {
+    const onLoadSample = vi.fn();
+    respond({ getSimulationSetup: { ...setup, readiness: { ready: false, measuredVisits: 3, needed: 5, statusChanges: 3, casesCreated: 30 } }, listSimulations: [] });
+    render(<SimulatePage projectId="10042" importJobId="job-1" canAdminister filtered={false} formRequests={1} onLoadSample={onLoadSample} />);
+    expect(await screen.findByText(/^Only 3 steps were timed from start to finish in this period/)).toBeTruthy();
+    expect(screen.getByText(/Jira cannot backdate status changes/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'New simulation' })).toBeNull();
+    expect(screen.queryByLabelText('Cases it handles')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Load sample history' }));
+    expect(onLoadSample).toHaveBeenCalledOnce();
+  });
+
+  it('says when a simulation ran on sample history', async () => {
+    respond({ getSimulationSetup: setup, listSimulations: [{ ...run('completed'), config: undefined }], getSimulation: run('completed', { sampleHistory: true, results }) });
+    draw();
+    await userEvent.click(await screen.findByRole('button', { name: 'Triage pilot' }));
+    expect(await screen.findByText('Run on sample history')).toBeTruthy();
+  });
+
   it('fills the form with labelled defaults and runs exactly what was reviewed', async () => {
     respond({ getSimulationSetup: setup, listSimulations: [], startSimulation: run('queued'), getSimulation: run('running') });
     draw();

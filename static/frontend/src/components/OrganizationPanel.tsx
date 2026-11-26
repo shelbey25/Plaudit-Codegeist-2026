@@ -11,10 +11,10 @@ export function OrganizationPanel({ projectId }: { projectId: string }) {
   const c = response?.context;
   return (
     <Card
-      title="Teams and goals around this work"
-      subtitle="From Atlassian's Teamwork Graph: the teams linked to this project, the goals its recent work contributes to, and linked engineering work. Read as you, so it shows only what you can see. Plaudit counts people and never stores who they are."
+      title="Linked teams, goals, and engineering work"
+      subtitle="Read from Atlassian's Teamwork Graph as you, so it shows only what you can see. Plaudit counts people and never stores who they are."
       action={
-        <Button appearance={response ? 'subtle' : 'primary'} spacing="compact" isLoading={loading} onClick={() => void load()}>
+        <Button appearance={response ? 'subtle' : 'default'} spacing="compact" isLoading={loading} onClick={() => void load()}>
           {response ? 'Refresh' : 'Load from Atlassian'}
         </Button>
       }

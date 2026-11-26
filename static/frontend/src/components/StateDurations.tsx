@@ -1,5 +1,6 @@
 import type { StateObservation } from '../../../../shared/schemas/api';
-import { formatCount, formatDuration } from '../utils/format';
+import { formatCount, formatDuration, formatPercent } from '../utils/format';
+import { timeShares } from '../utils/insights';
 import { ChartCard } from './ChartCard';
 
 /** Every value is printed, so no tooltip is needed. */
@@ -8,13 +9,14 @@ export function StateDurationsCard({ states }: { states: StateObservation[] }) {
     .flatMap((s) => (s.elapsedSeconds && s.state.category !== 'done' ? [{ ...s, elapsed: s.elapsedSeconds }] : []))
     .sort((a, b) => b.elapsed.median - a.elapsed.median);
   const longest = Math.max(...rows.map((row) => row.elapsed.median), 1);
+  const shares = new Map(timeShares(states).map((s) => [s.state.id, s.share]));
   return (
     <ChartCard
       title="Time spent in each status"
-      subtitle="Median elapsed calendar time per visit. This is not labor time: it includes nights, weekends, and waiting."
+      subtitle="Median elapsed calendar time per visit, and each status's share of all measured open time. This is not labor time: it includes nights, weekends, and waiting."
       table={{
-        columns: ['Status', 'Visits measured', 'Median', '90th percentile', 'Mean'],
-        rows: rows.map((r) => [r.state.name, r.elapsed.n, formatDuration(r.elapsed.median), formatDuration(r.elapsed.p90), formatDuration(r.elapsed.mean)]),
+        columns: ['Status', 'Visits measured', 'Median', '90th percentile', 'Mean', 'Share of open time'],
+        rows: rows.map((r) => [r.state.name, r.elapsed.n, formatDuration(r.elapsed.median), formatDuration(r.elapsed.p90), formatDuration(r.elapsed.mean), formatPercent(shares.get(r.state.id) ?? 0)]),
       }}
     >
       {rows.length === 0 ? (
@@ -29,7 +31,7 @@ export function StateDurationsCard({ states }: { states: StateObservation[] }) {
               </span>
               <span className="bar-value">{formatDuration(row.elapsed.median)}</span>
               <span className="bar-detail">
-                P90 {formatDuration(row.elapsed.p90)}, {formatCount(row.elapsed.n)} visits
+                {formatPercent(shares.get(row.state.id) ?? 0)} of open time, P90 {formatDuration(row.elapsed.p90)}, {formatCount(row.elapsed.n)} visits
               </span>
             </li>
           ))}

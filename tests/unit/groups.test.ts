@@ -236,7 +236,10 @@ describe('tags end to end', () => {
     await beginImport(h.deps, { days: 90 }, h.ctx);
     await h.drain();
     const detail = await getGroup(h.deps, { groupId: groupIdOf('tag', 'everyone') }, h.ctx);
-    expect(detail.snapshot).toEqual(await h.store.getSnapshot('10042'));
+    // Readiness to simulate belongs to the whole project, since simulations always cover all of it.
+    const { readiness, ...project10042 } = (await h.store.getSnapshot('10042'))!;
+    expect(readiness).toMatchObject({ ready: true });
+    expect(detail.snapshot).toEqual(project10042);
   });
 
   describe('in the Rovo agent', () => {

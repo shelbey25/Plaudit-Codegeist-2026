@@ -34,6 +34,7 @@ export function ImportStatus({ job, canCancel, onCancel }: { job: ImportProgress
   const label =
     job.phase === 'analyzing' ? 'Calculating observations'
     : job.phase === 'queued' ? 'Waiting to start'
+    : job.sample ? 'Loading sample history'
     : 'Reading issues and changelogs from Jira';
   return (
     <section className="import-progress" aria-live="polite" aria-label="Import progress">

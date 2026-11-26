@@ -66,6 +66,8 @@ export interface ImportProgress {
   error: ApiError | null;
   /** True when no progress has been recorded for long enough to allow a restart. */
   stalled: boolean;
+  /** Sample history Plaudit generated, not the project's Jira history. */
+  sample?: boolean;
 }
 
 export interface DistributionSummary {
@@ -174,6 +176,23 @@ export interface ObservationSnapshot {
   };
   /** Work, conversations, links, and service targets. Absent on snapshots made before they were imported. */
   activity?: ActivitySummary;
+  /** Sample history Plaudit generated, not the project's Jira history. */
+  sample?: boolean;
+  /** Whether this history can be simulated. On the whole project's snapshot only, from imports made since it existed. */
+  readiness?: SimulationReadiness;
+}
+
+/** Whether imported history has enough measured steps to simulate, and the counts behind that. */
+export interface SimulationReadiness {
+  ready: boolean;
+  /** Visits to open statuses that began and ended inside the period, so their length is known. Each times one step. */
+  measuredVisits: number;
+  /** The fewest measured visits simulation needs. */
+  needed: number;
+  /** Status changes inside the period. Null for models made before they were counted. */
+  statusChanges: number | null;
+  /** Issues created inside the period. Null for models made before they were counted. */
+  casesCreated: number | null;
 }
 
 /** Logged work attributed to the status the case was in when the work started. */

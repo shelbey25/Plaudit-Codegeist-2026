@@ -51,6 +51,10 @@ export interface WorkflowModel {
   /** For testing on a period the model never saw. Absent in models built before it existed. */
   holdout?: import('./holdout').HoldoutData | null;
   holdoutUnavailable?: string | null;
+  /** Counts behind the model, to explain when it cannot be simulated. Absent in older models. */
+  evidence?: { statusChanges: number; casesCreated: number };
+  /** Built from sample history Plaudit generated. Absent for Jira history. */
+  sample?: boolean;
   warnings: string[];
 }
 
@@ -208,6 +212,7 @@ export function buildModel(observed: readonly ObservedCase[], job: ImportJob): W
     warnings.push(`Hands-on minutes come from work logged on ${share}% of cases created in the period. Cases nobody logged may differ.`);
   }
 
+  const statusChanges = states.reduce((sum, s) => sum + s.exits, 0);
   const workMinutesPerDay = states.reduce((sum, s) => sum + s.visitsPerDay * (workMinutes[s.id] ?? 0), 0);
   // History shows the team kept up, so it was at least large enough for the work it did.
   const peopleAvailable = Math.max(1, Math.round(humans.size * ASSUMED_AVAILABILITY), minimumTeam(workMinutesPerDay));
@@ -236,6 +241,8 @@ export function buildModel(observed: readonly ObservedCase[], job: ImportJob): W
       workSourceByState,
     },
     workMinutesPerDay,
+    evidence: { statusChanges, casesCreated: arrivals },
+    ...(job.source === 'sample' ? { sample: true } : {}),
     warnings,
   };
 }

@@ -1,5 +1,5 @@
 import Button from '@atlaskit/button/new';
-import { router } from '@forge/bridge';
+import { IssueKey } from '../components/IssueKey';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CaseLifecycle, LifecyclePage as Page, NamedState, ObservationSnapshot, PathSummary } from '../../../../shared/schemas/api';
 import { Card } from '../components/Card';
@@ -12,7 +12,7 @@ export function LifecyclePage({ snapshot, groupId, scope }: { snapshot: Observat
   return (
     <div className="stack">
       {paths && <CommonPaths paths={paths} scope={scope} />}
-      <TaskList projectId={snapshot.projectId} jobId={snapshot.importJobId} groupId={groupId} scope={scope} onPaths={setPaths} />
+      <TaskList projectId={snapshot.projectId} jobId={snapshot.importJobId} groupId={groupId} scope={scope} sample={snapshot.sample} onPaths={setPaths} />
     </div>
   );
 }
@@ -63,7 +63,7 @@ function PathChips({ path }: { path: NamedState[] }) {
   );
 }
 
-function TaskList({ projectId, jobId, groupId, scope, onPaths }: { projectId: string; jobId: string; groupId: string | null; scope: string; onPaths: (paths: PathSummary | null) => void }) {
+function TaskList({ projectId, jobId, groupId, scope, sample, onPaths }: { projectId: string; jobId: string; groupId: string | null; scope: string; sample?: boolean; onPaths: (paths: PathSummary | null) => void }) {
   const [items, setItems] = useState<CaseLifecycle[]>([]);
   const [next, setNext] = useState<number | null>(0);
   const [total, setTotal] = useState<number | null>(null);
@@ -116,7 +116,7 @@ function TaskList({ projectId, jobId, groupId, scope, onPaths }: { projectId: st
       {error && <p className="muted">{error}</p>}
       {!loading && !error && items.length === 0 && next === null && <p className="muted">No tasks to show.</p>}
       <ul className="lives">
-        {items.map((item) => <TaskLifecycle key={item.caseKey} item={item} />)}
+        {items.map((item) => <TaskLifecycle key={item.caseKey} item={item} sample={sample} />)}
       </ul>
       {loading && <p className="muted">Loading tasks.</p>}
       {!loading && next !== null && (
@@ -128,13 +128,13 @@ function TaskList({ projectId, jobId, groupId, scope, onPaths }: { projectId: st
   );
 }
 
-function TaskLifecycle({ item }: { item: CaseLifecycle }) {
+function TaskLifecycle({ item, sample }: { item: CaseLifecycle; sample?: boolean }) {
   const timed = item.steps.filter((step) => step.seconds !== null && step.seconds > 0);
   const sum = timed.reduce((total, step) => total + step.seconds!, 0);
   return (
     <li className="life">
       <div className="life-head">
-        <button type="button" className="link-button" onClick={() => void router.open(`/browse/${item.caseKey}`)}>{item.caseKey}</button>
+        <IssueKey caseKey={item.caseKey} sample={sample} />
         <span className="muted">
           {item.caseType && `${item.caseType}, `}started {formatDateTime(item.createdAt)}
           {item.completedAt ? `, finished ${formatDateTime(item.completedAt)}` : ', still open'}

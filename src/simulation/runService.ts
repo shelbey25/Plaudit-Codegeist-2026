@@ -5,6 +5,8 @@ import { analyze, headline } from './analysis';
 import { simulateReplication, type ReplicationMetrics } from './engine';
 import { validateHoldout } from './holdout';
 import type { WorkflowModel } from './model';
+import { READINESS_HELP, readinessText } from '../../shared/readiness';
+import { readinessOf } from './readiness';
 import { POINT_REPLICATIONS, SENSITIVITY_KEYS, sensitivityParameter } from './sensitivity';
 
 /**
@@ -32,6 +34,8 @@ export interface StoredRun {
   holdout?: HoldoutValidation | null;
   aiEstimatedFields?: string[];
   results: SimulationResults | null;
+  /** Run on sample history Plaudit generated. */
+  sampleHistory?: boolean;
 }
 
 export interface SimulationMessage extends Record<string, unknown> {
@@ -77,7 +81,7 @@ export async function startRun(deps: RunDeps, projectId: string, name: string, c
   const target = model.states.find((s) => s.id === config.technology.targetStateId);
   if (!target) throw new AppError('INVALID_INPUT', 'Choose an activity from the latest import for the technology to act on.');
   if (target.category === 'done') throw new AppError('INVALID_INPUT', 'The technology must act on an activity that is not already done.');
-  if (!model.fallbackQuantiles) throw new AppError('INVALID_INPUT', 'There is not enough measured history to simulate this workflow. Import a longer period.');
+  if (!model.fallbackQuantiles) throw new AppError('INVALID_INPUT', `${readinessText(readinessOf(model))} ${READINESS_HELP}`);
 
   const runs = await deps.store.listRuns(projectId);
   if (runs.length >= MAX_RUNS) throw new AppError('INVALID_INPUT', `Delete an old simulation first. Up to ${MAX_RUNS} are kept per project.`);
@@ -99,6 +103,7 @@ export async function startRun(deps: RunDeps, projectId: string, name: string, c
     sensitivity: [],
     aiEstimatedFields,
     results: null,
+    ...(model.sample ? { sampleHistory: true } : {}),
   };
   // The model is copied, so the run can be reproduced after the next import.
   await deps.store.putRunModel(projectId, run.id, model);
@@ -213,5 +218,6 @@ export function toView(run: StoredRun): SimulationRunView {
     importJobId: run.importJobId,
     error: run.error,
     results: run.results ? { ...run.results, sensitivity: run.results.sensitivity ?? null } : null,
+    ...(run.sampleHistory ? { sampleHistory: true } : {}),
   };
 }

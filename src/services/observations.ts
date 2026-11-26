@@ -170,6 +170,7 @@ export function summarizeObserved(observed: readonly ObservedCase[], job: Import
     projectKey: job.projectKey,
     projectName: job.projectName,
     sourceSystem: observedBundles[0]?.case.sourceSystem ?? 'jira',
+    ...(job.source === 'sample' ? { sample: true } : {}),
     importJobId: job.id,
     generatedAt,
     window: job.window,

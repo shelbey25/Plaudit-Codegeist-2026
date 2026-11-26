@@ -23,6 +23,8 @@ export interface ImportJob {
   states: StateRef[];
   /** Site-specific Service Management field IDs, found on the first page. Absent on older jobs. */
   serviceFields?: ServiceFieldIds;
+  /** Sample history Plaudit generated, instead of the project's Jira history. Absent for Jira. */
+  source?: 'sample';
   startedAt: string;
   heartbeatAt: string;
   completedAt: string | null;
@@ -74,5 +76,6 @@ export function toProgress(job: ImportJob, now: number): ImportProgress {
     waitingUntil: job.waitingUntil,
     error: job.error,
     stalled: isStalled(job, now),
+    ...(job.source === 'sample' ? { sample: true } : {}),
   };
 }

@@ -85,7 +85,7 @@ describe('before any import', () => {
     respond({ getOverview: overview({ importJob: null, snapshot: null }), beginImport: job({ status: 'queued', phase: 'queued' }) });
     render(<App />);
     expect(await screen.findByText(/No history imported for Support/)).toBeTruthy();
-    expect(screen.getByText(/does not read descriptions or comments/)).toBeTruthy();
+    expect(screen.getByText(/does not read descriptions, and never changes issues/)).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Import history' }));
     expect(calls('beginImport')).toEqual([{ projectId: '10042', days: 90 }]);
     expect(await screen.findByText('Waiting to start')).toBeTruthy();
@@ -114,8 +114,10 @@ describe('observations', () => {
   it('says cycle time is unknown instead of showing zero', async () => {
     respond({ getOverview: overview({ snapshot: { ...snapshot, cycleTimeSeconds: null } }) });
     render(<App />);
-    expect(await screen.findByText('Unknown')).toBeTruthy();
-    expect(screen.getByText('No issue was completed')).toBeTruthy();
+    const tile = await screen.findByRole('group', { name: 'Time to finish' });
+    expect(within(tile).getByText('Unknown')).toBeTruthy();
+    expect(within(tile).getByText('No issue was completed')).toBeTruthy();
+    expect(screen.getByText(/^No issue was finished in this period/)).toBeTruthy();
   });
 
   it('leaves done statuses out of time spent, since work does not wait there', async () => {
@@ -359,5 +361,87 @@ describe('tags', () => {
     await pickTag();
     await userEvent.click(await screen.findByRole('button', { name: 'Ask Plaudit Analyst' }));
     expect(rovo.open.mock.calls[0]![0].prompt).toContain('with the tag "booking-client"');
+  });
+});
+
+describe('summary and sample history', () => {
+  const ready = { ...snapshot, readiness: { ready: true, measuredVisits: 2795, needed: 5, statusChanges: 3456, casesCreated: 1200 } };
+  const notReady = { ...snapshot, readiness: { ready: false, measuredVisits: 0, needed: 5, statusChanges: 0, casesCreated: 30 } };
+
+  it('leads with the answer, then offers to create a simulation', async () => {
+    respond({ getOverview: overview({ snapshot: ready }), listSimulations: [], getSimulationSetup: { ok: false, error: { code: 'NOT_FOUND', message: 'Import again.' } } });
+    render(<App />);
+    expect(await screen.findByText(/^Half of the issues finished in this period took 1.5 hours or less/)).toBeTruthy();
+    const summary = screen.getByRole('region', { name: 'Summary' });
+    expect(within(summary).getByText('Where time goes')).toBeTruthy();
+    expect(within(summary).getByText('Ready to simulate')).toBeTruthy();
+    expect(await screen.findByText(/^No simulations yet/)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Create simulation' }));
+    expect(await screen.findByRole('tab', { name: 'Simulate', selected: true })).toBeTruthy();
+    await waitFor(() => expect(calls('getSimulationSetup')).toEqual([{ projectId: '10042' }]));
+  });
+
+  it('explains why history cannot be simulated, and offers sample history to an administrator', async () => {
+    respond({ getOverview: overview({ snapshot: notReady }), loadSampleHistory: job({ jobId: 'job-2', status: 'queued', phase: 'queued', importedCases: 0, sample: true }) });
+    render(<App />);
+    expect(await screen.findByText(/^No work item changed status in this period/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Create simulation' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Load sample history' }));
+    expect(calls('loadSampleHistory')).toEqual([{ projectId: '10042' }]);
+    expect(await screen.findByText('Waiting to start')).toBeTruthy();
+  });
+
+  it('explains thin history to someone who cannot import, without offering what they cannot do', async () => {
+    respond({ getOverview: overview({ snapshot: notReady, permissions: { canView: true, canAdminister: false } }) });
+    render(<App />);
+    expect(await screen.findByText(/^No work item changed status in this period/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Load sample history' })).toBeNull();
+  });
+
+  it('never links sample issues to Jira, where they do not exist', async () => {
+    const item = { ...lifecycles().items[0]!, caseKey: 'SAMPLE-7' };
+    respond({ getOverview: overview({ snapshot: { ...ready, sample: true } }), getLifecycles: lifecycles({ items: [item] }), getRecentTransitions: [] });
+    render(<App />);
+    await userEvent.click(await screen.findByRole('tab', { name: 'Lifecycles' }));
+    expect(await screen.findByText('SAMPLE-7')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'SAMPLE-7' })).toBeNull();
+  });
+
+  it('offers sample history on a project with nothing imported, to administrators only', async () => {
+    respond({ getOverview: overview({ snapshot: null, importJob: null }) });
+    const { unmount } = render(<App />);
+    expect(await screen.findByRole('button', { name: 'Load sample history' })).toBeTruthy();
+    unmount();
+    respond({ getOverview: overview({ snapshot: null, importJob: null, permissions: { canView: true, canAdminister: false } }) });
+    render(<App />);
+    expect(await screen.findByText(/Only a project administrator can import/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Load sample history' })).toBeNull();
+  });
+
+  it('says plainly when the figures are sample history', async () => {
+    respond({ getOverview: overview({ snapshot: { ...ready, sample: true } }) });
+    render(<App />);
+    expect(await screen.findByText('You are looking at sample history')).toBeTruthy();
+    expect(screen.getByText("Sample history Plaudit generated, not this project's Jira")).toBeTruthy();
+  });
+
+  it('keeps detail closed until asked, but shows data problems without being asked', async () => {
+    respond({ getOverview: overview() });
+    render(<App />);
+    const breakdowns = await screen.findByRole('button', { name: 'Breakdowns' });
+    expect(breakdowns.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('table', { name: 'Work types' })).toBeNull();
+    await userEvent.click(breakdowns);
+    expect(screen.getByRole('table', { name: 'Work types' })).toBeTruthy();
+    // The snapshot has a critical warning, so its detail is already open.
+    expect(screen.getByRole('button', { name: 'About this data' }).getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('region', { name: 'Data quality' })).toBeTruthy();
+  });
+
+  it('nests cards under their section headings', async () => {
+    respond({ getOverview: overview() });
+    render(<App />);
+    const section = await screen.findByRole('region', { name: 'Where time goes' });
+    expect(within(section).getByRole('heading', { level: 3, name: 'Time spent in each status' })).toBeTruthy();
   });
 });

@@ -11,7 +11,13 @@ export const ELAPSED_NOTE =
 export const NO_SIMULATION_NOTE =
   'These are observations only. They do not show the effect of any change. For that, use saved simulation results, and never estimate savings, return on investment, or required accuracy yourself.';
 
+/** On every answer drawn from sample history. */
+export const SAMPLE_NOTE =
+  'SAMPLE HISTORY: these figures come from an invented service desk that Plaudit generated so the app can be tried. They do not describe this project. Say so before giving any figure.';
+
 export interface AgentEnvelope {
+  /** Present only for sample history. */
+  historySource?: string;
   project: string;
   /** Which tasks the figures cover. */
   scope: string;
@@ -23,6 +29,7 @@ export interface AgentEnvelope {
 
 export function envelope(snapshot: ObservationSnapshot, group: GroupSummary | null): AgentEnvelope {
   return {
+    ...(snapshot.sample ? { historySource: SAMPLE_NOTE } : {}),
     project: `${plain(snapshot.projectName)} (${plain(snapshot.projectKey)})`,
     scope: group ? `Only tasks with the ${KIND[group.kind]} "${plain(group.name)}"` : 'All tasks in the project',
     period: `${snapshot.window.from.slice(0, 10)} to ${snapshot.window.to.slice(0, 10)}`,
