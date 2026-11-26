@@ -134,7 +134,11 @@ describe('Simulate tab', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Run simulation' }));
     const [sent] = calls('startSimulation') as { config: { technology: { adoptionRate: number; targetStateId: string } } }[];
     expect(sent!.config.technology).toMatchObject({ adoptionRate: 0.75, targetStateId: '3' });
-    expect(await screen.findByText(/Running 100 simulated months, 40% done/)).toBeTruthy();
+    // 40% of 14 steps: the five batches of runs are done, and the second input is being varied.
+    expect(await screen.findByText('Testing what the result depends on')).toBeTruthy();
+    expect(screen.getByText(/^40% done/)).toBeTruthy();
+    expect(screen.getByText('Now varying how much it handles, 2 of 7')).toBeTruthy();
+    expect(screen.getByText('Vary inputs').getAttribute('aria-current')).toBe('step');
   });
 
   it('will not continue without a technology name', async () => {
@@ -643,5 +647,38 @@ describe('describe it', () => {
     draw();
     await screen.findByText(/No work item changed status/);
     expect(screen.queryByLabelText('What it does')).toBeNull();
+  });
+});
+
+
+describe('waiting, in words', () => {
+  it('names each stage of a run from its progress', async () => {
+    const { runStage } = await import('./simulation/RunProgress');
+    const at = (progress: number, status: SimulationRunView['status'] = 'running') => runStage({ status, progress, config: run('running').config });
+    expect(at(0, 'queued').label).toBe('Waiting to start');
+    expect(at(0)).toMatchObject({ index: 0, label: 'Simulating 100 runs of 30 days, with and without the technology', detail: '0 of 100 runs done' });
+    expect(at(3 / 14).detail).toBe('60 of 100 runs done');
+    expect(at(5 / 14)).toMatchObject({ index: 1, detail: 'Now varying how often it is right, 1 of 7' });
+    expect(at(12 / 14)).toMatchObject({ index: 2, label: 'Checking the baseline against later history' });
+    expect(at(13 / 14)).toMatchObject({ index: 3, label: 'Writing up the results' });
+  });
+
+  it('tells the person what the AI is doing as the wait goes on', async () => {
+    const { waitMessage } = await import('./simulation/DescribeCard');
+    expect(waitMessage(0, true)).toMatch(/^Reading the Confluence pages/);
+    expect(waitMessage(0, false)).toMatch(/^Asking the AI/);
+    expect(waitMessage(8, true)).toMatch(/^Choosing cautious figures/);
+    expect(waitMessage(14, false)).toBe('Still working, 14 seconds so far. A long description can take up to 20 seconds.');
+  });
+
+  it('shows the shape of the list while simulations load, but not for a quick answer', async () => {
+    let finish: (value: unknown) => void = () => {};
+    respond({ getSimulationSetup: setup, listSimulations: () => new Promise((resolve) => { finish = resolve; }) });
+    draw();
+    expect(screen.queryByText('Loading saved simulations')).toBeNull();
+    expect(await screen.findByText('Loading saved simulations')).toBeTruthy();
+    finish([]);
+    expect(await screen.findByText(/No simulations yet/)).toBeTruthy();
+    expect(screen.queryByText('Loading saved simulations')).toBeNull();
   });
 });

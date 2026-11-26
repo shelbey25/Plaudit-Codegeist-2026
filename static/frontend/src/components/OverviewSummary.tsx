@@ -8,6 +8,7 @@ import type { SimulationSummary } from '../../../../shared/schemas/simulation';
 import { api } from '../services/api';
 import { formatCount, formatDate, formatDateTime } from '../utils/format';
 import { findings, headline } from '../utils/insights';
+import { SkeletonLine } from './Loading';
 
 /**
  * The answer first: how long work takes, where time goes, whether the backlog
@@ -75,7 +76,13 @@ export function OverviewSummary({
                   <span className="muted">{formatCount(readiness.measuredVisits)} steps timed from start to finish.</span>
                 </span>
               )}
-              <span className="muted">{simulationsText(runs)}</span>
+              {runs === null ? (
+                <span role="status" aria-label="Checking saved simulations">
+                  <SkeletonLine size="small" width="min(22em, 100%)" />
+                </span>
+              ) : (
+                <span className="muted fade-in">{simulationsText(runs)}</span>
+              )}
             </div>
             <Button appearance="primary" onClick={onCreateSimulation}>
               Create simulation
@@ -87,8 +94,7 @@ export function OverviewSummary({
   );
 }
 
-function simulationsText(runs: SimulationSummary[] | null | 'error'): string {
-  if (runs === null) return 'Checking saved simulations.';
+function simulationsText(runs: SimulationSummary[] | 'error'): string {
   if (runs === 'error') return 'Saved simulations are on the Simulate tab.';
   if (runs.length === 0) return 'No simulations yet. A simulation tests a technology against this workflow before you pay for a pilot.';
   const latest = runs.find((r) => r.status === 'completed');

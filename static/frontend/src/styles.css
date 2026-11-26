@@ -27,7 +27,6 @@ html, body { background: var(--ds-surface, #ffffff); color: var(--pl-ink); }
 .range-select { flex: 0 1 160px; min-width: 140px; }
 .stack { display: flex; flex-direction: column; gap: 20px; width: 100%; min-width: 0; }
 .tab-body { padding-top: 20px; width: 100%; min-width: 0; }
-.refreshing { opacity: 0.6; }
 .centered { display: flex; justify-content: center; padding: 64px 0; }
 .empty { max-width: 640px; padding: 48px 0; display: flex; flex-direction: column; gap: 12px; }
 .empty h2 { margin: 0; font: var(--ds-font-heading-medium, 600 20px/24px sans-serif); }
@@ -229,6 +228,41 @@ html, body { background: var(--ds-surface, #ffffff); color: var(--pl-ink); }
 .text-area:focus-visible { outline: 2px solid var(--ds-border-focused, #4688ec); outline-offset: 0; border-color: transparent; }
 .text-area::placeholder { color: var(--ds-text-subtlest, #6b6e76); }
 .describe-option { margin: 12px 0; font-weight: 400; }
+/* Loading: placeholders in the shape of what is coming, pulsing between the two skeleton tokens. */
+.sk { display: block; max-width: 100%; border-radius: 4px; background-color: var(--ds-skeleton, #091e420f); animation: sk-pulse 1.6s ease-in-out infinite; }
+.sk-small { height: 10px; margin: 3px 0; }
+.sk-body { height: 12px; margin: 4px 0; }
+.sk-heading { height: 18px; margin: 4px 0 6px; }
+.sk-value { height: 26px; margin: 6px 0; border-radius: 6px; }
+.sk-block { width: 100%; border-radius: 6px; }
+.sk-inline { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: center; }
+.sk-tabs { padding-bottom: 10px; border-bottom: 1px solid var(--ds-border, #e4e6ea); }
+.sk-card { display: flex; flex-direction: column; gap: 4px; }
+.sk-rows { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+.sk-table { display: flex; flex-direction: column; }
+.sk-table-row { display: grid; gap: 16px; padding: 9px 0; border-bottom: 1px solid var(--ds-border, #e4e6ea); }
+.sk-table-row:first-child { padding-top: 0; }
+@keyframes sk-pulse { 0%, 100% { background-color: var(--ds-skeleton, #091e420f); } 50% { background-color: var(--ds-skeleton-subtle, #091e4208); } }
+.fade-in { animation: fade-in 180ms ease-out; }
+@keyframes fade-in { from { opacity: 0; transform: translateY(2px); } to { opacity: 1; transform: none; } }
+.updating-note { display: inline-flex; gap: 6px; align-items: center; color: var(--pl-ink-2); font: var(--ds-font-body-small, 400 12px/16px sans-serif); }
+.filter-row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
+.filter-row > .tag-filter { flex: 1 1 360px; }
+.run-progress { padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.run-progress-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; align-items: baseline; }
+.run-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.run-steps li { display: inline-flex; gap: 6px; align-items: center; color: var(--pl-ink-2); font: var(--ds-font-body-small, 400 12px/16px sans-serif); }
+.run-steps li::before { content: ''; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--ds-border-bold, #7d818a); box-sizing: border-box; }
+.run-steps .step-done { color: var(--pl-ink); }
+.run-steps .step-done::before { background: var(--ds-icon-success, #6a9a23); border-color: var(--ds-icon-success, #6a9a23); }
+.run-steps .step-now { color: var(--pl-ink); font-weight: 600; }
+.run-steps .step-now::before { border-color: var(--ds-border-selected, #1868db); background: var(--ds-background-selected-bold, #1868db); animation: sk-dot 1.2s ease-in-out infinite; }
+@keyframes sk-dot { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+.wait-note { display: flex; gap: 8px; align-items: center; color: var(--pl-ink-2); }
+@media (prefers-reduced-motion: reduce) {
+  .sk, .run-steps .step-now::before { animation: none; }
+  .fade-in { animation: none; }
+}
 .factors { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .factors li { display: flex; gap: 10px; align-items: baseline; }
 .factor-level { flex: 0 0 52px; }

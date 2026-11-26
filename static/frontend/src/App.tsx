@@ -1,10 +1,10 @@
 import Button from '@atlaskit/button/new';
 import SectionMessage from '@atlaskit/section-message';
-import Spinner from '@atlaskit/spinner';
 import Tabs, { Tab, TabList, TabPanel } from '@atlaskit/tabs';
 import { useState } from 'react';
 import { AskAnalyst } from './components/AskAnalyst';
 import { DeleteDataDialog } from './components/DeleteDataDialog';
+import { CardSkeleton, LoadingRegion, OverviewSkeleton, SkeletonLine, useDelayed, UpdatingNote } from './components/Loading';
 import { ImportControls } from './components/ImportControls';
 import { ImportStatus } from './components/ImportStatus';
 import { ProjectPicker } from './components/ProjectPicker';
@@ -53,6 +53,10 @@ export function App() {
   const snapshot = groupId ? (detail?.snapshot ?? null) : projectSnapshot;
   const selected = data?.groups?.groups.find((group) => group.id === groupId) ?? null;
   const scope = selected ? `${SCOPE[selected.kind]} "${selected.name}"` : 'all tasks';
+  // Placeholders only for waits long enough to notice; figures already shown stay readable while they refresh.
+  const firstLoad = useDelayed(loading && !data && !error);
+  const updating = useDelayed(loading && data !== null, 400);
+  const groupLoading = useDelayed(groupId !== null && !detail && !groupError, 150);
   const loadSample = () => attempt(async () => setImportJob(await api.loadSampleHistory(project!.id)));
   const createSimulation = () => {
     setTab(TABS.indexOf('Simulate'));
@@ -108,7 +112,22 @@ export function App() {
         />
       )}
 
-      {loading && !data && !error && <div className="centered"><Spinner size="large" label="Loading" /></div>}
+      {firstLoad && (
+        <LoadingRegion label="Loading this project's workflow">
+          <div className="stack">
+            <div className="sk-inline">
+              <SkeletonLine width="110px" size="small" />
+              <SkeletonLine width="min(340px, 60%)" size="heading" />
+            </div>
+            <div className="sk-inline sk-tabs">
+              {[72, 72, 80, 64].map((w, i) => (
+                <SkeletonLine key={i} width={`${w}px`} size="small" />
+              ))}
+            </div>
+            <OverviewSkeleton />
+          </div>
+        </LoadingRegion>
+      )}
 
       {data && !projectSnapshot && !running && (
         <section className="empty">
@@ -147,17 +166,20 @@ export function App() {
         </SectionMessage>
       )}
 
-      {projectSnapshot && <TagFilter index={data?.groups ?? null} selected={selected} onChange={setGroupId} />}
+      {projectSnapshot && (
+        <div className="filter-row">
+          <TagFilter index={data?.groups ?? null} selected={selected} onChange={setGroupId} />
+          {updating && <UpdatingNote label="Updating figures" />}
+        </div>
+      )}
       {groupError && (
         <SectionMessage appearance="error" title="That tag could not be shown">
           <p>{groupError}</p>
           <Button onClick={() => setGroupId(null)}>Show all tasks</Button>
         </SectionMessage>
       )}
-      {groupId && !detail && !groupError && <div className="centered"><Spinner size="large" label="Loading" /></div>}
-
-      {snapshot && (
-        <div className={loading ? 'refreshing' : undefined}>
+      {projectSnapshot && !groupError && (
+        <div>
           <Tabs id="plaudit-tabs" selected={tab} onChange={(index) => setTab(index)}>
             <TabList>
               {TABS.map((name) => (
@@ -166,6 +188,14 @@ export function App() {
             </TabList>
             <TabPanel>
               <div className="tab-body">
+                {!snapshot ? (
+                  groupLoading && (
+                    <LoadingRegion label={`Loading tasks ${scope}`}>
+                      <OverviewSkeleton />
+                    </LoadingRegion>
+                  )
+                ) : (
+                <div className="fade-in" key={`${snapshot.importJobId}-${groupId ?? 'all'}`}>
                 <OverviewPage
                   snapshot={snapshot}
                   job={job}
@@ -176,19 +206,38 @@ export function App() {
                   onCreateSimulation={createSimulation}
                   onLoadSample={() => void loadSample()}
                 />
-              </div>
-            </TabPanel>
-            <TabPanel><div className="tab-body"><WorkflowPage snapshot={snapshot} filtered={groupId !== null} /></div></TabPanel>
-            <TabPanel>
-              <div className="tab-body">
-                <LifecyclePage snapshot={snapshot} groupId={groupId} scope={scope} />
+                </div>
+                )}
               </div>
             </TabPanel>
             <TabPanel>
               <div className="tab-body">
+                {snapshot ? (
+                  <div className="fade-in" key={`${snapshot.importJobId}-${groupId ?? 'all'}`}>
+                    <WorkflowPage snapshot={snapshot} filtered={groupId !== null} />
+                  </div>
+                ) : (
+                  groupLoading && <TabLoading label={`Loading tasks ${scope}`} />
+                )}
+              </div>
+            </TabPanel>
+            <TabPanel>
+              <div className="tab-body">
+                {snapshot ? (
+                  <div className="fade-in" key={`${snapshot.importJobId}-${groupId ?? 'all'}`}>
+                    <LifecyclePage snapshot={snapshot} groupId={groupId} scope={scope} />
+                  </div>
+                ) : (
+                  groupLoading && <TabLoading label={`Loading tasks ${scope}`} />
+                )}
+              </div>
+            </TabPanel>
+            <TabPanel>
+              <div className="tab-body">
+                {/* Simulations always cover the whole project, so they need not wait for a tag. */}
                 <SimulatePage
-                  projectId={snapshot.projectId}
-                  importJobId={snapshot.importJobId}
+                  projectId={projectSnapshot.projectId}
+                  importJobId={projectSnapshot.importJobId}
                   canAdminister={canAdminister}
                   filtered={groupId !== null}
                   formRequests={formRequests}
@@ -221,5 +270,17 @@ export function App() {
         }}
       />
     </main>
+  );
+}
+
+/** Two cards in the shape of the Workflow and Lifecycles tabs, while a tag's results load. */
+function TabLoading({ label }: { label: string }) {
+  return (
+    <LoadingRegion label={label}>
+      <div className="stack">
+        <CardSkeleton rows={5} titleWidth="30%" />
+        <CardSkeleton rows={4} titleWidth="40%" />
+      </div>
+    </LoadingRegion>
   );
 }

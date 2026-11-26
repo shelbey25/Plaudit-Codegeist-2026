@@ -445,3 +445,48 @@ describe('summary and sample history', () => {
     expect(within(section).getByRole('heading', { level: 3, name: 'Time spent in each status' })).toBeTruthy();
   });
 });
+
+describe('loading', () => {
+  it('shows the shape of the overview while the first answer is slow, and nothing for a quick one', async () => {
+    let finish: (value: unknown) => void = () => {};
+    respond({ getOverview: () => new Promise((resolve) => { finish = resolve; }) });
+    render(<App />);
+    expect(screen.queryByText("Loading this project's workflow")).toBeNull();
+    expect(await screen.findByText("Loading this project's workflow")).toBeTruthy();
+    await act(async () => finish(overview()));
+    expect(await screen.findByText('3,456')).toBeTruthy();
+    expect(screen.queryByText("Loading this project's workflow")).toBeNull();
+  });
+
+  it('keeps the tabs while a tag loads, and fills them with placeholders', async () => {
+    let finish: (value: unknown) => void = () => {};
+    respond({ getOverview: overview(), getGroup: () => new Promise((resolve) => { finish = resolve; }), getLifecycles: lifecycles(), getRecentTransitions: [] });
+    render(<App />);
+    await pickTag();
+    expect(screen.getByRole('tab', { name: 'Overview' })).toBeTruthy();
+    expect(await screen.findByText('Loading tasks tagged "booking-client"')).toBeTruthy();
+    expect(screen.queryByText('3,456')).toBeNull();
+    await act(async () => finish({ group: BOOKING, snapshot: bookingSnapshot }));
+    expect(await screen.findByText('777')).toBeTruthy();
+  });
+
+  it('keeps the figures readable while they refresh, with a note instead of dimming', async () => {
+    let calls = 0;
+    let finish: (value: unknown) => void = () => {};
+    respond({
+      getOverview: () => {
+        calls += 1;
+        return calls === 1 ? overview() : new Promise((resolve) => { finish = resolve; });
+      },
+      deleteProjectData: { deletedKeys: 1 },
+    });
+    render(<App />);
+    expect(await screen.findByText('3,456')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: /Delete Plaudit data/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete data' }));
+    expect(await screen.findByText('Updating figures')).toBeTruthy();
+    expect(screen.getByText('3,456')).toBeTruthy();
+    await act(async () => finish(overview()));
+    await waitFor(() => expect(screen.queryByText('Updating figures')).toBeNull());
+  });
+});

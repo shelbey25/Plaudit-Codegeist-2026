@@ -1,10 +1,10 @@
 import Button from '@atlaskit/button/new';
 import SectionMessage from '@atlaskit/section-message';
 import Select from '@atlaskit/select';
-import Spinner from '@atlaskit/spinner';
 import { useEffect, useRef, useState } from 'react';
 import type { SimulationRunView, SimulationSetup, SimulationSummary } from '../../../../../shared/schemas/simulation';
 import { Card } from '../../components/Card';
+import { CardSkeleton, LoadingRegion, useDelayed } from '../../components/Loading';
 import { DataTable } from '../../components/DataTable';
 import { api, type ApiRequestError } from '../../services/api';
 import { formatDateTime, formatHours, formatMoney, formatPercent } from '../../utils/format';
@@ -164,11 +164,7 @@ export function CompareRuns({ projectId, runs, setup, onBack }: { projectId: str
           ))}
         </div>
       </Card>
-      {ids[0] && ids[1] && !rows && !error && (
-        <div className="centered">
-          <Spinner size="large" label="Loading" />
-        </div>
-      )}
+      {ids[0] && ids[1] && !rows && !error && <CompareLoading />}
       {rows && a && b && (
         <Card title={`${a.name} and ${b.name}`} subtitle={differing === 0 ? 'The inputs are identical.' : `${differing} ${differing === 1 ? 'input differs' : 'inputs differ'}, marked Changed.`}>
           {(['Inputs', 'Outcomes'] as const).map((section) => (
@@ -197,5 +193,15 @@ export function CompareRuns({ projectId, runs, setup, onBack }: { projectId: str
         </Card>
       )}
     </div>
+  );
+}
+
+function CompareLoading() {
+  const show = useDelayed(true);
+  if (!show) return null;
+  return (
+    <LoadingRegion label="Loading both simulations">
+      <CardSkeleton rows={8} titleWidth="45%" />
+    </LoadingRegion>
   );
 }

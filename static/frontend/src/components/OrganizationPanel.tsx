@@ -3,6 +3,7 @@ import SectionMessage from '@atlaskit/section-message';
 import { useOrganizationContext } from '../services/organization';
 import { formatCount, formatDateTime } from '../utils/format';
 import { Card } from './Card';
+import { LoadingRegion, SkeletonLine, useElapsed } from './Loading';
 import { DataTable } from './DataTable';
 
 /** Teams, goals, and engineering work around the project, from Teamwork Graph, set beside the baseline. */
@@ -24,7 +25,8 @@ export function OrganizationPanel({ projectId }: { projectId: string }) {
           <p>{error}</p>
         </SectionMessage>
       )}
-      {!response && !error && <p className="muted">Load it to compare the team on record with the people seen in history, and to see which goals this work serves.</p>}
+      {!response && !error && !loading && <p className="muted">Load it to compare the team on record with the people seen in history, and to see which goals this work serves.</p>}
+      {!response && loading && <GraphLoading />}
       {response && c && (
         <div className="stack">
           <ul className="reasons">
@@ -86,5 +88,20 @@ export function OrganizationPanel({ projectId }: { projectId: string }) {
         </div>
       )}
     </Card>
+  );
+}
+
+/** Teamwork Graph can take a while: say what is being read, and how long it may take. */
+function GraphLoading() {
+  const seconds = useElapsed(true);
+  return (
+    <LoadingRegion label="Reading teams and goals from Atlassian">
+      <div className="sk-rows">
+        <SkeletonLine width="72%" />
+        <SkeletonLine width="58%" />
+        <SkeletonLine width="64%" />
+      </div>
+      <p className="muted list-hint">{seconds < 4 ? 'Reading the teams linked to this project…' : 'Checking which goals and engineering work recent items link to. This can take up to 15 seconds.'}</p>
+    </LoadingRegion>
   );
 }

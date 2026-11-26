@@ -3,6 +3,7 @@ import { IssueKey } from '../components/IssueKey';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CaseLifecycle, LifecyclePage as Page, NamedState, ObservationSnapshot, PathSummary } from '../../../../shared/schemas/api';
 import { Card } from '../components/Card';
+import { LoadingRegion, SkeletonLine, useDelayed } from '../components/Loading';
 import { StatusTag } from '../components/StatusTag';
 import { api, type ApiRequestError } from '../services/api';
 import { formatCount, formatDateTime, formatDuration, formatPercent } from '../utils/format';
@@ -118,9 +119,9 @@ function TaskList({ projectId, jobId, groupId, scope, sample, onPaths }: { proje
       <ul className="lives">
         {items.map((item) => <TaskLifecycle key={item.caseKey} item={item} sample={sample} />)}
       </ul>
-      {loading && <p className="muted">Loading tasks.</p>}
-      {!loading && next !== null && (
-        <Button onClick={() => void load(next)}>
+      {loading && items.length === 0 && <LivesLoading />}
+      {next !== null && items.length > 0 && (
+        <Button isLoading={loading} onClick={() => void load(next)}>
           Load more{total !== null ? ` (${formatCount(Math.min(next, total))} of ${formatCount(total)} read)` : ''}
         </Button>
       )}
@@ -163,5 +164,24 @@ function TaskLifecycle({ item, sample }: { item: CaseLifecycle; sample?: boolean
       {!item.reliable && <p className="muted">This task's recorded history contradicts itself, so some times are left out.</p>}
       {item.tags.length > 0 && <p className="muted">Tags: {item.tags.join(', ')}</p>}
     </li>
+  );
+}
+
+/** The first tasks, before they arrive: rows in the shape of a lifecycle. */
+function LivesLoading() {
+  const show = useDelayed(true);
+  if (!show) return null;
+  return (
+    <LoadingRegion label="Loading tasks">
+      <div className="sk-rows">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="sk-card">
+            <SkeletonLine width={`${40 + i * 12}%`} />
+            <SkeletonLine size="heading" width="100%" />
+            <SkeletonLine size="small" width={`${70 - i * 10}%`} />
+          </div>
+        ))}
+      </div>
+    </LoadingRegion>
   );
 }

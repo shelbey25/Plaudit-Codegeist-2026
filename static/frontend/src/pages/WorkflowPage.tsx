@@ -4,6 +4,7 @@ import { Card } from '../components/Card';
 import { SimpleTable } from '../components/ChartCard';
 import { DataTable } from '../components/DataTable';
 import { IssueKey } from '../components/IssueKey';
+import { LoadingRegion, TableSkeleton, useDelayed } from '../components/Loading';
 import { StatusTag } from '../components/StatusTag';
 import { api, ApiRequestError } from '../services/api';
 import { formatCount, formatDateTime, formatDuration, formatPercent } from '../utils/format';
@@ -72,7 +73,7 @@ function RecentTransitions({ projectId, jobId, sample }: { projectId: string; jo
   return (
     <Card title="Latest transitions" subtitle="The most recent imported status changes on issues you have permission to see.">
       {error && <p className="muted">{error}</p>}
-      {rows === null && error === null && <p className="muted">Loading the latest transitions.</p>}
+      {rows === null && error === null && <TransitionsLoading />}
       {rows !== null && (
         <DataTable
           label="Latest transitions"
@@ -97,5 +98,15 @@ function RecentTransitions({ projectId, jobId, sample }: { projectId: string; jo
         />
       )}
     </Card>
+  );
+}
+
+function TransitionsLoading() {
+  const show = useDelayed(true);
+  if (!show) return null;
+  return (
+    <LoadingRegion label="Loading the latest transitions">
+      <TableSkeleton rows={5} columns={5} />
+    </LoadingRegion>
   );
 }

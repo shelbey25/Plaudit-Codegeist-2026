@@ -1,11 +1,11 @@
 import Button from '@atlaskit/button/new';
-import ProgressBar from '@atlaskit/progress-bar';
 import SectionMessage from '@atlaskit/section-message';
-import Spinner from '@atlaskit/spinner';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { READINESS_HELP, readinessText } from '../../../../shared/readiness';
 import type { SimulationConfig, SimulationRunView, SimulationSetup, SimulationSummary, TechnologyDraft } from '../../../../shared/schemas/simulation';
 import { Card } from '../components/Card';
+import { LoadingRegion, ResultsSkeleton, TableSkeleton, useDelayed } from '../components/Loading';
+import { RunProgress } from './simulation/RunProgress';
 import { DataTable } from '../components/DataTable';
 import { api, type ApiRequestError } from '../services/api';
 import { formatDateTime } from '../utils/format';
@@ -126,7 +126,7 @@ export function SimulatePage({
             )
           }
         >
-          {!runs && !error && <Spinner label="Loading" />}
+          {!runs && !error && <RunsLoading />}
           {runs && (
             <DataTable
               label="Simulations"
@@ -288,13 +288,8 @@ function RunView({ projectId, runId, canAdminister, onBack, onEdit, onDeleted }:
         </span>
       </div>
       {error && <SectionMessage appearance="error" title="This simulation could not be loaded"><p>{error}</p></SectionMessage>}
-      {!run && !error && <div className="centered"><Spinner size="large" label="Loading" /></div>}
-      {run && active && (
-        <section className="import-progress" aria-live="polite" aria-label="Simulation progress">
-          <strong>{run.status === 'queued' ? 'Waiting to start' : `Running ${run.config.run.replications} simulated months, ${Math.round(run.progress * 100)}% done`}</strong>
-          <ProgressBar ariaLabel="Simulation progress" value={run.progress} isIndeterminate={run.status === 'queued'} />
-        </section>
-      )}
+      {!run && !error && <RunLoading />}
+      {run && active && <RunProgress run={run} />}
       {run?.status === 'failed' && <SectionMessage appearance="error" title="The simulation failed"><p>{run.error ?? 'No reason was recorded.'}</p></SectionMessage>}
       {run?.status === 'cancelled' && <SectionMessage appearance="information" title="The simulation was cancelled"><p>Change the inputs and run it again to see results.</p></SectionMessage>}
       {run?.sampleHistory && (
@@ -304,5 +299,27 @@ function RunView({ projectId, runId, canAdminister, onBack, onEdit, onDeleted }:
       )}
       {run?.status === 'completed' && run.results && <SimulationResults run={run} />}
     </div>
+  );
+}
+
+/** The list of simulations, before it arrives. */
+function RunsLoading() {
+  const show = useDelayed(true);
+  if (!show) return null;
+  return (
+    <LoadingRegion label="Loading saved simulations">
+      <TableSkeleton rows={3} columns={4} />
+    </LoadingRegion>
+  );
+}
+
+/** A saved simulation, before it arrives: the shape of its results. */
+function RunLoading() {
+  const show = useDelayed(true);
+  if (!show) return null;
+  return (
+    <LoadingRegion label="Loading the simulation">
+      <ResultsSkeleton />
+    </LoadingRegion>
   );
 }

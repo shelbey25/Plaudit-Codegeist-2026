@@ -2,7 +2,9 @@ import Button from '@atlaskit/button/new';
 import SectionMessage from '@atlaskit/section-message';
 import { useId, useState } from 'react';
 import type { TechnologyDraft } from '../../../../../shared/schemas/simulation';
+import Spinner from '@atlaskit/spinner';
 import { Card } from '../../components/Card';
+import { useElapsed } from '../../components/Loading';
 import { api, type ApiRequestError } from '../../services/api';
 
 const MAX = 4000;
@@ -18,6 +20,7 @@ export function DescribeCard({ projectId, onFilled }: { projectId: string; onFil
   const [error, setError] = useState<string | null>(null);
   const id = useId();
   const tooShort = text.trim().length < 10;
+  const seconds = useElapsed(busy);
 
   const fill = async () => {
     setBusy(true);
@@ -42,6 +45,8 @@ export function DescribeCard({ projectId, onFilled }: { projectId: string; onFil
           value={text}
           maxLength={MAX}
           rows={4}
+          readOnly={busy}
+          aria-busy={busy}
           placeholder="For example: an AI receptionist that answers calls, books appointments, and passes anything unusual to a person. About $900 a month."
           onChange={(e) => setText(e.target.value)}
         />
@@ -56,13 +61,29 @@ export function DescribeCard({ projectId, onFilled }: { projectId: string; onFil
         </SectionMessage>
       )}
       <div className="actions">
-        <Button appearance="primary" isDisabled={tooShort} isLoading={busy} onClick={() => void fill()}>
-          Fill in with AI
+        <Button appearance="primary" isDisabled={tooShort || busy} onClick={() => void fill()}>
+          {busy ? 'Filling in…' : 'Fill in with AI'}
         </Button>
+        {busy && (
+          <p className="wait-note" role="status" aria-live="polite">
+            <span aria-hidden="true">
+              <Spinner size="small" />
+            </span>
+            {waitMessage(seconds, useConfluence)}
+          </p>
+        )}
       </div>
       <p className="muted list-hint">
         Uses Forge LLMs, Claude models hosted by Atlassian. Your description stays on Atlassian and is saved with the draft. Each fill is billed to the app's Forge account, about one cent.
       </p>
     </Card>
   );
+}
+
+/** What is happening, in the order it happens, without pretending to know a percentage. */
+export function waitMessage(seconds: number, useConfluence: boolean): string {
+  if (useConfluence && seconds < 2) return 'Reading the Confluence pages linked to your recent work…';
+  if (seconds < 6) return 'Asking the AI to fill in the inputs…';
+  if (seconds < 12) return 'Choosing cautious figures, and the new time it might bring…';
+  return `Still working, ${seconds} seconds so far. A long description can take up to 20 seconds.`;
 }

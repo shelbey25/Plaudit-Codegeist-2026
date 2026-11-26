@@ -32,10 +32,10 @@ export function ImportStatus({ job, canCancel, onCancel }: { job: ImportProgress
   const known = job.expectedCases !== null && job.expectedCases > 0;
   const share = known ? Math.min(done / job.expectedCases!, 1) : 0;
   const label =
-    job.phase === 'analyzing' ? 'Calculating observations'
+    job.phase === 'analyzing' ? 'Measuring how work moved'
     : job.phase === 'queued' ? 'Waiting to start'
     : job.sample ? 'Loading sample history'
-    : 'Reading issues and changelogs from Jira';
+    : 'Reading work items and their history from Jira';
   return (
     <section className="import-progress" aria-live="polite" aria-label="Import progress">
       <div className="import-progress-head">
