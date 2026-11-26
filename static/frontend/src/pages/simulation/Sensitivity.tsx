@@ -43,7 +43,7 @@ const MEASURES: { value: Measure; label: string }[] = [
 ];
 
 /** One input varied at a time, with where the first year turns positive (FR-022). */
-export function SensitivityCard({ sensitivity, savingsRealization }: { sensitivity: SensitivityResult; savingsRealization: number }) {
+export function SensitivityCard({ sensitivity, savingsRealization, summary }: { sensitivity: SensitivityResult; savingsRealization: number; summary?: string }) {
   const [selected, setSelected] = useState(sensitivity.parameters[0]?.key);
   // With no savings counted, net benefit is only the cost, so start with time.
   const [measure, setMeasure] = useState<Measure>(savingsRealization > 0 ? 'net' : 'median');
@@ -55,6 +55,7 @@ export function SensitivityCard({ sensitivity, savingsRealization }: { sensitivi
 
   return (
     <Card
+      summary={summary}
       title="What the result depends on"
       subtitle={`Each input is changed on its own while the others stay as entered, over ${sensitivity.replicationsPerPoint} runs per value with the same random arrivals. Annual net benefit is the first year, after implementation. Median resolution time is with the technology.`}
       action={

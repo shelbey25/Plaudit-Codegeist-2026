@@ -87,6 +87,8 @@ function respond(responders: Record<string, Responder>) {
 }
 const calls = (name: string) => invoke.mock.calls.filter(([n]) => n === name).map(([, p]) => p);
 const draw = () => render(<SimulatePage projectId="10042" importJobId="job-1" canAdminister filtered={false} />);
+/** Opens a collapsed part of the page, as a person would. */
+const open = async (name: string) => userEvent.click(screen.getByRole('button', { name }));
 
 beforeEach(() => {
   invoke.mockReset();
@@ -94,20 +96,25 @@ beforeEach(() => {
 });
 
 describe('Simulate tab', () => {
-  it('opens the form straight away when the Overview asks for a new simulation', async () => {
-    respond({ getSimulationSetup: setup, listSimulations: [] });
-    render(<SimulatePage projectId="10042" importJobId="job-1" canAdminister filtered={false} formRequests={1} />);
-    expect(await screen.findByLabelText('Cases it handles')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Review inputs' })).toBeTruthy();
+  it('returns to the start when the Overview asks to test a technology, wherever the person had got to', async () => {
+    respond({ getSimulationSetup: setup, listSimulations: [run('completed')], getSimulation: run('completed', { results }) });
+    const page = (startRequests: number) => <SimulatePage projectId="10042" importJobId="job-1" canAdminister filtered={false} startRequests={startRequests} />;
+    const { rerender } = render(page(0));
+    await userEvent.click(await screen.findByRole('button', { name: 'Triage pilot' }));
+    await screen.findByText(/^Recommendation:/);
+    rerender(page(1));
+    expect(await screen.findByLabelText('What it does')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Start from a blank form' })).toBeTruthy();
+    expect(screen.queryByText(/^Recommendation:/)).toBeNull();
   });
 
   it('explains why there is too little history, offers sample history, and never shows a form that would fail', async () => {
     const onLoadSample = vi.fn();
     respond({ getSimulationSetup: { ...setup, readiness: { ready: false, measuredVisits: 3, needed: 5, statusChanges: 3, casesCreated: 30 } }, listSimulations: [] });
-    render(<SimulatePage projectId="10042" importJobId="job-1" canAdminister filtered={false} formRequests={1} onLoadSample={onLoadSample} />);
+    render(<SimulatePage projectId="10042" importJobId="job-1" canAdminister filtered={false} startRequests={1} onLoadSample={onLoadSample} />);
     expect(await screen.findByText(/^Only 3 steps were timed from start to finish in this period/)).toBeTruthy();
     expect(screen.getByText(/Jira cannot backdate status changes/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'New simulation' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Start from a blank form' })).toBeNull();
     expect(screen.queryByLabelText('Cases it handles')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Load sample history' }));
     expect(onLoadSample).toHaveBeenCalledOnce();
@@ -123,7 +130,7 @@ describe('Simulate tab', () => {
   it('fills the form with labelled defaults and runs exactly what was reviewed', async () => {
     respond({ getSimulationSetup: setup, listSimulations: [], startSimulation: run('queued'), getSimulation: run('running') });
     draw();
-    await userEvent.click(await screen.findByRole('button', { name: 'New simulation' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Start from a blank form' }));
     expect(screen.getAllByText('Assumed').length).toBeGreaterThan(0);
     expect(screen.queryByLabelText('Resolved')).toBeNull();
     const handles = screen.getByLabelText('Cases it handles');
@@ -141,10 +148,28 @@ describe('Simulate tab', () => {
     expect(screen.getByText('Vary inputs').getAttribute('aria-current')).toBe('step');
   });
 
+  it('keeps the essentials open and the rest summarised, and counts savings in one click', async () => {
+    respond({ getSimulationSetup: setup, listSimulations: [], startSimulation: run('queued'), getSimulation: run('running') });
+    draw();
+    await userEvent.click(await screen.findByRole('button', { name: 'Start from a blank form' }));
+    expect(screen.getByRole('heading', { name: 'Fine-tune (optional)' })).toBeTruthy();
+    const closed = ['How it performs', 'New time it adds', 'Team and workload', 'More about costs', 'Success, and how it runs'];
+    for (const name of closed) expect(screen.getByRole('button', { name }).getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByText(/^2 people, around the clock, about \d+ hours of hands-on work a day, assumed/)).toBeTruthy();
+    const picks = screen.getByRole('group', { name: 'Quick choices for released time that becomes savings' });
+    expect(within(picks).getByRole('button', { name: 'None' }).getAttribute('aria-pressed')).toBe('true');
+    await userEvent.click(within(picks).getByRole('button', { name: 'Half' }));
+    expect(within(picks).getByRole('button', { name: 'Half' }).getAttribute('aria-pressed')).toBe('true');
+    expect((screen.getByLabelText('Released time that becomes savings') as HTMLInputElement).value).toBe('50');
+    await userEvent.click(screen.getByRole('button', { name: 'Review inputs' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Run simulation' }));
+    expect(calls('startSimulation')[0]).toMatchObject({ config: { operations: { savingsRealization: 0.5 } } });
+  });
+
   it('will not continue without a technology name', async () => {
     respond({ getSimulationSetup: setup, listSimulations: [] });
     draw();
-    await userEvent.click(await screen.findByRole('button', { name: 'New simulation' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Start from a blank form' }));
     await userEvent.clear(screen.getByLabelText('Technology name'));
     expect(screen.getByText('Name the technology.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Review inputs' }).hasAttribute('disabled')).toBe(true);
@@ -155,6 +180,8 @@ describe('Simulate tab', () => {
     draw();
     await userEvent.click(await screen.findByRole('button', { name: 'Triage pilot' }));
     expect(await screen.findByText('Recommendation: revise the proposed technology')).toBeTruthy();
+    expect(screen.queryByRole('table', { name: 'Baseline and with technology' })).toBeNull();
+    await open('Baseline and with technology');
     const table = screen.getByRole('table', { name: 'Baseline and with technology' });
     const median = within(table).getByText('Median resolution time').closest('tr')!;
     expect(within(median).getByText('-2.2 h')).toBeTruthy();
@@ -164,7 +191,7 @@ describe('Simulate tab', () => {
     const change = within(queue).getAllByRole('cell')[3]!;
     expect(change.textContent).toBe('0');
     expect(change.querySelector('.better, .worse')).toBeNull();
-    expect(screen.getByText('80%')).toBeTruthy();
+    expect(screen.getByText(/at least 80% of the freed time becomes savings, for example by not hiring\. You counted 0%/)).toBeTruthy();
     expect(screen.getByText(/not a calibrated probability/)).toBeTruthy();
     expect(screen.getByText('Does not pay back')).toBeTruthy();
   });
@@ -188,7 +215,7 @@ describe('Simulate tab', () => {
     respond({ getSimulationSetup: { ok: false, error: { code: 'NOT_FOUND', message: 'Import history again to enable simulation.' } }, listSimulations: [] });
     draw();
     expect(await screen.findByText('Import history again to enable simulation.')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'New simulation' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Start from a blank form' })).toBeNull();
   });
 });
 
@@ -196,7 +223,8 @@ describe('working hours', () => {
   it('relabels the team, checks the hours, and runs with the schedule', async () => {
     respond({ getSimulationSetup: setup, listSimulations: [], startSimulation: run('queued'), getSimulation: run('running') });
     draw();
-    await userEvent.click(await screen.findByRole('button', { name: 'New simulation' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Start from a blank form' }));
+    await open('Team and workload');
     expect(screen.getByLabelText('People available at any moment')).toBeTruthy();
     await userEvent.click(screen.getByLabelText('People work only during working hours'));
     expect(screen.getByLabelText('People working during working hours')).toBeTruthy();
@@ -225,7 +253,8 @@ describe('working hours', () => {
   it('needs a working day', async () => {
     respond({ getSimulationSetup: setup, listSimulations: [] });
     draw();
-    await userEvent.click(await screen.findByRole('button', { name: 'New simulation' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Start from a blank form' }));
+    await open('Team and workload');
     await userEvent.click(screen.getByLabelText('People work only during working hours'));
     for (const day of ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']) await userEvent.click(screen.getByLabelText(day));
     expect(screen.getByText('Choose at least one working day.')).toBeTruthy();
@@ -239,7 +268,8 @@ describe('checks on a result', () => {
     respond({ getSimulationSetup: setup, listSimulations: [run('completed')], getSimulation: run('completed', { results }) });
     draw();
     await userEvent.click(await screen.findByRole('button', { name: 'Triage pilot' }));
-    const table = await screen.findByRole('table', { name: 'Against history it was not built from' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Does the baseline match history?' }));
+    const table = screen.getByRole('table', { name: 'Against history it was not built from' });
     const median = within(table).getByText('Median resolution time').closest('tr')!;
     expect(within(median).getByText('+15%')).toBeTruthy();
     const target = within(table).getByText('Resolved within target').closest('tr')!;
@@ -262,6 +292,8 @@ describe('checks on a result', () => {
     draw();
     await userEvent.click(await screen.findByRole('button', { name: 'Triage pilot' }));
     const card = await screen.findByRole('region', { name: 'What the result depends on' });
+    expect(within(card).getByText(/above 65%, given the other assumptions/, { selector: '.card-summary' })).toBeTruthy();
+    await open('What the result depends on');
     expect(within(card).queryByText(/counts as \$0 of savings/)).toBeNull();
     expect(within(card).getAllByText(/above 65%/).length).toBeGreaterThan(0);
     expect(within(card).getByText(/no positive first year at any value tried/)).toBeTruthy();
@@ -370,7 +402,7 @@ describe('comparing simulations', () => {
   it('is offered only with two finished runs', async () => {
     respond({ getSimulationSetup: setup, listSimulations: [run('completed'), { ...run('failed'), id: 'run-2' }] });
     draw();
-    await screen.findByRole('button', { name: 'New simulation' });
+    await screen.findByRole('button', { name: 'Start from a blank form' });
     expect(screen.queryByRole('button', { name: 'Compare' })).toBeNull();
   });
 });
@@ -381,6 +413,7 @@ describe('sensitivity with no savings counted', () => {
     draw();
     await userEvent.click(await screen.findByRole('button', { name: 'Triage pilot' }));
     const card = await screen.findByRole('region', { name: 'What the result depends on' });
+    await open('What the result depends on');
     expect(within(card).getByText(/counts as \$0 of savings/)).toBeTruthy();
     expect(within(card).getByRole('heading', { name: 'Median resolution time by cases it gets right' })).toBeTruthy();
   });
@@ -390,8 +423,10 @@ describe('new time it adds', () => {
   it('adds, edits, and removes new time costs, and runs with them', async () => {
     respond({ getSimulationSetup: setup, listSimulations: [], startSimulation: run('queued'), getSimulation: run('running') });
     draw();
-    await userEvent.click(await screen.findByRole('button', { name: 'New simulation' }));
-    const card = screen.getByRole('region', { name: '2. New time it adds' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Start from a blank form' }));
+    const card = screen.getByRole('region', { name: 'New time it adds' });
+    expect(within(card).getByText(/^None yet\. Add learning time/)).toBeTruthy();
+    await open('New time it adds');
     await userEvent.click(within(card).getByRole('button', { name: 'Add a new step' }));
     await userEvent.click(within(card).getByRole('button', { name: 'Add training' }));
     await userEvent.click(within(card).getByRole('button', { name: 'Add slower work' }));
@@ -421,7 +456,9 @@ describe('new time it adds', () => {
     respond({ getSimulationSetup: setup, listSimulations: [], listDrafts: [drafted] });
     draw();
     await userEvent.click(await screen.findByRole('button', { name: 'Review and run' }));
-    const card = screen.getByRole('region', { name: '2. New time it adds' });
+    // Opened already, because the AI proposed what is in it.
+    const card = screen.getByRole('region', { name: 'New time it adds' });
+    expect(within(card).getByRole('button', { name: 'New time it adds' }).getAttribute('aria-expanded')).toBe('true');
     expect(within(card).getByText('Wrong answers annoy customers.')).toBeTruthy();
     expect(within(card).getAllByText('AI estimate')).toHaveLength(1);
     const label = within(card).getByLabelText('Label');
@@ -445,7 +482,9 @@ describe('new time it adds', () => {
     respond({ getSimulationSetup: setup, listSimulations: [run('completed')], getSimulation: run('completed', { results: withEffects }) });
     draw();
     await userEvent.click(await screen.findByRole('button', { name: 'Triage pilot' }));
-    const table = await screen.findByRole('table', { name: 'New time it adds' });
+    expect(await screen.findByText(/Complaints, Onboarding course: about 12.4 hands-on hours a month/)).toBeTruthy();
+    await open('New time it adds');
+    const table = screen.getByRole('table', { name: 'New time it adds' });
     expect(within(within(table).getByText('Complaints').closest('tr')!).getByText('12.4 (10 to 15)')).toBeTruthy();
     expect(within(within(table).getByText('Onboarding course').closest('tr')!).getByText('One-off')).toBeTruthy();
     expect(screen.getByText('8 hours, $360')).toBeTruthy();
@@ -465,7 +504,8 @@ describe('team size and goals from Atlassian', () => {
   it('offers the linked team size, labels it, and says where it came from in the run', async () => {
     respond({ getSimulationSetup: setup, listSimulations: [], getOrganizationContext: organization, startSimulation: run('queued'), getSimulation: run('running') });
     draw();
-    await userEvent.click(await screen.findByRole('button', { name: 'New simulation' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Start from a blank form' }));
+    await open('Team and workload');
     await userEvent.click(screen.getByRole('button', { name: 'Check the team size in Atlassian' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Use 8' }));
     expect((screen.getByLabelText('People available at any moment') as HTMLInputElement).value).toBe('8');
@@ -480,7 +520,8 @@ describe('team size and goals from Atlassian', () => {
   it('stops calling it the team size once the person changes the number', async () => {
     respond({ getSimulationSetup: setup, listSimulations: [], getOrganizationContext: organization });
     draw();
-    await userEvent.click(await screen.findByRole('button', { name: 'New simulation' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Start from a blank form' }));
+    await open('Team and workload');
     await userEvent.click(screen.getByRole('button', { name: 'Check the team size in Atlassian' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Use 8' }));
     const people = screen.getByLabelText('People available at any moment');
@@ -508,7 +549,8 @@ describe('roles and work that waits', () => {
   it('splits the team into roles, keeps the total in step, and holds what history supports', async () => {
     respond({ getSimulationSetup: withRoles, listSimulations: [], startSimulation: run('queued'), getSimulation: run('running') });
     draw();
-    await userEvent.click(await screen.findByRole('button', { name: 'New simulation' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Start from a blank form' }));
+    await open('Team and workload');
     expect(screen.getByText('3, split into roles below')).toBeTruthy();
     const groupA = screen.getByLabelText('Group A: Waiting for support');
     await userEvent.clear(groupA);
@@ -528,7 +570,8 @@ describe('roles and work that waits', () => {
   it('goes back to one shared team when roles are switched off', async () => {
     respond({ getSimulationSetup: withRoles, listSimulations: [] });
     draw();
-    await userEvent.click(await screen.findByRole('button', { name: 'New simulation' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Start from a blank form' }));
+    await open('Team and workload');
     await userEvent.click(screen.getByLabelText('Split the team into the roles found in history'));
     expect(screen.getByLabelText('People available at any moment')).toBeTruthy();
     expect(screen.queryByLabelText('Group A: Waiting for support')).toBeNull();
@@ -537,7 +580,8 @@ describe('roles and work that waits', () => {
   it('asks for a new import when the setup predates roles', async () => {
     respond({ getSimulationSetup: setup, listSimulations: [] });
     draw();
-    await userEvent.click(await screen.findByRole('button', { name: 'New simulation' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Start from a blank form' }));
+    await open('Team and workload');
     expect(screen.getByText(/Import again to find roles and work that waits on other work/)).toBeTruthy();
   });
 });
@@ -573,6 +617,8 @@ describe('how sure the results are, and what else they touch', () => {
     draw();
     await userEvent.click(await screen.findByRole('button', { name: 'Triage pilot' }));
     const card = await screen.findByRole('region', { name: 'How sure these results are' });
+    expect(within(card).getByText(/^Medium data confidence, a heuristic\./)).toBeTruthy();
+    await open('How sure these results are');
     const table = within(card).getByRole('table', { name: 'Precision of each change' });
     expect(within(table).getByText('-2.5 h to -2.2 h')).toBeTruthy();
     // Work stays in hours, never days.
@@ -591,6 +637,8 @@ describe('how sure the results are, and what else they touch', () => {
     draw();
     await userEvent.click(await screen.findByRole('button', { name: 'Triage pilot' }));
     const card = await screen.findByRole('region', { name: 'What else it touches' });
+    expect(within(card).getByText('Group A get 15 hands-on hours a month back; blocked work closes 20 h sooner.')).toBeTruthy();
+    await open('What else it touches');
     expect(within(card).getByText(/also make 100% of the moves out of Waiting for support/)).toBeTruthy();
     const roles = within(card).getByRole('table', { name: 'Roles' });
     expect(within(roles).getByText('-15 (-15.5 to -14.5)')).toBeTruthy();
@@ -678,7 +726,9 @@ describe('waiting, in words', () => {
     expect(screen.queryByText('Loading saved simulations')).toBeNull();
     expect(await screen.findByText('Loading saved simulations')).toBeTruthy();
     finish([]);
-    expect(await screen.findByText(/No simulations yet/)).toBeTruthy();
-    expect(screen.queryByText('Loading saved simulations')).toBeNull();
+    // With nothing saved, the list goes and only the way to start remains.
+    await waitFor(() => expect(screen.queryByText('Loading saved simulations')).toBeNull());
+    expect(screen.queryByRole('region', { name: 'Your simulations' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Start from a blank form' })).toBeTruthy();
   });
 });

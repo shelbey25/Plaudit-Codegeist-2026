@@ -27,15 +27,15 @@ export function SimulatePage({
   importJobId,
   canAdminister,
   filtered,
-  formRequests = 0,
+  startRequests = 0,
   onLoadSample,
 }: {
   projectId: string;
   importJobId: string;
   canAdminister: boolean;
   filtered: boolean;
-  /** Goes up each time another page asks to start a new simulation. */
-  formRequests?: number;
+  /** Goes up each time another page asks to test a technology: this page then shows its start. */
+  startRequests?: number;
   onLoadSample?: () => void;
 }) {
   const [setup, setSetup] = useState<SimulationSetup | null>(null);
@@ -85,15 +85,13 @@ export function SimulatePage({
   // Older setups have no readiness; their runs fail with the same explanation instead.
   const ready = setup !== null && setup.readiness?.ready !== false;
 
-  // Opens the form once per request from the Overview, as soon as the setup has loaded.
+  // Returns to the start once per request from the Overview, wherever the person had got to.
   const handled = useRef(0);
   useEffect(() => {
-    if (formRequests <= handled.current || !setup) return;
-    handled.current = formRequests;
-    if (ready) setView({ kind: 'form', config: fresh()!, name: `Simulation ${(runs?.length ?? 0) + 1}` });
-    else setView({ kind: 'list' });
-    // fresh and runs are read at the moment of the request, not tracked.
-  }, [formRequests, setup, ready]);
+    if (startRequests <= handled.current) return;
+    handled.current = startRequests;
+    setView({ kind: 'list' });
+  }, [startRequests]);
 
   return (
     <div className="stack">
@@ -111,20 +109,26 @@ export function SimulatePage({
         </SectionMessage>
       )}
 
-      {view.kind === 'list' && (
+      {view.kind === 'list' && ready && (
+        <DescribeCard
+          projectId={projectId}
+          onFilled={(draft, notes, pagesUsed) => {
+            setFilled({ notes, pagesUsed });
+            void refresh();
+            openDraft(draft);
+          }}
+          onBlank={() => {
+            setFilled(null);
+            setView({ kind: 'form', config: fresh()!, name: `Simulation ${(runs?.length ?? 0) + 1}` });
+          }}
+        />
+      )}
+
+      {view.kind === 'list' && (!runs || runs.length > 0) && (
         <Card
-          title="Simulations"
-          subtitle="Test a technology against your own workflow before paying for a pilot. Each simulation runs the observed workflow twice, with and without it."
-          action={
-            ready && (
-              <span className="run-actions">
-                {finished >= 2 && <Button onClick={() => setView({ kind: 'compare' })}>Compare</Button>}
-                <Button appearance="primary" onClick={() => setView({ kind: 'form', config: fresh()!, name: `Simulation ${(runs?.length ?? 0) + 1}` })}>
-                  New simulation
-                </Button>
-              </span>
-            )
-          }
+          title="Your simulations"
+          subtitle="Each one runs this workflow twice, with and without the technology. Open one to see its answer."
+          action={finished >= 2 ? <Button onClick={() => setView({ kind: 'compare' })}>Compare</Button> : undefined}
         >
           {!runs && !error && <RunsLoading />}
           {runs && (
@@ -134,7 +138,6 @@ export function SimulatePage({
               rowKey={(r) => r.id}
               stack="medium"
               pageSize={30}
-              empty={<p className="muted">No simulations yet. Start one to compare your workflow with and without a technology.</p>}
               columns={[
                 { key: 'name', label: 'Name', heading: true, cell: (r) => <button type="button" className="link-button" onClick={() => setView({ kind: 'run', id: r.id })}>{r.name}</button> },
                 { key: 'status', label: 'Status', cell: (r) => (r.status === 'running' ? `Running, ${Math.round(r.progress * 100)}%` : STATUS[r.status]) },
@@ -143,19 +146,7 @@ export function SimulatePage({
               ]}
             />
           )}
-          <p className="muted list-hint">Or ask Plaudit Analyst to draft a technology from a description. Its drafts appear here for you to check.</p>
         </Card>
-      )}
-
-      {view.kind === 'list' && ready && (
-        <DescribeCard
-          projectId={projectId}
-          onFilled={(draft, notes, pagesUsed) => {
-            setFilled({ notes, pagesUsed });
-            void refresh();
-            openDraft(draft);
-          }}
-        />
       )}
 
       {view.kind === 'form' && filled && (

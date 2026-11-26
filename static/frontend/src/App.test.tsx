@@ -380,7 +380,10 @@ describe('summary and sample history', () => {
     expect(within(summary).getByText('Where time goes')).toBeTruthy();
     expect(within(summary).getByText('Ready to simulate')).toBeTruthy();
     expect(await screen.findByText(/^No simulations yet/)).toBeTruthy();
-    await userEvent.click(screen.getByRole('button', { name: 'Create simulation' }));
+    // A first visit is guided, and there is one way on.
+    expect(screen.getByRole('region', { name: 'How Plaudit works' })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Test a technology' })).toHaveLength(1);
+    await userEvent.click(within(summary).getByRole('button', { name: 'Test a technology' }));
     expect(await screen.findByRole('tab', { name: 'Simulate', selected: true })).toBeTruthy();
     await waitFor(() => expect(calls('getSimulationSetup')).toEqual([{ projectId: '10042' }]));
   });
@@ -389,7 +392,8 @@ describe('summary and sample history', () => {
     respond({ getOverview: overview({ snapshot: notReady }), loadSampleHistory: job({ jobId: 'job-2', status: 'queued', phase: 'queued', importedCases: 0, sample: true }) });
     render(<App />);
     expect(await screen.findByText(/^No work item changed status in this period/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Create simulation' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Test a technology' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'How Plaudit works' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Load sample history' }));
     expect(calls('loadSampleHistory')).toEqual([{ projectId: '10042' }]);
     expect(await screen.findByText('Waiting to start')).toBeTruthy();

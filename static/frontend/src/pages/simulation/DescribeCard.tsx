@@ -13,7 +13,7 @@ const MAX = 4000;
  * Fills the simulation form from a description, with Forge LLMs. It fills
  * inputs only; every figure it chooses is tagged an AI estimate on the form.
  */
-export function DescribeCard({ projectId, onFilled }: { projectId: string; onFilled: (draft: TechnologyDraft, notes: string[], pagesUsed: string[]) => void }) {
+export function DescribeCard({ projectId, onFilled, onBlank }: { projectId: string; onFilled: (draft: TechnologyDraft, notes: string[], pagesUsed: string[]) => void; onBlank: () => void }) {
   const [text, setText] = useState('');
   const [useConfluence, setUseConfluence] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -36,7 +36,7 @@ export function DescribeCard({ projectId, onFilled }: { projectId: string; onFil
   };
 
   return (
-    <Card title="Describe it" subtitle="Describe the technology in your own words, or paste what the vendor says. AI fills in the simulation, and you check every figure before it runs.">
+    <Card title="Test a technology" subtitle="Find out whether it would pay off for this team before you pay for a pilot. Describe it in your own words or paste what the vendor says. AI fills in the simulation, and you check every figure before it runs.">
       <div className="field">
         <label htmlFor={id}>What it does</label>
         <textarea
@@ -64,6 +64,14 @@ export function DescribeCard({ projectId, onFilled }: { projectId: string; onFil
         <Button appearance="primary" isDisabled={tooShort || busy} onClick={() => void fill()}>
           {busy ? 'Filling in…' : 'Fill in with AI'}
         </Button>
+        {!busy && (
+          <>
+            <span className="muted actions-or">or</span>
+            <Button appearance="subtle" onClick={onBlank}>
+              Start from a blank form
+            </Button>
+          </>
+        )}
         {busy && (
           <p className="wait-note" role="status" aria-live="polite">
             <span aria-hidden="true">
@@ -74,7 +82,7 @@ export function DescribeCard({ projectId, onFilled }: { projectId: string; onFil
         )}
       </div>
       <p className="muted list-hint">
-        Uses Forge LLMs, Claude models hosted by Atlassian. Your description stays on Atlassian and is saved with the draft. Each fill is billed to the app's Forge account, about one cent.
+        Uses Forge LLMs, Claude models hosted by Atlassian. Your description stays on Atlassian and is saved with the draft. Each fill is billed to the app's Forge account, about one cent. You can also ask Plaudit Analyst in Rovo to draft one.
       </p>
     </Card>
   );

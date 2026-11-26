@@ -40,11 +40,12 @@ const FACTOR: Record<FactorLevel, { text: string; appearance: 'success' | 'moved
 };
 
 /** Calibrated statistics on the runs, kept apart from the heuristic rating of the data and inputs. */
-export function ConfidenceCard({ confidence: c, probabilityOfSuccess }: { confidence: ConfidenceReport; probabilityOfSuccess: number | null }) {
+export function ConfidenceCard({ confidence: c, probabilityOfSuccess, summary }: { confidence: ConfidenceReport; probabilityOfSuccess: number | null; summary?: string }) {
   const [more, setMore] = useState(false);
   const level = LEVEL[c.data.level];
   return (
     <Card
+      summary={summary}
       title="How sure these results are"
       subtitle={`Each change is technology minus baseline, paired run by run over ${c.runs} runs that share the same random arrivals.`}
       action={

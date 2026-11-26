@@ -16,13 +16,15 @@ const APPLIES = [
 const EVERY = { value: '', label: 'Every activity' };
 
 /** New time the technology brings with it. Edited in place; every result includes it. */
-export function SideEffectsCard({ effects, activities, people, aiIndexes, onChange }: {
+export function SideEffectsCard({ effects, activities, people, aiIndexes, onChange, summary }: {
   effects: SideEffect[];
   activities: ModelStateView[];
   people: number;
   /** Positions of costs whose figures are still the AI's. */
   aiIndexes: ReadonlySet<number>;
   onChange: (effects: SideEffect[]) => void;
+  /** Collapsible, with this line while closed. */
+  summary?: string;
 }) {
   const options = activities.map((s) => ({ value: s.id, label: s.name }));
   const update = (i: number, patch: Partial<SideEffect>) => onChange(effects.map((e, j) => (j === i ? ({ ...e, ...patch } as SideEffect) : e)));
@@ -32,7 +34,9 @@ export function SideEffectsCard({ effects, activities, people, aiIndexes, onChan
 
   return (
     <Card
-      title="2. New time it adds"
+      summary={summary}
+      defaultOpen={effects.length > 0 && aiIndexes.size > 0}
+      title="New time it adds"
       subtitle="Technologies often bring new work: a harder tool to learn, checking or fixing its output, complaints, or training. Add what you expect. Plaudit Analyst can propose these by walking through your workflow."
     >
       {effects.length === 0 && <p className="muted">None added. Results then assume the technology adds no new work beyond checking its output and recovering from failures.</p>}

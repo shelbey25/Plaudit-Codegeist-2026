@@ -88,7 +88,7 @@ It asserts every beat of the story and prints these figures.
 5. **Load sample history** on the project you will show.
 6. **Pre-run simulations B and C.** A run takes a minute or two on Forge; show it starting, then cut to the finished one.
 7. **Screen:** 1440 px wide, browser zoom 110%, notifications off, light theme. Hide bookmarks.
-8. **Describe it** calls Forge LLMs, which bills your Forge account about one cent a fill. Run it once before recording to warm it up.
+8. **Fill in with AI** calls Forge LLMs, which bills your Forge account about one cent a fill. Run it once before recording to warm it up.
 
 ## The video, 4:45
 
@@ -104,19 +104,19 @@ Talk over the screen; keep the cursor slow. Each line is what to say; brackets a
 [Lifecycles tab.] "Grouped by tag, bookings take under 7 hours, billing is reopened most, and onboarding takes 56 hours, mostly waiting on the client. Plaudit models each kind of work separately, which is why its baseline matches history within 3%." [Open onboarding briefly to show its tasks.]
 
 **1:20 to 2:00. Describe the technology.**
-[Simulate tab, Describe it.] Paste: "AI receptionist that answers calls, books and triages requests, and hands anything unusual to a person. Vendor says it handles 70% of requests at 90% accuracy, $900 a month plus setup." [Fill in with AI.] "Forge LLMs fill in the simulation. Every figure the AI chose is tagged as an estimate." [Scroll to Team and workload.] "Plaudit found the roles from history: a front desk, a back office, one person in both. It also holds blocked work and parent items, as history shows." [Set the inputs to A, run, cut to the result.]
+[Overview, **Test a technology**.] Paste into **What it does**: "AI receptionist that answers calls, books and triages requests, and hands anything unusual to a person. Vendor says it handles 70% of requests at 90% accuracy, $900 a month plus setup." [Fill in with AI.] "Forge LLMs fill in the simulation. Every figure the AI chose is tagged as an estimate." [Under Fine-tune, open **Team and workload**.] "Everything else is filled in from history and folded away. Plaudit found the roles from history: a front desk, a back office, one person in both. It also holds blocked work and parent items, as history shows." [Set the inputs to A, run, cut to the result.]
 
-**2:00 to 2:45. The verdict, and why.**
-"Revise the technology. It loses about $13,000 a year. What else it touches: the front desk gets 16 hours a month back, but they were only 5% busy. What the result depends on: it only pays below 30% of its price." [Point to What else it touches, then the cost line in What the result depends on.]
+**2:00 to 2:45. The answer, and why.**
+"The answer comes first: revise it. It loses money in every run, about $13,000 a year. It frees 16 hours a month for the front desk, and here is what would change the answer: it only pays below 30% of its price." [Point to the answer's facts, then **What would change the answer**.] "Everything behind it is one line each, open when you want it." [Open **What else it touches**.] "The front desk was only 5% busy, so those hours were never the problem."
 
 **2:45 to 3:20. The hidden costs, with Rovo.**
 [Ask Plaudit Analyst.] "Walk through our flow with the AI receptionist and find the new work it adds." [Show it proposing complaints and learning time, then confirming.] "Callers it gets wrong complain, and people learn a new console. Run with those" [cut to B] "and the front desk's savings disappear."
 
 **3:20 to 4:05. What to buy instead.**
-[Open C.] "A drafting assistant for the back office is less exciting, and it pays back in 7 months. The back office gets 33 hours a month back, and it works in every run." [Point to How sure these results are.] "The 95% interval is $2,000 to $2,450 a year. And here is the pilot's success criterion: it must be right at least 76% of the time." [Compare A and C side by side.]
+[Open C.] "A drafting assistant for the back office is less exciting: pilot it. It pays for itself in the first year, frees 33 hours a month for the back office, and works in every run. The 95% interval is $2,000 to $2,450 a year." [Point to the answer's facts.] "And what would change the answer becomes the pilot's success criterion: it must be right at least 76% of the time." [Point to **What would change the answer**, then Compare A and C side by side.]
 
 **4:05 to 4:30. Why you can trust it.**
-"Built from the first two months, the model predicted the last month within 19%, and it says so. Data confidence is medium until a pilot measures the technology, and the rating is labelled a heuristic, not a probability." [Does the baseline match history; Data confidence.] "Teams come from Atlassian's Teamwork Graph, read as you, never stored." [Overview, Teams and goals.]
+"Built from the first two months, the model predicted the last month within 19%, and it says so. Data confidence is medium until a pilot measures the technology, and the rating is labelled a heuristic, not a probability." [The trust line under the answer, then open **How sure these results are**.] "Teams come from Atlassian's Teamwork Graph, read as you, never stored." [Overview, Teams and goals.]
 
 **4:30 to 4:45. Close.**
 "Plaudit: test the AI before you pay for the pilot. Built on Forge with Jira, Jira Service Management, a Rovo agent, Teamwork Graph, and Forge LLMs."
@@ -127,10 +127,11 @@ Put this under Access on Devpost.
 
 1. Install with the link, open any Jira project, and select **Plaudit**. Allow access when asked.
 2. Select **Load sample history** (under a minute). Every tab is labelled as sample.
-3. **Overview:** the summary answers first. **Lifecycles:** open a tag.
-4. **Simulate:** **Create simulation**, leave the defaults, **Review inputs**, **Run simulation** (a minute or two). Read **What else it touches** and **How sure these results are**.
-5. Optional: **Describe it** with any technology, or ask **Plaudit Analyst** "Walk through our flow with an AI receptionist and find the new work it adds."
-6. To try real data instead: **Import history** on a project with status changes.
+3. **Overview:** three steps across the top say where you are; the summary answers first. **Lifecycles:** open a tag.
+4. Select **Test a technology**. Describe one in your own words and select **Fill in with AI**, or select **Start from a blank form**. Only the essentials are open; the rest is filled in from history. Select **Review inputs**, then **Run simulation** (a minute or two).
+5. Read the answer at the top: the recommendation, why, four facts, how far to trust it, and what would change it. Open any part below it for the detail.
+6. Optional: ask **Plaudit Analyst** "Walk through our flow with an AI receptionist and find the new work it adds."
+7. To try real data instead: **Import history** on a project with status changes.
 
 ## Submission text
 
@@ -140,7 +141,7 @@ Put this under Access on Devpost.
 
 | Problem | Do this |
 |---|---|
-| Describe it fails or is slow | Show the error message once, then fill the form by hand. Say the AI is optional. |
+| Fill in with AI fails or is slow | Show the error message once, then fill the form by hand. Say the AI is optional. |
 | Rovo does not answer | Use a pre-recorded clip of the agent, or drafts already saved in the Simulate tab. |
 | Teamwork Graph shows nothing | Say it reads as the signed-in person, and that no team is linked on this site. |
 | A run takes longer than two minutes | Cut to the pre-run result. |

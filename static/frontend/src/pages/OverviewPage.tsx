@@ -3,6 +3,7 @@ import { ACTIVITY_MISSING, BreakdownCards, ConversationCard, LoggedWorkCard, Ser
 import { Card } from '../components/Card';
 import { BacklogCard, WeeklyFlowCard } from '../components/FlowCharts';
 import { OrganizationPanel } from '../components/OrganizationPanel';
+import { Guide } from '../components/Guide';
 import { OverviewSummary } from '../components/OverviewSummary';
 import { QualityPanel } from '../components/QualityPanel';
 import { Disclosure, Section } from '../components/Section';
@@ -22,7 +23,7 @@ export function OverviewPage({
   scope,
   readiness,
   canAdminister,
-  onCreateSimulation,
+  onTest,
   onLoadSample,
 }: {
   snapshot: ObservationSnapshot;
@@ -31,7 +32,8 @@ export function OverviewPage({
   scope: string | null;
   readiness: SimulationReadiness | undefined;
   canAdminister: boolean;
-  onCreateSimulation: () => void;
+  /** Opens the Simulate tab at its start, where a technology is described or a blank form begun. */
+  onTest: () => void;
   onLoadSample: () => void;
 }) {
   const { totals, coverage, cycleTimeSeconds: cycle, activity } = snapshot;
@@ -39,7 +41,8 @@ export function OverviewPage({
   const trend = backlogTrend(snapshot.weekly);
   return (
     <div className="stack overview">
-      <OverviewSummary snapshot={snapshot} scope={scope} readiness={readiness} canAdminister={canAdminister} onCreateSimulation={onCreateSimulation} onLoadSample={onLoadSample} />
+      {readiness?.ready !== false && <Guide />}
+      <OverviewSummary snapshot={snapshot} scope={scope} readiness={readiness} canAdminister={canAdminister} onTest={onTest} onLoadSample={onLoadSample} />
 
       <div className="tiles tiles-4">
         <StatTile label="Time to finish" value={cycle ? formatDuration(cycle.median) : 'Unknown'} note={cycle ? `Median. 1 in 10 take over ${formatDuration(cycle.p90)}` : 'No issue was completed'} />

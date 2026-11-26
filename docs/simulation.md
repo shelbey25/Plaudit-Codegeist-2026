@@ -21,9 +21,9 @@ Plaudit runs your observed workflow twice, once as it is and once with a propose
 ## How to test it on the demo site
 
 1. Open Plaudit on <https://one-atlas-cuve.atlassian.net> and select **Import again** (365 days). Imports made before version 2.4.0 have no simulation model, and imports made before 2.5.0 have no held-out check.
-2. Open the **Simulate** tab and select **New simulation**.
+2. On the Overview, select **Test a technology**, then **Start from a blank form**.
 3. Leave the defaults, select **Review inputs**, then **Run simulation**. A run of 100 takes seconds to a minute.
-4. Check **Does the baseline match history?** If simulated and observed figures differ by more than about 35%, the recommendation will be to gather more evidence. Adjust hands-on minutes or people and run again.
+4. Read the answer at the top of the result, then open **Does the baseline match history?** If simulated and observed figures differ by more than about 35%, the recommendation will be to gather more evidence. Adjust hands-on minutes or people and run again.
 
 ### When it says there is not enough history
 
@@ -62,7 +62,7 @@ AI ticket classification acting on the first status where someone works on a req
 
 ### Working hours, sensitivity, and the held-out check
 
-1. Select **New simulation**. Under **2. Team and workload**, tick **People work only during working hours**. Leave Mon to Fri, 09:00 to 17:00, and set **Hours from UTC** to your team's offset, for example -5 for New York in winter. The people label changes to **People working during working hours** and its hint gives the smallest team the workload needs in those hours.
+1. Select **Start from a blank form**. Under **Fine-tune**, open **Team and workload** and tick **People work only during working hours**. Leave Mon to Fri, 09:00 to 17:00, and set **Hours from UTC** to your team's offset, for example -5 for New York in winter. The people label changes to **People working during working hours** and its hint gives the smallest team the workload needs in those hours.
 2. Run it. Under **Assumptions**, the team row reads "People working during working hours: 2, Mon to Fri, 09:00 to 17:00 UTC-5".
 3. Scroll to **What the result depends on**. Each of the seven inputs has a sentence on the left. Pick one to see its chart, and switch between **Annual net benefit** and **Median resolution time** above it. On the money chart the dashed line is break-even; on both, the solid vertical line is your input. **View as table** shows the same figures. To see real break-even values, set **Released time that becomes savings** above 0%, for example 50%, before running.
 4. In **Does the baseline match history?**, the section **Against history it was not built from** gives observed and simulated figures for the last third of the history.
@@ -79,7 +79,7 @@ If the agent says nothing after you confirm, open the Simulate tab anyway; the d
 
 ### New time it adds
 
-1. **New simulation** → under **2. New time it adds**, select **Add a new step**. Set it to follow the activity the technology acts on, for **Cases where it failed**, 40%, 20 minutes, 4 hours of waiting. Select **Add training** and set 4 hours per person.
+1. **Start from a blank form** → under **Fine-tune**, open **New time it adds** and select **Add a new step**. Set it to follow the activity the technology acts on, for **Cases where it failed**, 40%, 20 minutes, 4 hours of waiting. Select **Add training** and set 4 hours per person.
 2. Review: each appears as a **New time:** row. Run it.
 3. In the results, **New time it adds** lists the hands-on hours a month each one added. **Money, per month** shows **Training, once**. The recommendation says how many hours the new time adds.
 4. In Rovo, ask: "Walk through our flow with an AI receptionist on Triage and find the new work it adds." The agent should read the steps in order, propose costs with reasons, and save each with a confirmation. Open the draft: each cost is tagged AI estimate with the agent's reason.
@@ -89,21 +89,21 @@ If the agent says nothing after you confirm, open the Simulate tab anyway; the d
 1. On **Overview**, under **Teams and goals**, select **Load from Atlassian**. It reads as you, so it shows only teams and goals you can see, and it is not stored.
 2. With a team linked to the project in Jira, it lists the team and its size, and sets it beside the people seen moving issues and the team the simulation assumes. With none linked, it says team size remains an assumption. To link one, open the Jira project's settings, or the team's page in Atlassian, and connect the team to the project.
 3. Goals appear when recent work items are linked to goals in Atlassian Goals. Pull requests appear when a development tool is connected to Jira.
-4. In **New simulation**, under **3. Team and workload**, select **Check the team size in Atlassian**, then **Use** it. The people figure is tagged From Atlassian, and the results say so under Assumptions. Linked goals appear above the success criteria.
+4. In a new simulation, open **Team and workload** and select **Check the team size in Atlassian**, then **Use** it. The people figure is tagged From Atlassian, and the results say so under Assumptions. Linked goals appear above the success criteria.
 
 Teamwork Graph is in Preview. If the panel reports it could not be read, the rest of Plaudit is unaffected.
 
-### Describe it
+### Test a technology: describe it
 
-On the Simulate tab, **Describe it** takes a description in your own words, or what a vendor says, and **Fill in with AI** opens the form with every figure filled in. Figures the AI chose are tagged AI estimate until you change them; a note above the form lists anything it left out and the Confluence pages it read. With **Also read Confluence pages linked to this project**, it also reads the titles of Confluence pages linked to your 25 newest work items, as you can see them.
+The Simulate tab opens on **Test a technology**, which takes a description in your own words, or what a vendor says, and **Fill in with AI** opens the form with every figure filled in. Figures the AI chose are tagged AI estimate until you change them; a note above the form lists anything it left out and the Confluence pages it read. With **Also read Confluence pages linked to this project**, it also reads the titles of Confluence pages linked to your 25 newest work items, as you can see them.
 
 It fills in inputs only. It never predicts results, and nothing runs until you review and run it. Each fill uses Forge LLMs, billed to the app's Forge account at about one cent.
 
-To test it: describe "an AI receptionist that answers calls and books appointments, about $900 a month", fill it in, and check that Triage is the activity, that new time such as complaints appears under **2. New time it adds**, and that the figures are tagged.
+To test it: describe "an AI receptionist that answers calls and books appointments, about $900 a month", fill it in, and check that Triage is the activity, that new time such as complaints appears under **New time it adds** (opened, because the AI proposed it), and that the figures are tagged.
 
 ### Roles and work that waits on other work
 
-Under **3. Team and workload**, Plaudit shows what history revealed:
+Under **Team and workload**, Plaudit shows what history revealed:
 
 - **Roles.** Groups of people who move work out of different statuses, such as a front desk and a back office, plus anyone who works across them. With **Split the team into the roles found in history** on, each group does only its own statuses. Change any group's size; the team total follows.
 - **Blocked work** and **larger items with parts.** Each can be held until what it waits on closes. They are on only where history shows the waiting really happened, which the hint states.
@@ -118,9 +118,15 @@ To test it: load sample history, create a simulation on **Triage**, and run it. 
 
 The confidence intervals narrow with more runs; they do not say whether the inputs are right. For that, use **What the result depends on**.
 
+### How the form and the result are laid out
+
+The form keeps open only what the person must decide: what the technology is, what it acts on, how it helps, how much it handles and gets right, and what it costs, with **None**, **Half**, and **All** as quick choices for savings. Everything else sits under **Fine-tune (optional)**, each part closed with a one-line summary of what it holds: how it performs, new time it adds, team and workload, more about costs, and success and run settings. New time it adds opens by itself when the AI proposed some.
+
+A result starts with the answer: the recommendation, one sentence on why, four facts (time to resolve, hands-on time freed and for whom, money in the first year with its 95% interval, and the share of runs meeting the success criteria), how far to trust it, and up to two things that would change it, from the break-even points already calculated. The reasons behind the recommendation are one click away. Every other part follows under **The detail behind it**, closed, each with a one-line summary.
+
 ### Comparing two simulations
 
-With two finished simulations, select **Compare** next to **New simulation**. Choose the first and second runs. Inputs show Same or Changed. Outcomes show the second minus the first.
+With two finished simulations, select **Compare** above **Your simulations**. Choose the first and second runs. Inputs show Same or Changed. Outcomes show the second minus the first.
 
 ## What it does not do yet
 

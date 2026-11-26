@@ -16,9 +16,10 @@ const durationPair = (a: number, b: number) => (Math.max(a, b) >= 48 ? `${Math.r
 const KIND = { blocked: 'Blocked work, waiting on other work', children: 'Larger items, waiting for their parts' } as const;
 
 /** The people who share the step the technology changes, and work that cannot close until other work does. */
-export function DependenciesCard({ report: d }: { report: DependencyReport }) {
+export function DependenciesCard({ report: d, summary }: { report: DependencyReport; summary?: string }) {
   return (
     <Card
+      summary={summary}
       title="What else it touches"
       subtitle="Roles come from who moved work out of each status in history, counted by anonymous ID. Changes are technology minus baseline, paired run by run, with 95% confidence intervals."
     >

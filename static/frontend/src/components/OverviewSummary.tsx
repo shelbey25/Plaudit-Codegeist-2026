@@ -19,7 +19,7 @@ export function OverviewSummary({
   scope,
   readiness,
   canAdminister,
-  onCreateSimulation,
+  onTest,
   onLoadSample,
 }: {
   snapshot: ObservationSnapshot;
@@ -27,7 +27,7 @@ export function OverviewSummary({
   /** For the whole project, since simulations always cover all of it. */
   readiness: SimulationReadiness | undefined;
   canAdminister: boolean;
-  onCreateSimulation: () => void;
+  onTest: () => void;
   onLoadSample: () => void;
 }) {
   const runs = useSimulations(snapshot.projectId, snapshot.importJobId);
@@ -84,8 +84,8 @@ export function OverviewSummary({
                 <span className="muted fade-in">{simulationsText(runs)}</span>
               )}
             </div>
-            <Button appearance="primary" onClick={onCreateSimulation}>
-              Create simulation
+            <Button appearance="primary" onClick={onTest}>
+              Test a technology
             </Button>
           </div>
         )}

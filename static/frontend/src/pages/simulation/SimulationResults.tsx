@@ -1,18 +1,14 @@
 import SectionMessage from '@atlaskit/section-message';
-import type { HoldoutMeasure, HoldoutValidation, ScenarioResult, SimulationRunView, Spread } from '../../../../../shared/schemas/simulation';
+import type { HoldoutMeasure, HoldoutValidation, ScenarioResult, SimulationResults as Results, SimulationRunView, Spread } from '../../../../../shared/schemas/simulation';
 import { Card } from '../../components/Card';
 import { DataTable } from '../../components/DataTable';
 import { SourceTag } from '../../components/SourceTag';
 import { formatHours, formatMoney, formatPercent } from '../../utils/format';
 import { SensitivityCard } from './Sensitivity';
 import { ConfidenceCard } from './Confidence';
+import { Answer } from './Answer';
 import { DependenciesCard } from './Dependencies';
 
-const VERDICT = {
-  proceed_to_pilot: { title: 'Recommendation: proceed to a controlled pilot', appearance: 'success' },
-  revise_technology: { title: 'Recommendation: revise the proposed technology', appearance: 'warning' },
-  gather_evidence: { title: 'Recommendation: gather more evidence before proceeding', appearance: 'information' },
-} as const;
 
 const KIND = { slower_work: 'Slower work', new_step: 'New step', training: 'Training' } as const;
 
@@ -53,10 +49,7 @@ const ROWS: { key: keyof ScenarioResult; label: string; format: Format; diff?: F
 
 export function SimulationResults({ run }: { run: SimulationRunView }) {
   const r = run.results!;
-  const verdict = VERDICT[r.recommendation.verdict];
   const f = r.financial;
-  const before = r.baseline.medianResolutionHours.mean;
-  const medianChange = (r.technology.medianResolutionHours.mean - before) / before;
 
   const aiFields = run.aiEstimatedFields ?? [];
   // Runs saved before these checks existed have neither field.
@@ -73,37 +66,21 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
           </p>
         </SectionMessage>
       )}
-      <SectionMessage appearance={verdict.appearance} title={verdict.title}>
-        <ul className="reasons">
-          {r.recommendation.reasons.map((reason) => (
-            <li key={reason}>{reason}</li>
-          ))}
-        </ul>
-      </SectionMessage>
+      <Answer run={run} />
 
-      <div className="tiles">
-        <Compare
-          label="Median resolution time"
-          before={formatHours(before)}
-          after={formatHours(r.technology.medianResolutionHours.mean)}
-          note={Number.isFinite(medianChange) ? `${medianChange <= 0 ? '' : '+'}${Math.round(medianChange * 100)}%` : ''}
-        />
-        <Compare label="Hands-on hours a month" before={count(r.baseline.humanHoursPerMonth.mean)} after={count(r.technology.humanHoursPerMonth.mean)} note={`${count(f.releasedHoursPerMonth.mean)} released`} />
-        <Compare label="Resolved within target" before={share(r.baseline.targetCompliance.mean)} after={share(r.technology.targetCompliance.mean)} note={points(r.difference.targetCompliance.mean)} />
-        <Stat label="Annual net benefit" value={formatMoney(f.annualNetBenefit.mean)} note={`90% of runs: ${range(f.annualNetBenefit, formatMoney)}`} />
-        <Stat
-          label="Meets every success criterion"
-          value={r.probabilityOfSuccess === null ? 'No criteria' : formatPercent(r.probabilityOfSuccess)}
-          note="Share of runs. Conditional on the assumptions, not a calibrated probability."
-        />
-        <Stat
-          label="Break-even"
-          value={f.breakEvenRealization === null ? 'Never' : f.breakEvenRealization > 1 ? 'Not reachable' : formatPercent(f.breakEvenRealization)}
-          note={f.breakEvenRealization === null ? 'It releases no human time.' : 'Of released time must become savings to pay back within a year.'}
-        />
-      </div>
+      <h2 className="dash-section-title results-detail-title">The detail behind it</h2>
+      <p className="muted results-detail-hint">Open any part to see how the answer was reached.</p>
+
+      {r.dependencies && <DependenciesCard report={r.dependencies} summary={dependenciesSummary(r)} />}
+
+      {r.sensitivity && r.sensitivity.parameters.length > 0 && (
+        <SensitivityCard sensitivity={r.sensitivity} savingsRealization={run.config.operations.savingsRealization} summary={sensitivitySummary(r, run.config.operations.savingsRealization)} />
+      )}
+
+      {r.confidence && <ConfidenceCard confidence={r.confidence} probabilityOfSuccess={r.probabilityOfSuccess} summary={confidenceSummary(r)} />}
 
       <Card
+        summary={`Every measure, with and without the technology, and how much it varies across runs.`}
         title="Baseline and with technology"
         subtitle={`Means across ${run.config.run.replications} runs of ${run.config.run.days} days. Ranges hold the middle 90% of runs. Each change compares a run with its own baseline, which had the same random arrivals.`}
       >
@@ -137,7 +114,7 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
       </Card>
 
       <div className="grid-2">
-        <Card title="Money, per month" subtitle="Released time is shown separately from cash. Only the share you said becomes savings counts as benefit.">
+        <Card summary={moneySummary(r)} title="Money, per month" subtitle="Released time is shown separately from cash. Only the share you said becomes savings counts as benefit.">
           <dl className="review">
             <Row term="Hands-on hours released" value={count(f.releasedHoursPerMonth.mean)} />
             <Row term="Value of that time" value={formatMoney(f.releasedValuePerMonth.mean)} />
@@ -155,7 +132,7 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
           </dl>
         </Card>
 
-        <Card title="Does the baseline match history?" subtitle="The baseline should reproduce what was observed before its predictions are trusted.">
+        <Card summary={baselineSummary(r)} title="Does the baseline match history?" subtitle="The baseline should reproduce what was observed before its predictions are trusted.">
           <dl className="review">
             <Row term="Median cycle time, observed" value={r.validation.observedMedianCycleHours === null ? 'Unknown' : formatHours(r.validation.observedMedianCycleHours)} />
             <Row term="Median resolution time, simulated" value={`${formatHours(r.validation.simulatedMedianResolutionHours)}${relative(r.validation.medianError)}`} />
@@ -175,7 +152,7 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
       </div>
 
       {r.sideEffects && r.sideEffects.length > 0 && (
-        <Card title="New time it adds" subtitle="Already included in every figure above. Hours a month are hands-on time in the technology scenario; ranges hold the middle 90% of runs.">
+        <Card summary={newTimeSummary(r)} title="New time it adds" subtitle="Already included in every figure above. Hours a month are hands-on time in the technology scenario; ranges hold the middle 90% of runs.">
           <DataTable
             label="New time it adds"
             rows={r.sideEffects}
@@ -192,14 +169,8 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
         </Card>
       )}
 
-      {r.dependencies && <DependenciesCard report={r.dependencies} />}
-
-      {r.confidence && <ConfidenceCard confidence={r.confidence} probabilityOfSuccess={r.probabilityOfSuccess} />}
-
-      {r.sensitivity && r.sensitivity.parameters.length > 0 && <SensitivityCard sensitivity={r.sensitivity} savingsRealization={run.config.operations.savingsRealization} />}
-
       {r.criteriaUsed.length > 0 && (
-        <Card title="Success criteria">
+        <Card title="Success criteria" summary={r.criteriaUsed.join('; ')}>
           <ul className="reasons">
             {r.criteriaUsed.map((c) => (
               <li key={c}>{c}</li>
@@ -208,7 +179,7 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
         </Card>
       )}
 
-      <Card title="Assumptions" subtitle="Change any of these and run again to see how much the result depends on it.">
+      <Card summary={assumptionsSummary(r)} title="Assumptions" subtitle="Change any of these and run again to see how much the result depends on it.">
         <ul className="assumptions">
           {r.assumptions.map((a) => (
             <li key={a.label}>
@@ -222,6 +193,56 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
       </Card>
     </div>
   );
+}
+
+/** One line each, so the detail reads as a list of answers before anyone opens it. */
+function dependenciesSummary(r: Results): string {
+  const d = r.dependencies!;
+  const role = [...d.roles].sort((a, b) => Math.abs(b.handsOnHoursPerMonth.change.mean) - Math.abs(a.handsOnHoursPerMonth.change.mean))[0];
+  const parts: string[] = [];
+  if (role && Math.abs(role.handsOnHoursPerMonth.change.mean) >= 0.5) {
+    const n = role.handsOnHoursPerMonth.change.mean;
+    parts.push(`${role.label === 'Shared' ? 'People across groups' : role.label} ${n < 0 ? 'get' : 'take on'} ${Math.abs(Math.round(n * 10) / 10)} ${n < 0 ? 'hands-on hours a month back' : 'more hands-on hours a month'}`);
+  }
+  const blocked = d.relations.find((x) => x.kind === 'blocked' && x.resolutionHours);
+  if (blocked) parts.push(`blocked work closes ${formatHours(Math.abs(blocked.resolutionHours!.change.mean))} ${blocked.resolutionHours!.change.mean <= 0 ? 'sooner' : 'later'}`);
+  return parts.length > 0 ? `${parts.join('; ')}.` : 'No role or waiting work changes much.';
+}
+
+function sensitivitySummary(r: Results, savingsRealization: number): string {
+  if (savingsRealization === 0) return 'No freed time is counted as savings, so this shows how each input changes resolution time instead of money.';
+  const decisive = r.sensitivity!.parameters.find((p) => p.breakEven !== null);
+  return decisive ? decisive.summary : 'No single input turns the first year positive within the values tried.';
+}
+
+function confidenceSummary(r: Results): string {
+  const c = r.confidence!;
+  const net = c.precision.find((p) => p.label === 'Annual net benefit')?.change.ci95;
+  const LEVEL = { high: 'High', medium: 'Medium', low: 'Low' } as const;
+  return `${LEVEL[c.data.level]} data confidence, a heuristic.${net ? ` The average net benefit is pinned down to within ${formatMoney((net[1] - net[0]) / 2)} either way.` : ''}`;
+}
+
+function baselineSummary(r: Results): string {
+  const v = r.validation;
+  const holdout = v.holdout?.measures[0]?.error;
+  if (v.medianError === null) return 'The simulated baseline could not be compared with history.';
+  return `Within ${formatPercent(Math.abs(v.medianError))} of the history it was built from${holdout !== undefined && holdout !== null ? `, and ${formatPercent(Math.abs(holdout))} of a later period it never saw` : ''}.`;
+}
+
+function moneySummary(r: Results): string {
+  const f = r.financial;
+  return `${formatMoney(f.monthlyNetBenefit.mean)} a month after costs; ${f.paybackMonths === null ? 'does not pay back' : `pays back in ${Math.round(f.paybackMonths * 10) / 10} months`}.`;
+}
+
+function newTimeSummary(r: Results): string {
+  const hours = (r.sideEffects ?? []).reduce((sum, e) => sum + (e.hoursPerMonth?.mean ?? 0), 0);
+  return `${r.sideEffects!.map((e) => e.label).join(', ')}: about ${count(hours)} hands-on hours a month, already in every figure.`;
+}
+
+function assumptionsSummary(r: Results): string {
+  const n = (source: string) => r.assumptions.filter((a) => a.source === source).length;
+  const ai = n('ai_estimate');
+  return `${r.assumptions.length} inputs: ${n('measured')} measured from history, ${n('assumed')} assumed${ai > 0 ? `, ${ai} AI estimates` : ''}${n('atlassian') > 0 ? `, ${n('atlassian')} from Atlassian` : ''}.`;
 }
 
 function Holdout({ holdout }: { holdout: HoldoutValidation }) {
@@ -267,24 +288,3 @@ function Row({ term, value }: { term: string; value: string }) {
   );
 }
 
-function Compare({ label, before, after, note }: { label: string; before: string; after: string; note: string }) {
-  return (
-    <div className="tile">
-      <div className="tile-label">{label}</div>
-      <div className="tile-value compare-value">
-        <span className="muted compare-before">{before}</span> <span aria-label="to">→</span> {after}
-      </div>
-      <div className="tile-note">{note}</div>
-    </div>
-  );
-}
-
-function Stat({ label, value, note }: { label: string; value: string; note: string }) {
-  return (
-    <div className="tile">
-      <div className="tile-label">{label}</div>
-      <div className="tile-value">{value}</div>
-      <div className="tile-note">{note}</div>
-    </div>
-  );
-}

@@ -32,7 +32,7 @@ export function App() {
   const [deleting, setDeleting] = useState<'closed' | 'open' | 'busy'>('closed');
   const [tab, setTab] = useState(0);
   // Counts requests from the Overview to open a new simulation form.
-  const [formRequests, setFormRequests] = useState(0);
+  const [startRequests, setStartRequests] = useState(0);
 
   const attempt = async (action: () => Promise<void>) => {
     setActionError(null);
@@ -58,9 +58,9 @@ export function App() {
   const updating = useDelayed(loading && data !== null, 400);
   const groupLoading = useDelayed(groupId !== null && !detail && !groupError, 150);
   const loadSample = () => attempt(async () => setImportJob(await api.loadSampleHistory(project!.id)));
-  const createSimulation = () => {
+  const testTechnology = () => {
     setTab(TABS.indexOf('Simulate'));
-    setFormRequests((n) => n + 1);
+    setStartRequests((n) => n + 1);
   };
 
   return (
@@ -203,7 +203,7 @@ export function App() {
                   scope={selected ? scope : null}
                   readiness={projectSnapshot?.readiness}
                   canAdminister={canAdminister}
-                  onCreateSimulation={createSimulation}
+                  onTest={testTechnology}
                   onLoadSample={() => void loadSample()}
                 />
                 </div>
@@ -240,7 +240,7 @@ export function App() {
                   importJobId={projectSnapshot.importJobId}
                   canAdminister={canAdminister}
                   filtered={groupId !== null}
-                  formRequests={formRequests}
+                  startRequests={startRequests}
                   onLoadSample={() => void loadSample()}
                 />
               </div>

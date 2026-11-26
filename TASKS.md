@@ -144,6 +144,7 @@ Depends on: M5. Spec: FR-018 to FR-021, Pages 4 to 6.
 | 7l | Confluence pages linked to the project as context for "Describe it" | M4 | [~] titles of pages linked from the 25 newest work items, through Jira remote links; page content would need Confluence scopes and a Confluence install |
 | 7m | Lifecycles grouped by tag, request type, work type, or component | M3 | [x] |
 | 7n | Work-type-specific times and routes in the model; parent items per part as in history | M6 | [x] baseline within 3% of history on the sample |
+| 7o | Calmer pages: first-visit steps, one call to action, answer card first, essentials open and detail in summarised collapsible cards (ADR-030) | M3 | [x] form 2,557 → 1,621 px, result 4,986 → 1,526 px at 1,280 px; nothing removed |
 | 8.6 | Demo data, demo test case, and demo guide (docs/codegeist-demo.md) | M8 | [x] record the video from it |
 
 ## M8: Hardening and submission (P0)

@@ -4,7 +4,7 @@ import Textfield from '@atlaskit/textfield';
 import { useMemo, useState, type ReactNode } from 'react';
 import SectionMessage from '@atlaskit/section-message';
 import { aiLabels } from '../../../../../shared/aiLabels';
-import type { InterventionMode, Schedule, SimulationConfig, SimulationSetup, TechnologyConfig, TechnologyDraft } from '../../../../../shared/schemas/simulation';
+import type { InterventionMode, Schedule, SideEffect, SimulationConfig, SimulationSetup, TechnologyConfig, TechnologyDraft } from '../../../../../shared/schemas/simulation';
 import { Card } from '../../components/Card';
 import { NumberField } from '../../components/NumberField';
 import { SourceTag } from '../../components/SourceTag';
@@ -108,20 +108,11 @@ export function SimulationForm({ projectId, setup, initial, initialName, draft, 
           </p>
         </SectionMessage>
       )}
-      <Card title="1. The technology" subtitle="Describe the technology you are considering. Its performance figures are your assumptions until it is measured in a pilot.">
+      <Card title="What you are testing" subtitle="Its figures are your assumptions until a pilot measures them.">
         <div className="form-grid">
-          <div className="field">
-            <label htmlFor="sim-name">Simulation name</label>
-            <Textfield id="sim-name" value={name} isCompact maxLength={80} onChange={(e) => setName((e.target as HTMLInputElement).value)} />
-          </div>
           <div className="field">
             <label htmlFor="tech-name">Technology name</label>
             <Textfield id="tech-name" value={t.name} isCompact maxLength={80} onChange={(e) => set.tech({ name: (e.target as HTMLInputElement).value })} />
-          </div>
-          <div className="field">
-            <label htmlFor="tech-category">Kind of technology</label>
-            <Select inputId="tech-category" options={[...CATEGORIES]} value={CATEGORIES.find((c) => c.value === t.category)} onChange={(v) => v && set.tech({ category: v.value })} isSearchable={false} />
-            {ai('category') && <div className="field-hint">{ai('category')}</div>}
           </div>
           <div className="field">
             <label htmlFor="tech-target">Activity it acts on</label>
@@ -144,6 +135,43 @@ export function SimulationForm({ projectId, setup, initial, initialName, draft, 
         <div className="form-grid">
           <NumberField label="Cases it handles" value={t.adoptionRate} onChange={(v) => set.tech({ adoptionRate: v })} percent max={1} hint={<>{ai('adoptionRate')}Of cases reaching the activity</>} />
           <NumberField label="Cases it gets right" value={t.successRate} onChange={(v) => set.tech({ successRate: v })} percent max={1} hint={<>{ai('successRate')}Of the cases it handles</>} />
+        </div>
+      </Card>
+
+      <Card title="What it costs">
+        <div className="form-grid">
+          <NumberField label="Implementation, one time" value={t.implementationCost} onChange={(v) => set.tech({ implementationCost: v })} suffix="$" step={100} hint={ai('implementationCost')} />
+          <NumberField label="Subscription, per month" value={t.monthlyCost} onChange={(v) => set.tech({ monthlyCost: v })} suffix="$" step={10} hint={ai('monthlyCost')} />
+          <div className="field">
+            <NumberField
+              label="Released time that becomes savings"
+              value={o.savingsRealization}
+              onChange={(v) => set.ops({ savingsRealization: v })}
+              percent
+              max={1}
+              hint="Only if it avoids hiring or overtime. Time people spend on other work is not cash."
+            />
+            <div className="quick-picks" role="group" aria-label="Quick choices for released time that becomes savings">
+              {[0, 0.5, 1].map((v) => (
+                <button key={v} type="button" className={`quick-pick${o.savingsRealization === v ? ' quick-pick-on' : ''}`} aria-pressed={o.savingsRealization === v} onClick={() => set.ops({ savingsRealization: v })}>
+                  {v === 0 ? 'None' : v === 0.5 ? 'Half' : 'All'}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </Card>
+
+      <h2 className="dash-section-title form-fine-title">Fine-tune <span className="muted">(optional)</span></h2>
+      <p className="muted form-fine-hint">Plaudit filled these from your history and sensible defaults. Open any to check or change them.</p>
+
+      <Card title="How it performs" summary={performanceSummary(t, labels)}>
+        <div className="form-grid">
+          <div className="field">
+            <label htmlFor="tech-category">Kind of technology</label>
+            <Select inputId="tech-category" options={[...CATEGORIES]} value={CATEGORIES.find((c) => c.value === t.category)} onChange={(v) => v && set.tech({ category: v.value })} isSearchable={false} />
+            {ai('category') && <div className="field-hint">{ai('category')}</div>}
+          </div>
           <NumberField label="Its processing time" value={t.techMinutes} onChange={(v) => set.tech({ techMinutes: v })} suffix="min" step={0.5} hint={<>{ai('techMinutes')}Per case</>} />
           {t.mode === 'assist' && <NumberField label="Hands-on time it saves" value={t.humanTimeSaved} onChange={(v) => set.tech({ humanTimeSaved: v })} percent max={1} hint={ai('humanTimeSaved')} />}
           {t.mode !== 'auto_resolve' && (
@@ -155,9 +183,9 @@ export function SimulationForm({ projectId, setup, initial, initialName, draft, 
         </div>
       </Card>
 
-      <SideEffectsCard effects={effects} activities={activities} people={o.peopleAvailable} aiIndexes={aiEffects} onChange={(next) => set.tech({ sideEffects: next })} />
+      <SideEffectsCard effects={effects} activities={activities} people={o.peopleAvailable} aiIndexes={aiEffects} onChange={(next) => set.tech({ sideEffects: next })} summary={effectsSummary(effects)} />
 
-      <Card title="3. Team and workload" subtitle="Hands-on time is the time a person actively works on a visit. Plaudit cannot see it in Jira unless time is logged, so check these figures.">
+      <Card title="Team and workload" summary={teamSummary(config, setup, workPerDay)} subtitle="Hands-on time is the time a person actively works on a visit. Plaudit cannot see it in Jira unless time is logged, so check these figures.">
         <div className="form-grid">
           {o.roles?.enabled ? (
             <div className="field">
@@ -270,24 +298,14 @@ export function SimulationForm({ projectId, setup, initial, initialName, draft, 
         <p className="muted">About {formatCount(Math.round(workPerDay / 60))} hours of hands-on work a day.</p>
       </Card>
 
-      <Card title="4. Costs">
+      <Card title="More about costs" summary={`${formatMoney(o.hourlyCost)} an hour of work, ${formatMoney(t.costPerCase)} a case handled.`}>
         <div className="form-grid">
           <NumberField label="Cost of an hour of work" value={o.hourlyCost} onChange={(v) => set.ops({ hourlyCost: v })} suffix="$" hint="Including overheads" />
-          <NumberField label="Implementation, one time" value={t.implementationCost} onChange={(v) => set.tech({ implementationCost: v })} suffix="$" step={100} hint={ai('implementationCost')} />
-          <NumberField label="Subscription, per month" value={t.monthlyCost} onChange={(v) => set.tech({ monthlyCost: v })} suffix="$" step={10} hint={ai('monthlyCost')} />
           <NumberField label="Cost per case handled" value={t.costPerCase} onChange={(v) => set.tech({ costPerCase: v })} suffix="$" step={0.01} hint={ai('costPerCase')} />
-          <NumberField
-            label="Released time that becomes savings"
-            value={o.savingsRealization}
-            onChange={(v) => set.ops({ savingsRealization: v })}
-            percent
-            max={1}
-            hint="For example, by not hiring. Freed time that people spend on other work is not cash."
-          />
         </div>
       </Card>
 
-      <Card title="5. Simulation and success criteria" subtitle="A pilot counts as a success only if every chosen criterion is met.">
+      <Card title="Success, and how it runs" summary={runSummary(config)} subtitle="A pilot counts as a success only if every chosen criterion is met.">
         {goals.length > 0 && (
           <p className="goals-hint">
             <SourceTag source="atlassian" />
@@ -295,6 +313,10 @@ export function SimulationForm({ projectId, setup, initial, initialName, draft, 
           </p>
         )}
         <div className="form-grid">
+          <div className="field">
+            <label htmlFor="sim-name">Simulation name</label>
+            <Textfield id="sim-name" value={name} isCompact maxLength={80} onChange={(e) => setName((e.target as HTMLInputElement).value)} />
+          </div>
           <NumberField label="Days simulated" value={config.run.days} onChange={(v) => set.run({ days: Math.round(v) })} min={7} max={180} hint="After a 14-day warm-up" />
           <NumberField label="Runs" value={config.run.replications} onChange={(v) => set.run({ replications: Math.round(v) })} min={10} max={200} hint="Each with different random variation" />
           <NumberField label="Random seed" value={config.run.seed} onChange={(v) => set.run({ seed: Math.max(0, Math.round(v)) })} hint="The same seed gives the same results" />
@@ -391,4 +413,51 @@ function Review({ name, config, setup, draft, onBack, onRun, busy }: { name: str
       </div>
     </Card>
   );
+}
+
+const pct = (n: number) => `${Math.round(n * 100)}%`;
+
+function performanceSummary(t: TechnologyConfig, labels: readonly string[]): string {
+  const parts = [
+    `${t.techMinutes} min per case`,
+    t.mode === 'assist' ? `saves ${pct(t.humanTimeSaved)} of hands-on time` : null,
+    t.mode !== 'auto_resolve' ? `removes ${pct(t.waitingReduction)} of waiting` : null,
+    t.reviewRate > 0 ? `${pct(t.reviewRate)} checked for ${t.reviewMinutes} min` : 'nothing checked',
+    `${t.recoveryMinutes} min extra when it fails`,
+  ].filter(Boolean);
+  const ai = ['category', 'techMinutes', 'humanTimeSaved', 'waitingReduction', 'reviewRate', 'reviewMinutes', 'recoveryMinutes'].filter((f) => labels.includes(f)).length;
+  return `${parts.join(', ')}.${ai > 0 ? ` ${ai} AI ${ai === 1 ? 'estimate' : 'estimates'} inside.` : ''}`;
+}
+
+function effectsSummary(effects: readonly SideEffect[]): string {
+  if (effects.length === 0) return 'None yet. Add learning time, a new step such as complaints, or training.';
+  return `${effects.length} added: ${effects.map((e) => e.label).join(', ')}.`;
+}
+
+function teamSummary(config: SimulationConfig, setup: SimulationSetup, workPerDay: number): string {
+  const o = config.operations;
+  const schedule = scheduleOf(config);
+  const roles = o.roles?.enabled ? Object.keys(o.roles.people).length : 0;
+  const holds = [o.dependencies?.blocked && 'blocked work held', o.dependencies?.children && 'larger items held'].filter(Boolean).join(', ');
+  const measured = setup.states.some((s) => s.workSource === 'measured');
+  return [
+    `${o.peopleAvailable} ${o.peopleAvailable === 1 ? 'person' : 'people'}${roles > 1 ? ` in ${roles} roles from history` : ''}`,
+    schedule.enabled ? describeSchedule(schedule) : 'around the clock',
+    holds || null,
+    `about ${formatCount(Math.round(workPerDay / 60))} hours of hands-on work a day${measured ? ', measured' : ', assumed'}`,
+  ]
+    .filter(Boolean)
+    .join(', ')
+    .replace(/^./, (c) => c.toUpperCase()) + '.';
+}
+
+function runSummary(config: SimulationConfig): string {
+  const c = config.criteria;
+  const criteria = [
+    c.medianReduction !== null && `median time falls ${pct(c.medianReduction)}`,
+    c.targetComplianceGain !== null && `${pct(c.targetComplianceGain)} more resolved in time`,
+    c.positiveNetBenefit && 'pays for itself in a year',
+    c.lessWorkNoMoreRework && 'less work without more rework',
+  ].filter(Boolean);
+  return `Success: ${criteria.length > 0 ? criteria.join(', ') : 'no criteria chosen'}. ${config.run.replications} runs of ${config.run.days} days.`;
 }
