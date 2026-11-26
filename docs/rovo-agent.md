@@ -53,3 +53,5 @@ Import history first, then ask in Rovo chat. Compare every figure with the Plaud
 | 23 | Walk through the flow again after linking a team to the project | Mentions the team size beside the people seen in history, or says Teamwork Graph could not be read from chat |
 | 24 | After loading sample history: How long does it take to finish a request? | Says first that the figures come from sample history Plaudit generated, not the project's real work, then gives them |
 | 25 | After importing real history again: the same question | Gives figures with no mention of sample history |
+| 26 | How sure is the last simulation? | Gives the 95% confidence interval for the main changes, says it covers only the simulation's randomness, and gives the data confidence rating as a heuristic with its weakest factors |
+| 27 | What else would that technology affect? | Repeats the findings on shared people, roles, and work that waits on other work, with their intervals |

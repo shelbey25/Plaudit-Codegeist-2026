@@ -139,7 +139,7 @@ export async function runStep(deps: RunDeps, message: SimulationMessage): Promis
       run.sensitivity = [...(run.sensitivity ?? []), sensitivityParameter(step.key, model, run.config, run.baseline, run.technology)];
       break;
     case 'holdout':
-      run.holdout = model.holdout ? validateHoldout(model.holdout, run.config) : null;
+      run.holdout = model.holdout ? validateHoldout(model.holdout, run.config, model) : null;
       break;
     case 'analysis':
       run.results = analyze(model, run.config, run.baseline, run.technology, model.defaults.workSource, {

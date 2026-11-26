@@ -131,6 +131,18 @@ export const operationsSchema = z.object({
   schedule: scheduleSchema.default(DEFAULT_SCHEDULE),
   /** Set when the people figure was taken from the size of the linked Atlassian teams. */
   peopleFrom: z.enum(['teams']).optional(),
+  /** Work that cannot close until other work does, as history shows. Absent in older runs, which simulated none. */
+  dependencies: z.object({ blocked: z.boolean(), children: z.boolean() }).optional(),
+  /**
+   * The team split into the roles found in history, each doing only its own statuses.
+   * When enabled, peopleAvailable is the sum of people. Absent or disabled: one shared team.
+   */
+  roles: z
+    .object({
+      enabled: z.boolean(),
+      people: z.record(z.string().regex(/^role-\d{1,2}$/), z.number().int().min(0).max(1000)),
+    })
+    .optional(),
 });
 export type OperationsConfig = z.infer<typeof operationsSchema>;
 
@@ -186,6 +198,12 @@ export interface SimulationSetup {
   warnings: string[];
   /** Whether this history can be simulated. */
   readiness: SimulationReadiness;
+  /** Blocked work, parent items, and roles found in history. Absent for imports made before they were read. */
+  dependencies?: {
+    blocked: { share: number; cases: number; heldHours: number | null; respected: number | null };
+    children: { share: number; cases: number; heldHours: number | null; respected: number | null };
+    roles: { id: string; states: string[]; people: number; share: number; suggested: number; shared: boolean }[];
+  };
   /** Built from sample history Plaudit generated. */
   sample?: boolean;
 }
@@ -198,6 +216,98 @@ export interface Spread {
   p5: number;
   p50: number;
   p95: number;
+  /** Standard deviation across runs; its square is the variance. Absent in runs saved before it was kept. */
+  sd?: number;
+  /** Runs with a value. */
+  n?: number;
+  /**
+   * 95% confidence interval for the mean, from Student's t. It measures the
+   * simulation's own randomness given the inputs, not whether the inputs are right.
+   */
+  ci95?: [number, number];
+}
+
+/** hours is elapsed time, shown in hours or days; workHours is an amount of work, always in hours. */
+export type PrecisionUnit = 'hours' | 'workHours' | 'money' | 'points' | 'count';
+
+/** How precisely the runs pin down one change, technology minus baseline, paired run by run. */
+export interface PrecisionRow {
+  label: string;
+  unit: PrecisionUnit;
+  change: Spread;
+  /** Runs where the change went the better way, as a share with its 95% Wilson interval. */
+  improved: { share: number; low: number; high: number };
+  /** Half the 95% interval as a share of the mean change. Null when the mean change is zero. */
+  relativeHalfWidth: number | null;
+  /** Runs needed for the interval to be within 5% of the mean either way. Null when the mean change is zero. */
+  runsForFivePercent: number | null;
+}
+
+export type FactorLevel = 'good' | 'fair' | 'poor';
+export interface ConfidenceFactor {
+  label: string;
+  level: FactorLevel;
+  detail: string;
+}
+
+export interface ConfidenceReport {
+  runs: number;
+  precision: PrecisionRow[];
+  /** 95% Wilson interval for the share of runs meeting every criterion. Null without criteria. */
+  successInterval: [number, number] | null;
+  /** 95% Wilson interval for the share of runs with a positive annual net benefit. */
+  positiveInterval: [number, number];
+  /** A heuristic summary of the data and inputs, never a probability. */
+  data: { level: 'high' | 'medium' | 'low'; factors: ConfidenceFactor[] };
+  notes: string[];
+}
+
+/** People who do the same statuses, found in history, and what the technology changes for them. */
+export interface RoleResult {
+  id: string;
+  /** Group A, Group B, and so on, or Shared for people who work across groups. */
+  label: string;
+  /** Statuses they handle, by name. */
+  states: string[];
+  peopleInHistory: number;
+  /** Null when one shared team was simulated. */
+  peopleSimulated: number | null;
+  /** Their share of moves out of the status the technology acts on. */
+  shareOfTarget: number;
+  handsOnHoursPerMonth: { baseline: Spread; technology: Spread; change: Spread };
+  /** Share of their scheduled time spent busy. Only when roles were simulated separately. */
+  utilization: { baseline: Spread; technology: Spread } | null;
+}
+
+export interface RelationResult {
+  kind: 'blocked' | 'children';
+  /** In history. */
+  share: number;
+  cases: number;
+  outside: number;
+  /** Median hours held up in history. */
+  heldHours: number | null;
+  /** Whether the simulation held these cases until the work they wait on closed. */
+  simulated: boolean;
+  /** Simulated cases a month in this relation. */
+  casesPerMonth: Spread | null;
+  /** Mean hours to resolve these cases. */
+  resolutionHours: { baseline: Spread; technology: Spread; change: Spread } | null;
+  /** In history, the share where the waiting case closed last. */
+  respected?: number | null;
+}
+
+export interface DependencyReport {
+  rolesSimulated: boolean;
+  roles: RoleResult[];
+  /** Other statuses that share people with the one the technology acts on, by share of their moves. */
+  sharedWith: { state: string; share: number }[];
+  relations: RelationResult[];
+  /** Hours a month cases spent ready to close but waiting on other work. Null when none were held. */
+  heldHoursPerMonth: { baseline: Spread; technology: Spread } | null;
+  /** What it might interfere with, in plain sentences. */
+  findings: string[];
+  notes: string[];
 }
 
 export interface ScenarioResult {
@@ -315,6 +425,10 @@ export interface SimulationResults {
   /** Absent for runs saved before new time costs existed. */
   sideEffects?: SideEffectResult[];
   assumptions: { label: string; value: string; source: ValueSource }[];
+  /** Absent for runs saved before they existed. */
+  confidence?: ConfidenceReport;
+  /** Null when the import predates dependency data. Absent for older runs. */
+  dependencies?: DependencyReport | null;
 }
 
 export interface SimulationSummary {

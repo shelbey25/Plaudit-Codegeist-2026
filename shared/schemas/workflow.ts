@@ -92,7 +92,11 @@ export const interactionSchema = z.object({
 export type Interaction = z.infer<typeof interactionSchema>;
 
 /** A relation to another case, by its type name only, such as "blocks" or "is duplicated by". */
-export const caseLinkSchema = z.object({ label: z.string().min(1).max(120) });
+export const caseLinkSchema = z.object({
+  label: z.string().min(1).max(120),
+  /** The case at the other end, by its ID in the source system. Absent on records imported before it was kept. */
+  targetCaseId: z.string().min(1).max(64).optional(),
+});
 
 /** A service target the source system tracked, such as time to first response. */
 export const serviceTargetSchema = z.object({
@@ -136,6 +140,8 @@ export const workflowCaseSchema = z.object({
   work: z.array(workEntrySchema).max(MAX_ENTRIES_PER_CASE).optional(),
   interactions: z.array(interactionSchema).max(MAX_ENTRIES_PER_CASE).optional(),
   links: z.array(caseLinkSchema).max(MAX_ENTRIES_PER_CASE).optional(),
+  /** The case this one is part of, such as a larger piece of work it was split from. */
+  parentCaseId: z.string().min(1).max(64).nullable().optional(),
   serviceTargets: z.array(serviceTargetSchema).max(20).optional(),
   /** True when entries beyond MAX_ENTRIES_PER_CASE, or beyond what the source returned, were left out. */
   entriesTruncated: z.boolean().optional(),

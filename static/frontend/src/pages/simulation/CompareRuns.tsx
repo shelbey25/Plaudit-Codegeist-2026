@@ -64,6 +64,12 @@ export function compareRows(a: SimulationRunView, b: SimulationRunView, setup: S
     input('Extra time when it fails', (r) => `${t(r).recoveryMinutes} min`),
     input('Technology costs', (r) => `${formatMoney(t(r).implementationCost)} once, ${formatMoney(t(r).monthlyCost)} a month, ${formatMoney(t(r).costPerCase)} a case`),
     input('People', (r) => String(o(r).peopleAvailable)),
+    input('Roles', (r) => (o(r).roles?.enabled ? Object.entries(o(r).roles!.people).map(([id, n]) => `${id.replace('role-', 'role ')}: ${n}`).join(', ') : 'One shared team')),
+    input('Work that waits', (r) => {
+      const d = o(r).dependencies;
+      if (!d) return 'Not held';
+      return [d.blocked ? 'blocked work held' : null, d.children ? 'larger items held' : null].filter(Boolean).join(', ') || 'Not held';
+    }),
     input('Working hours', (r) => describeSchedule(scheduleOf(r.config))),
     input('Hands-on minutes per visit', hands),
     input('Workload change', (r) => signedPct(o(r).workloadChange)),
@@ -81,6 +87,11 @@ export function compareRows(a: SimulationRunView, b: SimulationRunView, setup: S
     outcome('Hands-on hours a month added by new time', (r) => String(Math.round((res(r).sideEffects ?? []).reduce((sum, e) => sum + (e.hoursPerMonth?.mean ?? 0), 0)))),
     outcome('Annual net benefit', (r) => formatMoney(res(r).financial.annualNetBenefit.mean), (r) => res(r).financial.annualNetBenefit.mean, signedMoney),
     outcome('Annual net benefit, 90% of runs', (r) => `${formatMoney(res(r).financial.annualNetBenefit.p5)} to ${formatMoney(res(r).financial.annualNetBenefit.p95)}`),
+    outcome('Annual net benefit, 95% confidence interval', (r) => {
+      const ci = res(r).financial.annualNetBenefit.ci95;
+      return ci ? `${formatMoney(ci[0])} to ${formatMoney(ci[1])}` : 'Not calculated';
+    }),
+    outcome('Data confidence, heuristic', (r) => ({ high: 'High', medium: 'Medium', low: 'Low' })[res(r).confidence?.data.level ?? 'none' as never] ?? 'Not rated'),
     outcome('Payback', (r) => (res(r).financial.paybackMonths === null ? 'Does not pay back' : `${Math.round(res(r).financial.paybackMonths! * 10) / 10} months`)),
     outcome('Meets every success criterion', (r) => (res(r).probabilityOfSuccess === null ? 'No criteria' : formatPercent(res(r).probabilityOfSuccess!))),
     outcome('Baseline against later history, median', (r) => {

@@ -1,0 +1,68 @@
+import Button from '@atlaskit/button/new';
+import SectionMessage from '@atlaskit/section-message';
+import { useId, useState } from 'react';
+import type { TechnologyDraft } from '../../../../../shared/schemas/simulation';
+import { Card } from '../../components/Card';
+import { api, type ApiRequestError } from '../../services/api';
+
+const MAX = 4000;
+
+/**
+ * Fills the simulation form from a description, with Forge LLMs. It fills
+ * inputs only; every figure it chooses is tagged an AI estimate on the form.
+ */
+export function DescribeCard({ projectId, onFilled }: { projectId: string; onFilled: (draft: TechnologyDraft, notes: string[], pagesUsed: string[]) => void }) {
+  const [text, setText] = useState('');
+  const [useConfluence, setUseConfluence] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const id = useId();
+  const tooShort = text.trim().length < 10;
+
+  const fill = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await api.describe(projectId, text.trim(), useConfluence);
+      onFilled(result.draft, result.notes, result.pagesUsed);
+    } catch (cause) {
+      setError((cause as ApiRequestError).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card title="Describe it" subtitle="Describe the technology in your own words, or paste what the vendor says. AI fills in the simulation, and you check every figure before it runs.">
+      <div className="field">
+        <label htmlFor={id}>What it does</label>
+        <textarea
+          id={id}
+          className="text-area"
+          value={text}
+          maxLength={MAX}
+          rows={4}
+          placeholder="For example: an AI receptionist that answers calls, books appointments, and passes anything unusual to a person. About $900 a month."
+          onChange={(e) => setText(e.target.value)}
+        />
+        <span className="field-hint">{`${text.length.toLocaleString('en-US')} of ${MAX.toLocaleString('en-US')} characters.`}</span>
+      </div>
+      <label className="schedule-toggle describe-option">
+        <input type="checkbox" checked={useConfluence} onChange={(e) => setUseConfluence(e.target.checked)} /> Also read Confluence pages linked to this project, as you can see them
+      </label>
+      {error && (
+        <SectionMessage appearance="warning" title="It could not be filled in">
+          <p>{error}</p>
+        </SectionMessage>
+      )}
+      <div className="actions">
+        <Button appearance="primary" isDisabled={tooShort} isLoading={busy} onClick={() => void fill()}>
+          Fill in with AI
+        </Button>
+      </div>
+      <p className="muted list-hint">
+        Uses Forge LLMs, Claude models hosted by Atlassian. Your description stays on Atlassian and is saved with the draft. Each fill is billed to the app's Forge account, about one cent.
+      </p>
+    </Card>
+  );
+}

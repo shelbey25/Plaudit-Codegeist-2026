@@ -205,7 +205,15 @@ describe('work, conversations, links, and service fields', () => {
   it('reads each link from this side, and skips broken ones', () => {
     const type = { name: 'Blocks', inward: 'is blocked by', outward: 'blocks' };
     const c = bundleOf({ issuelinks: [{ type, outwardIssue: { id: '2' } }, { type, inwardIssue: { id: '3' } }, { type }, 'junk', null] });
-    expect(c.links).toEqual([{ label: 'blocks' }, { label: 'is blocked by' }]);
+    expect(c.links).toEqual([{ label: 'blocks', targetCaseId: '2' }, { label: 'is blocked by', targetCaseId: '3' }]);
+  });
+
+  it('keeps the parent, and refuses IDs that are not plain identifiers', () => {
+    expect(bundleOf({ parent: { id: 77 } }).parentCaseId).toBe('77');
+    expect(bundleOf({}).parentCaseId).toBeNull();
+    expect(bundleOf({ parent: { id: '1/../2' } }).parentCaseId).toBeNull();
+    const type = { name: 'Blocks', inward: 'is blocked by', outward: 'blocks' };
+    expect(bundleOf({ issuelinks: [{ type, inwardIssue: { id: 'x'.repeat(65) } }] }).links).toEqual([{ label: 'is blocked by' }]);
   });
 
   it('keeps the resolution, components, and Service Management values', () => {

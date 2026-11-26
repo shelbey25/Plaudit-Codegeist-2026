@@ -11,6 +11,8 @@ import { SourceTag } from '../../components/SourceTag';
 import { formatCount, formatDuration, formatMoney } from '../../utils/format';
 import { DAY_NAMES, describeEffect, describeSchedule, neededPeople as peopleNeeded, openMinutesPerWeek, scheduleOf } from './inputs';
 import { SideEffectsCard } from './SideEffects';
+import { TeamStructure } from './TeamStructure';
+import { roleLabels } from '../../../../../shared/roles';
 import { useOrganizationContext } from '../../services/organization';
 
 const CATEGORIES = [
@@ -157,6 +159,12 @@ export function SimulationForm({ projectId, setup, initial, initialName, draft, 
 
       <Card title="3. Team and workload" subtitle="Hands-on time is the time a person actively works on a visit. Plaudit cannot see it in Jira unless time is logged, so check these figures.">
         <div className="form-grid">
+          {o.roles?.enabled ? (
+            <div className="field">
+              <span className="field-label">{schedule.enabled ? 'People working during working hours' : 'People available at any moment'}</span>
+              <p>{formatCount(o.peopleAvailable)}, split into roles below</p>
+            </div>
+          ) : (
           <NumberField
             label={schedule.enabled ? 'People working during working hours' : 'People available at any moment'}
             value={o.peopleAvailable}
@@ -193,9 +201,11 @@ export function SimulationForm({ projectId, setup, initial, initialName, draft, 
               </>
             }
           />
+          )}
           <NumberField label="Workload change" value={o.workloadChange} onChange={(v) => set.ops({ workloadChange: v })} percent min={-0.9} max={5} hint={`Observed ${setup.observed.arrivalsPerDay.toFixed(1)} new cases a day`} />
           <NumberField label="Resolution target" value={o.resolutionTargetHours} onChange={(v) => set.ops({ resolutionTargetHours: v })} suffix="hours" min={0.25} hint="For the share resolved in time" />
         </div>
+        <TeamStructure setup={setup} operations={o} onChange={(next) => set.ops(next)} />
         <fieldset className="schedule">
           <legend className="visually-hidden">Working hours</legend>
           <label className="schedule-toggle">
@@ -348,7 +358,10 @@ function Review({ name, config, setup, draft, onBack, onRun, busy }: { name: str
     ['Handles, gets right', `${pct(t.adoptionRate)} of cases, ${pct(t.successRate)} correct, ${t.techMinutes} min each`, ai('adoptionRate', 'successRate', 'techMinutes')],
     ['Time it removes', `${t.mode === 'assist' ? `${pct(t.humanTimeSaved)} of hands-on time, ` : ''}${pct(t.waitingReduction)} of waiting`, ai(...(t.mode === 'assist' ? (['humanTimeSaved'] as const) : []), 'waitingReduction')],
     ['People check', `${pct(t.reviewRate)} of outputs, ${t.reviewMinutes} min each; failures cost ${t.recoveryMinutes} min extra`, ai('reviewRate', 'reviewMinutes', 'recoveryMinutes')],
-    ['Team', schedule.enabled ? `${o.peopleAvailable} people working ${describeSchedule(schedule)}` : `${o.peopleAvailable} people available at any moment`],
+    ['Team', `${schedule.enabled ? `${o.peopleAvailable} people working ${describeSchedule(schedule)}` : `${o.peopleAvailable} people available at any moment`}${o.roles?.enabled && setup.dependencies ? `, in roles: ${setup.dependencies.roles.map((r) => `${roleLabels(setup.dependencies!.roles)[r.id]} ${o.roles!.people[r.id] ?? 0}`).join(', ')}` : ''}`],
+    ...(setup.dependencies && (setup.dependencies.blocked.cases > 0 || setup.dependencies.children.cases > 0)
+      ? [['Waiting work', `${o.dependencies?.blocked ? 'Blocked work waits' : 'Blocked work does not wait'} for what it waits on; ${o.dependencies?.children ? 'larger items wait' : 'larger items do not wait'} for their parts`] as [string, string]]
+      : []),
     ['Workload', `${(setup.observed.arrivalsPerDay * (1 + o.workloadChange)).toFixed(1)} new cases a day`],
     ['Costs', `${formatMoney(o.hourlyCost)} an hour; ${formatMoney(t.implementationCost)} to implement; ${formatMoney(t.monthlyCost)} a month; ${formatMoney(t.costPerCase)} a case`, ai('implementationCost', 'monthlyCost', 'costPerCase')],
     ...(t.sideEffects ?? []).map((effect, i): [string, string, boolean] => [`New time: ${effect.label}`, describeEffect(effect, stateName, o.peopleAvailable), ai(`sideEffects.${i}`)]),

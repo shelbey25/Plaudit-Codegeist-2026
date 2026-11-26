@@ -22,7 +22,8 @@ interface Props<R> {
   rows: R[];
   rowKey: (row: R, index: number) => string;
   /** How narrow the card gets before rows turn into labelled lists. */
-  stack: 'wide' | 'medium' | 'never';
+  /** When rows become stacked cards: xwide below 1000px of table width, wide below 660px, medium below 460px. */
+  stack: 'xwide' | 'wide' | 'medium' | 'never';
   initialSort?: { key: string; descending: boolean };
   pageSize?: number;
   empty?: ReactNode;

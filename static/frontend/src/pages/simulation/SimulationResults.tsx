@@ -5,6 +5,8 @@ import { DataTable } from '../../components/DataTable';
 import { SourceTag } from '../../components/SourceTag';
 import { formatHours, formatMoney, formatPercent } from '../../utils/format';
 import { SensitivityCard } from './Sensitivity';
+import { ConfidenceCard } from './Confidence';
+import { DependenciesCard } from './Dependencies';
 
 const VERDICT = {
   proceed_to_pilot: { title: 'Recommendation: proceed to a controlled pilot', appearance: 'success' },
@@ -189,6 +191,10 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
           />
         </Card>
       )}
+
+      {r.dependencies && <DependenciesCard report={r.dependencies} />}
+
+      {r.confidence && <ConfidenceCard confidence={r.confidence} probabilityOfSuccess={r.probabilityOfSuccess} />}
 
       {r.sensitivity && r.sensitivity.parameters.length > 0 && <SensitivityCard sensitivity={r.sensitivity} savingsRealization={run.config.operations.savingsRealization} />}
 

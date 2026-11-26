@@ -132,12 +132,16 @@ Depends on: M5. Spec: FR-018 to FR-021, Pages 4 to 6.
 |---|---|---|---|
 | 7a | Continuous monitoring and scheduled reconciliation (FR-002) | M1 | [ ] |
 | 7b | Monte Carlo intervals, sensitivity, break-even (FR-017, FR-022) | M6 | [x] intervals from 100 runs; seven inputs varied one at a time with interpolated break-even |
-| 7c | Chronological backtest and data confidence (FR-023, FR-024) | M4 | [~] held-out check on the last third of history; no data confidence score yet |
+| 7c | Chronological backtest and data confidence (FR-023, FR-024) | M4 | [x] held-out check on the last third of history; data confidence rating in every result (7j) |
 | 7d | Historical task replay with measured latency (FR-011, FR-012) | M5, G2 | [ ] |
 | 7e | Rovo agent "Plaudit Analyst", read-only actions (§5). Built over observations and deployed (development 2.1.0). Still to do: test in Rovo chat with imported data; add simulation-result actions after M6, and update the prompt rule that says no simulation exists | M6 | [~] reads observations and saved simulations, drafts technology profiles; test in Rovo chat, including the confirmation for the draft action |
 | 7f | Organizational context from Teamwork Graph: linked teams and size, goals, linked pull requests and deployments | M4 | [x] live per viewer, nothing stored; deployed in 3.0.0; to verify on the demo site with a linked team and goals |
 | 7g | Sample history for sites without any, and readiness to simulate explained with counts (FR-006 fallback) | M6 | [x] real import over invented data, labelled in app, runs, and chat; replaced by the next import. Configurable distributions for real but thin history are still to do |
 | 7h | Overview redesigned to answer first: summary, readiness and Create simulation, four tiles, sections, details on request (spec §13 Page 1) | M3 | [x] includes existing simulations on the Overview |
+| 7i | Dependencies and roles: link targets and parents imported; blocked work, parent items, and roles found in history and simulated; "What else it touches" report | M6 | [x] holds default on only where history respects them |
+| 7j | Variance and confidence: SD, 95% t intervals, Wilson intervals, runs for ±5%, and the FR-024 data confidence rating | M6 | [x] closes the data confidence part of 7c |
+| 7k | "Describe it": fill the simulation form from a description with Forge LLMs | M5 | [x] Sonnet 5.5 through a forced function call; saved as a draft with AI estimates labelled; major version for the llm module |
+| 7l | Confluence pages linked to the project as context for "Describe it" | M4 | [~] titles of pages linked from the 25 newest work items, through Jira remote links; page content would need Confluence scopes and a Confluence install |
 
 ## M8: Hardening and submission (P0)
 

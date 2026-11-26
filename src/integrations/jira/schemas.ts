@@ -58,6 +58,7 @@ export const jiraIssueSchema = z.object({
     assignee: userSchema.nullish(),
     timespent: z.number().nullish(),
     labels: z.array(z.string()).nullish(),
+    parent: z.object({ id: z.union([z.string(), z.number()]).transform(String) }).nullish(),
     /** Read only to tell whether a comment came from the person who raised the issue. Never stored. */
     reporter: userSchema.nullish(),
     components: z.array(z.object({ name: z.string() })).nullish(),
@@ -78,6 +79,14 @@ export interface SlaCycle {
   completed: boolean;
 }
 export type JiraIssue = z.infer<typeof jiraIssueSchema> & { service?: ServiceFields };
+
+/** Remote links on an issue. Only what is needed to recognise a Confluence page and name it. */
+const remoteLinkSchema = z.object({
+  application: z.object({ type: z.string().nullish(), name: z.string().nullish() }).nullish(),
+  object: z.object({ url: z.string().nullish(), title: z.string().nullish() }).nullish(),
+});
+export const remoteLinksSchema = z.array(remoteLinkSchema.nullable().catch(null));
+export type RemoteLink = z.infer<typeof remoteLinkSchema>;
 
 /** Field catalog entries. Only the schema says which fields are Service Management ones. */
 export const fieldListSchema = z.array(

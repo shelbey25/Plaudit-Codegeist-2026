@@ -14,6 +14,7 @@ export type ErrorCode =
   | 'JIRA_RATE_LIMITED'
   | 'JIRA_UNAVAILABLE'
   | 'JIRA_RESPONSE_INVALID'
+  | 'AI_UNAVAILABLE'
   | 'INTERNAL';
 
 export interface ApiError {

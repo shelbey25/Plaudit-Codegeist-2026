@@ -225,6 +225,14 @@ html, body { background: var(--ds-surface, #ffffff); color: var(--pl-ink); }
 .assumptions li { display: flex; gap: 8px; align-items: baseline; }
 .assumptions .source-tag, .field-hint .source-tag { flex: none; }
 .limitations { margin-top: 4px; }
+.text-area { box-sizing: border-box; width: 100%; min-height: 96px; resize: vertical; padding: 8px 10px; font: inherit; color: var(--pl-ink); background: var(--ds-background-input, #ffffff); border: 1px solid var(--ds-border-input, #8c8f97); border-radius: 4px; }
+.text-area:focus-visible { outline: 2px solid var(--ds-border-focused, #4688ec); outline-offset: 0; border-color: transparent; }
+.text-area::placeholder { color: var(--ds-text-subtlest, #6b6e76); }
+.describe-option { margin: 12px 0; font-weight: 400; }
+.factors { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.factors li { display: flex; gap: 10px; align-items: baseline; }
+.factor-level { flex: 0 0 52px; }
+.confidence-head { display: flex; gap: 8px; align-items: center; }
 .better { color: var(--ds-text-success, #4c6b1f); font-weight: 600; }
 .worse { color: var(--ds-text-danger, #ae2e24); font-weight: 600; }
 .compare-value { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; }
@@ -244,6 +252,21 @@ html, body { background: var(--ds-surface, #ffffff); color: var(--pl-ink); }
   .review dd { margin-bottom: 8px; }
 }
 /* Sized by the card or app, not the window: Jira's sidebar and the Rovo panel take space too. */
+@container table (max-width: 1000px) {
+  .stack-xwide .table-sort { display: flex; }
+  .stack-xwide .data-table, .stack-xwide .data-table tbody { display: block; }
+  .stack-xwide .data-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .stack-xwide .data-table tr { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); column-gap: 28px; padding: 10px 0; border-bottom: 1px solid var(--ds-border, #e4e6ea); }
+  .stack-xwide .data-table td, .stack-xwide .data-table td.numeric { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 3px 0; border: 0; text-align: right; white-space: normal; }
+  .stack-xwide .data-table td::before { content: attr(data-label); flex: 0 0 auto; max-width: 45%; text-align: left; color: var(--pl-ink-2); }
+  .stack-xwide .data-table td[data-primary] { grid-column: 1 / -1; justify-content: flex-start; text-align: left; }
+  .stack-xwide .data-table td[data-primary]::before { flex-basis: 52px; }
+  .stack-xwide .data-table td[data-heading] { grid-column: 1 / -1; font-weight: 600; justify-content: flex-start; text-align: left; padding-bottom: 4px; }
+  .stack-xwide .data-table td[data-heading]::before { display: none; }
+  .stack-xwide .data-table td[data-nowrap], .stack-xwide .data-table td[data-nowrap] .link-button { white-space: normal; overflow-wrap: anywhere; }
+  .stack-xwide .cell-value { min-width: 0; }
+}
+
 @container table (max-width: 660px) {
   .stack-wide .table-sort { display: flex; }
   .stack-wide .data-table, .stack-wide .data-table tbody { display: block; }

@@ -117,7 +117,7 @@ describe('module boundaries', () => {
     expect(read('src/sample/sampleHistory.ts')).not.toContain("'@forge/");
   });
   it('confines Forge SDK imports to adapters and the entry point', () => {
-    const allowed = ['src/index.ts', 'src/integrations/jira/forgeTransport.ts', 'src/integrations/graph/forgeGraph.ts', 'src/storage/forgeKv.ts'];
+    const allowed = ['src/index.ts', 'src/integrations/jira/forgeTransport.ts', 'src/integrations/graph/forgeGraph.ts', 'src/integrations/llm/forgeLlm.ts', 'src/storage/forgeKv.ts'];
     for (const file of sources('src')) {
       if (!allowed.includes(file)) expect(read(file), file).not.toContain("'@forge/");
     }

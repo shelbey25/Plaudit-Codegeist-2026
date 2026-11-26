@@ -93,6 +93,31 @@ If the agent says nothing after you confirm, open the Simulate tab anyway; the d
 
 Teamwork Graph is in Preview. If the panel reports it could not be read, the rest of Plaudit is unaffected.
 
+### Describe it
+
+On the Simulate tab, **Describe it** takes a description in your own words, or what a vendor says, and **Fill in with AI** opens the form with every figure filled in. Figures the AI chose are tagged AI estimate until you change them; a note above the form lists anything it left out and the Confluence pages it read. With **Also read Confluence pages linked to this project**, it also reads the titles of Confluence pages linked to your 25 newest work items, as you can see them.
+
+It fills in inputs only. It never predicts results, and nothing runs until you review and run it. Each fill uses Forge LLMs, billed to the app's Forge account at about one cent.
+
+To test it: describe "an AI receptionist that answers calls and books appointments, about $900 a month", fill it in, and check that Triage is the activity, that new time such as complaints appears under **2. New time it adds**, and that the figures are tagged.
+
+### Roles and work that waits on other work
+
+Under **3. Team and workload**, Plaudit shows what history revealed:
+
+- **Roles.** Groups of people who move work out of different statuses, such as a front desk and a back office, plus anyone who works across them. With **Split the team into the roles found in history** on, each group does only its own statuses. Change any group's size; the team total follows.
+- **Blocked work** and **larger items with parts.** Each can be held until what it waits on closes. They are on only where history shows the waiting really happened, which the hint states.
+
+After a run, **What else it touches** lists what the change could interfere with: the people who share the step it changes and what they gain or lose in hands-on hours and busy time, and how much sooner or later blocked work and larger items close. Each figure has a 95% confidence interval.
+
+To test it: load sample history, create a simulation on **Triage**, and run it. The front desk should get time back, the back office should barely change, and blocked work should close sooner. Then switch roles off and run again: the role figures become a split of one shared team, and **Compare** shows the difference.
+
+### How sure the results are
+
+**How sure these results are** gives, for each main change: the average, its 95% confidence interval, the standard deviation, the range of 90% of runs, and the share of runs where it improved, with its own interval. **Variance and standard error** adds the variance, the standard error, and how many runs would pin the average to within 5%. Below it, **Data confidence** rates the history and inputs as high, medium, or low from seven factors. It is a heuristic, not a probability, and cannot be high until a pilot measures the technology.
+
+The confidence intervals narrow with more runs; they do not say whether the inputs are right. For that, use **What the result depends on**.
+
 ### Comparing two simulations
 
 With two finished simulations, select **Compare** next to **New simulation**. Choose the first and second runs. Inputs show Same or Changed. Outcomes show the second minus the first.

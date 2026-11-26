@@ -11,6 +11,7 @@ import { api, type ApiRequestError } from '../services/api';
 import { formatDateTime } from '../utils/format';
 import { CompareRuns } from './simulation/CompareRuns';
 import { DraftsCard } from './simulation/Drafts';
+import { DescribeCard } from './simulation/DescribeCard';
 import { DEFAULT_SCHEDULE } from './simulation/inputs';
 import { SimulationForm } from './simulation/SimulationForm';
 import { SimulationResults } from './simulation/SimulationResults';
@@ -43,6 +44,8 @@ export function SimulatePage({
   const [view, setView] = useState<View>({ kind: 'list' });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** What the AI said about the draft it just filled in, shown above the form. */
+  const [filled, setFilled] = useState<{ notes: string[]; pagesUsed: string[] } | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -74,6 +77,11 @@ export function SimulatePage({
     return { ...d, operations: { ...d.operations, schedule: d.operations.schedule ?? DEFAULT_SCHEDULE }, technology: { ...d.technology, targetStateId: d.technology.targetStateId ?? '' } } as SimulationConfig;
   };
   const finished = runs?.filter((r) => r.status === 'completed').length ?? 0;
+  /** Opens the form on a draft, so its AI estimates stay tagged until changed. */
+  const openDraft = (draft: TechnologyDraft) => {
+    const base = fresh()!;
+    setView({ kind: 'form', config: { ...base, technology: { ...base.technology, ...draft.technology, targetStateId: draft.technology.targetStateId ?? base.technology.targetStateId } }, name: draft.technology.name, origin: { draft, draftId: draft.id } });
+  };
   // Older setups have no readiness; their runs fail with the same explanation instead.
   const ready = setup !== null && setup.readiness?.ready !== false;
 
@@ -139,13 +147,40 @@ export function SimulatePage({
         </Card>
       )}
 
+      {view.kind === 'list' && ready && (
+        <DescribeCard
+          projectId={projectId}
+          onFilled={(draft, notes, pagesUsed) => {
+            setFilled({ notes, pagesUsed });
+            void refresh();
+            openDraft(draft);
+          }}
+        />
+      )}
+
+      {view.kind === 'form' && filled && (
+        <SectionMessage appearance="discovery" title="Filled in by AI from your description">
+          <p>
+            Every figure it chose is tagged AI estimate. Check each one, change what you know better, then review and run.
+            {filled.pagesUsed.length > 0 ? ` It also read: ${filled.pagesUsed.join(', ')}.` : ''}
+          </p>
+          {filled.notes.length > 0 && (
+            <ul className="limitations">
+              {filled.notes.map((note) => (
+                <li key={note}>{note}</li>
+              ))}
+            </ul>
+          )}
+        </SectionMessage>
+      )}
+
       {view.kind === 'list' && setup && drafts.length > 0 && (
         <DraftsCard
           drafts={drafts}
           setup={setup}
           onReview={(draft) => {
-            const base = fresh()!;
-            setView({ kind: 'form', config: { ...base, technology: { ...base.technology, ...draft.technology, targetStateId: draft.technology.targetStateId ?? base.technology.targetStateId } }, name: draft.technology.name, origin: { draft, draftId: draft.id } });
+            setFilled(null);
+            openDraft(draft);
           }}
           onDelete={async (draft) => {
             try {
@@ -168,7 +203,10 @@ export function SimulatePage({
           initialName={view.name}
           draft={view.origin?.draft}
           busy={busy}
-          onCancel={() => setView({ kind: 'list' })}
+          onCancel={() => {
+            setFilled(null);
+            setView({ kind: 'list' });
+          }}
           onSubmit={async (name, config) => {
             setBusy(true);
             setError(null);

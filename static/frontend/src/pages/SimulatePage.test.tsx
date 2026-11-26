@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ScenarioResult, SensitivityResult, SimulationRunView, SimulationSetup, Spread, TechnologyDraft } from '../../../../shared/schemas/simulation';
+import type { ScenarioResult, SensitivityResult, SimulationConfig, SimulationRunView, SimulationSetup, Spread, TechnologyDraft } from '../../../../shared/schemas/simulation';
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock('@forge/bridge', () => ({ invoke, router: { open: vi.fn() }, view: { theme: { enable: vi.fn() } }, rovo: { isEnabled: vi.fn(async () => false), open: vi.fn() } }));
@@ -484,5 +484,164 @@ describe('team size and goals from Atlassian', () => {
     await userEvent.type(people, '5');
     expect(screen.getByRole('button', { name: 'Use 8' })).toBeTruthy();
     expect(screen.queryByText(/Using the 8 members/)).toBeNull();
+  });
+});
+
+describe('roles and work that waits', () => {
+  const withRoles: SimulationSetup = {
+    ...setup,
+    defaults: { ...setup.defaults, operations: { ...setup.defaults.operations, peopleAvailable: 3, roles: { enabled: true, people: { 'role-1': 2, 'role-2': 1 } }, dependencies: { blocked: true, children: false } } },
+    dependencies: {
+      blocked: { share: 0.05, cases: 30, heldHours: 4.2, respected: 0.95 },
+      children: { share: 0.08, cases: 40, heldHours: 30, respected: 0.5 },
+      roles: [
+        { id: 'role-1', states: ['Waiting for support'], people: 3, share: 0.6, suggested: 2, shared: false },
+        { id: 'role-2', states: ['Waiting for support', 'In progress'], people: 1, share: 0.4, suggested: 1, shared: true },
+      ],
+    },
+  };
+
+  it('splits the team into roles, keeps the total in step, and holds what history supports', async () => {
+    respond({ getSimulationSetup: withRoles, listSimulations: [], startSimulation: run('queued'), getSimulation: run('running') });
+    draw();
+    await userEvent.click(await screen.findByRole('button', { name: 'New simulation' }));
+    expect(screen.getByText('3, split into roles below')).toBeTruthy();
+    const groupA = screen.getByLabelText('Group A: Waiting for support');
+    await userEvent.clear(groupA);
+    await userEvent.type(groupA, '4');
+    expect(screen.getByText('5 people in all.')).toBeTruthy();
+    expect(screen.getByText(/5% of work items were blocked by another, typically 4.2 h.*95% of them closed after/)).toBeTruthy();
+    expect((screen.getByLabelText(/Hold blocked work/) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText(/Hold larger items/) as HTMLInputElement).checked).toBe(false);
+    await userEvent.click(screen.getByRole('button', { name: 'Review inputs' }));
+    expect(screen.getByText(/5 people available at any moment, in roles: Group A 4, Shared 1/)).toBeTruthy();
+    expect(screen.getByText(/Blocked work waits for what it waits on; larger items do not wait/)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Run simulation' }));
+    const [sent] = calls('startSimulation') as { config: SimulationConfig }[];
+    expect(sent!.config.operations).toMatchObject({ peopleAvailable: 5, roles: { enabled: true, people: { 'role-1': 4, 'role-2': 1 } }, dependencies: { blocked: true, children: false } });
+  });
+
+  it('goes back to one shared team when roles are switched off', async () => {
+    respond({ getSimulationSetup: withRoles, listSimulations: [] });
+    draw();
+    await userEvent.click(await screen.findByRole('button', { name: 'New simulation' }));
+    await userEvent.click(screen.getByLabelText('Split the team into the roles found in history'));
+    expect(screen.getByLabelText('People available at any moment')).toBeTruthy();
+    expect(screen.queryByLabelText('Group A: Waiting for support')).toBeNull();
+  });
+
+  it('asks for a new import when the setup predates roles', async () => {
+    respond({ getSimulationSetup: setup, listSimulations: [] });
+    draw();
+    await userEvent.click(await screen.findByRole('button', { name: 'New simulation' }));
+    expect(screen.getByText(/Import again to find roles and work that waits on other work/)).toBeTruthy();
+  });
+});
+
+describe('how sure the results are, and what else they touch', () => {
+  const sp = (mean: number, low: number, high: number, sd = 1): Spread => ({ mean, p5: low * 2, p50: mean, p95: high * 2, sd, n: 100, ci95: [low, high] });
+  const withReports: SimulationRunView['results'] = {
+    ...results!,
+    confidence: {
+      runs: 100,
+      precision: [
+        { label: 'Median resolution time', unit: 'hours', change: sp(-2.4, -2.5, -2.2, 0.9), improved: { share: 1, low: 0.96, high: 1 }, relativeHalfWidth: 0.08, runsForFivePercent: 231 },
+        { label: 'Hands-on hours a month', unit: 'workHours', change: sp(-93.1, -95, -91, 9.8), improved: { share: 1, low: 0.96, high: 1 }, relativeHalfWidth: 0.02, runsForFivePercent: 100 },
+      ],
+      successInterval: [0.6, 0.78],
+      positiveInterval: [0, 0.04],
+      data: { level: 'medium', factors: [{ label: 'Sample size', level: 'good', detail: '2,745 steps timed.' }, { label: 'Technology figures measured', level: 'fair', detail: 'None yet.' }] },
+      notes: ['The data confidence rating is a heuristic summary of the factors listed. It is not a probability.'],
+    },
+    dependencies: {
+      rolesSimulated: true,
+      roles: [{ id: 'role-1', label: 'Group A', states: ['Triage'], peopleInHistory: 3, peopleSimulated: 1, shareOfTarget: 0.9, handsOnHoursPerMonth: { baseline: sp(27, 26, 28), technology: sp(12, 11, 13), change: sp(-15, -15.5, -14.5) }, utilization: { baseline: sp(0.25, 0.2, 0.3), technology: sp(0.1, 0.08, 0.12) } }],
+      sharedWith: [{ state: 'Waiting for support', share: 1 }],
+      relations: [{ kind: 'blocked', share: 0.05, cases: 30, outside: 0, heldHours: 4, respected: 1, simulated: true, casesPerMonth: sp(10, 9, 11), resolutionHours: { baseline: sp(60, 58, 62), technology: sp(40, 38, 42), change: sp(-20, -21, -19) } }],
+      heldHoursPerMonth: { baseline: sp(437, 400, 470), technology: sp(414, 380, 450) },
+      findings: ['The people who move work out of Triage also make 100% of the moves out of Waiting for support.'],
+      notes: ['Each role was simulated as its own group of people.'],
+    },
+  };
+
+  it('gives intervals, spread, and the share of runs that improved, with variance on request', async () => {
+    respond({ getSimulationSetup: setup, listSimulations: [{ ...run('completed'), config: undefined }], getSimulation: run('completed', { results: withReports, probabilityOfSuccess: undefined } as never) });
+    draw();
+    await userEvent.click(await screen.findByRole('button', { name: 'Triage pilot' }));
+    const card = await screen.findByRole('region', { name: 'How sure these results are' });
+    const table = within(card).getByRole('table', { name: 'Precision of each change' });
+    expect(within(table).getByText('-2.5 h to -2.2 h')).toBeTruthy();
+    // Work stays in hours, never days.
+    expect(within(table).getByText('-93.1 h')).toBeTruthy();
+    expect(within(table).queryByText('Variance')).toBeNull();
+    await userEvent.click(within(card).getByRole('button', { name: 'Variance and standard error' }));
+    expect(within(table).getByText('96.04 h²')).toBeTruthy();
+    expect(within(table).getByText('231')).toBeTruthy();
+    expect(within(card).getByText(/between 0% and 4% \(95% Wilson interval\)/)).toBeTruthy();
+    expect(within(card).getByText('Medium')).toBeTruthy();
+    expect(within(card).getByText(/It is not a probability/, { selector: 'p' })).toBeTruthy();
+  });
+
+  it('lists what it might interfere with, by role and by waiting work', async () => {
+    respond({ getSimulationSetup: setup, listSimulations: [{ ...run('completed'), config: undefined }], getSimulation: run('completed', { results: withReports }) });
+    draw();
+    await userEvent.click(await screen.findByRole('button', { name: 'Triage pilot' }));
+    const card = await screen.findByRole('region', { name: 'What else it touches' });
+    expect(within(card).getByText(/also make 100% of the moves out of Waiting for support/)).toBeTruthy();
+    const roles = within(card).getByRole('table', { name: 'Roles' });
+    expect(within(roles).getByText('-15 (-15.5 to -14.5)')).toBeTruthy();
+    expect(within(roles).getByText('25% to 10%')).toBeTruthy();
+    const waiting = within(card).getByRole('table', { name: 'Work that waits on other work' });
+    expect(within(waiting).getByText('2.5 d to 1.7 d')).toBeTruthy();
+    expect(within(card).getByText(/437 hours a month waiting on other work without the technology, and 414 with it/)).toBeTruthy();
+  });
+
+  it('leaves both out for runs saved before them', async () => {
+    respond({ getSimulationSetup: setup, listSimulations: [{ ...run('completed'), config: undefined }], getSimulation: run('completed', { results }) });
+    draw();
+    await userEvent.click(await screen.findByRole('button', { name: 'Triage pilot' }));
+    await screen.findByText(/^Recommendation:/);
+    expect(screen.queryByRole('region', { name: 'How sure these results are' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'What else it touches' })).toBeNull();
+  });
+});
+
+describe('describe it', () => {
+  it('fills the form from a description, tags what the AI chose, and says what it read', async () => {
+    respond({
+      getSimulationSetup: setup,
+      listSimulations: [],
+      describeTechnology: { draft, notes: ['Left out a new time cost the AI suggested ("Lost"): no such activity.'], pagesUsed: ['How we triage'] },
+    });
+    draw();
+    const box = await screen.findByLabelText('What it does');
+    expect(screen.getByRole('button', { name: 'Fill in with AI' }).hasAttribute('disabled')).toBe(true);
+    await userEvent.type(box, 'Sorts new requests by topic before anyone reads them.');
+    await userEvent.click(screen.getByRole('button', { name: 'Fill in with AI' }));
+    expect(calls('describeTechnology')).toEqual([{ projectId: '10042', description: 'Sorts new requests by topic before anyone reads them.', useConfluence: true }]);
+    expect(await screen.findByText('Filled in by AI from your description')).toBeTruthy();
+    expect(screen.getByText(/It also read: How we triage/)).toBeTruthy();
+    expect(screen.getByText(/Left out a new time cost/)).toBeTruthy();
+    expect(screen.getAllByText('AI estimate').length).toBeGreaterThan(0);
+    expect((screen.getByLabelText('Technology name') as HTMLInputElement).value).toBe('Topic sorter');
+  });
+
+  it('says why it could not fill it in, and keeps the text', async () => {
+    respond({ getSimulationSetup: setup, listSimulations: [], describeTechnology: { ok: false, error: { code: 'AI_UNAVAILABLE', message: 'The AI took too long. Try a shorter description.' } } });
+    draw();
+    const box = await screen.findByLabelText('What it does');
+    await userEvent.type(box, 'A long description of a bot.');
+    await userEvent.click(screen.getByLabelText(/Also read Confluence pages/));
+    await userEvent.click(screen.getByRole('button', { name: 'Fill in with AI' }));
+    expect(await screen.findByText('The AI took too long. Try a shorter description.')).toBeTruthy();
+    expect((box as HTMLTextAreaElement).value).toBe('A long description of a bot.');
+    expect(calls('describeTechnology')[0]).toMatchObject({ useConfluence: false });
+  });
+
+  it('is not offered when the history cannot be simulated', async () => {
+    respond({ getSimulationSetup: { ...setup, readiness: { ready: false, measuredVisits: 0, needed: 5, statusChanges: 0, casesCreated: 3 } }, listSimulations: [] });
+    draw();
+    await screen.findByText(/No work item changed status/);
+    expect(screen.queryByLabelText('What it does')).toBeNull();
   });
 });

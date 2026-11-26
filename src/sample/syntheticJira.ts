@@ -47,6 +47,11 @@ export interface ActivityTruth {
   firstResponseHours: number[];
   slaBreached: number;
   slaCompleted: number;
+  /** Issues with a parent, and issues that are a parent. */
+  children: number;
+  parents: number;
+  /** Issues blocked by another. */
+  blocked: number;
 }
 /** Site-specific IDs, as Jira Service Management would create them. */
 export const SERVICE_FIELDS = { requestType: 'customfield_10010', timeToResolution: 'customfield_10020', timeToFirstResponse: 'customfield_10021' } as const;
@@ -91,6 +96,12 @@ const LABELS = [
 
 const HOUR = 3_600_000;
 
+/** Front desk agents 0 to 3 move work out of the first-line statuses; agents 3 to 8 do the rest. Agent 3 does both. */
+const FRONT_DESK = new Set<string>(['open', 'triage', 'customer']);
+function roleAgent(from: string, k: number): string {
+  return FRONT_DESK.has(from) ? `agent-${k % 4}` : `agent-${3 + (k % 6)}`;
+}
+
 export function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -132,10 +143,11 @@ export function generateProject(options: GenerateOptions): SyntheticProject {
   // Likewise for activity.
   const activityRandom = mulberry32(options.seed ^ 0x2545f491);
   if (options.activity) {
-    truth.activity = { workSecondsByStatus: {}, worklogs: 0, issuesWithWork: 0, comments: 0, requesterComments: 0, links: {}, resolutions: {}, firstResponseHours: [], slaBreached: 0, slaCompleted: 0 };
+    truth.activity = { workSecondsByStatus: {}, worklogs: 0, issuesWithWork: 0, comments: 0, requesterComments: 0, links: {}, resolutions: {}, firstResponseHours: [], slaBreached: 0, slaCompleted: 0, children: 0, parents: 0, blocked: 0 };
   }
   const idFor = (n: number) => (options.idPrefix ? `${options.idPrefix}${n}` : String(20_000 + n));
   const keyPrefix = options.keyPrefix ?? 'DEMO';
+  const wantsBlocker = new Set<number>();
   let worklogId = 900_000;
   let commentId = 700_000;
   let historyId = 50_000;
@@ -190,7 +202,8 @@ export function generateProject(options: GenerateOptions): SyntheticProject {
         resolvedAt = null;
         reopened = true;
       }
-      record(items, author);
+      // With activity, a front desk and a back office move work, sharing one person, so roles can be found.
+      record(items, options.activity ? roleAgent(status, n + histories.length) : author);
       status = to;
       truth.statusChanges += 1;
       return true;
@@ -332,7 +345,8 @@ export function generateProject(options: GenerateOptions): SyntheticProject {
     };
     if (roll < 0.08) link(false, { inward: 'relates to', outward: 'relates to' });
     else if (roll < 0.11) link(false, { inward: 'is duplicated by', outward: 'duplicates' });
-    else if (roll < 0.15) link(true, { inward: 'is blocked by', outward: 'blocks' });
+    // Its blocker is chosen once every issue exists, among those raised just before it.
+    else if (roll < 0.15) wantsBlocker.add(n);
 
     let resolution: { name: string } | null = null;
     if (resolvedAt !== null) {
@@ -375,12 +389,50 @@ export function generateProject(options: GenerateOptions): SyntheticProject {
     };
   }
 
+  if (options.activity) relate(issues, wantsBlocker, truth.activity!, idFor, keyPrefix);
+
   return {
     project: { id: '10042', key: 'DEMO', name: 'IT Support (synthetic)', projectTypeKey: 'service_desk', ...options.project },
     statuses: Object.values(STATUS).map((s) => ({ ...s })),
     issues,
     truth,
   };
+}
+
+/**
+ * Blocked work and parent items, as teams usually record them: a blocker was
+ * raised shortly before the work it holds up and closed first; a parent was
+ * raised before its parts and closed after them. Chosen from the finished
+ * histories, so no random draw is needed and other data stays the same.
+ */
+function relate(issues: SyntheticIssue[], wantsBlocker: Set<number>, t: ActivityTruth, idFor: (n: number) => string, keyPrefix: string): void {
+  const at = (value: unknown) => (typeof value === 'number' ? value : Date.parse(String(value).replace(/([+-]\d{2})(\d{2})$/, '$1:$2')));
+  const items = issues.map((item, i) => ({ n: i + 1, item, created: at(item.issue.fields.created), resolved: item.issue.fields.resolutiondate ? at(item.issue.fields.resolutiondate) : null }));
+  const byCreated = [...items].sort((a, b) => a.created - b.created);
+  const closesBefore = (a: (typeof items)[number], b: (typeof items)[number]) => a.resolved !== null && (b.resolved === null || a.resolved <= b.resolved);
+
+  byCreated.forEach((dependent, k) => {
+    if (!wantsBlocker.has(dependent.n)) return;
+    const blocker = byCreated.slice(Math.max(0, k - 8), k).reverse().find((candidate) => closesBefore(candidate, dependent));
+    if (!blocker) return;
+    const links = (dependent.item.issue.fields.issuelinks as unknown[] | undefined) ?? [];
+    links.push({ id: `b${dependent.n}`, type: { name: 'Blocks', inward: 'is blocked by', outward: 'blocks' }, inwardIssue: { id: idFor(blocker.n), key: `${keyPrefix}-${blocker.n}` } });
+    dependent.item.issue.fields.issuelinks = links;
+    t.links['is blocked by'] = (t.links['is blocked by'] ?? 0) + 1;
+    t.blocked += 1;
+  });
+
+  // Every twentieth issue raised is a parent of up to three raised after it that closed before it.
+  byCreated.forEach((parent, k) => {
+    if (k % 20 !== 19) return;
+    const parts = byCreated.slice(k + 1, k + 12).filter((child) => !child.item.issue.fields.parent && closesBefore(child, parent)).slice(0, 3);
+    if (parts.length === 0) return;
+    t.parents += 1;
+    for (const child of parts) {
+      child.item.issue.fields.parent = { id: idFor(parent.n), key: `${keyPrefix}-${parent.n}` };
+      t.children += 1;
+    }
+  });
 }
 
 /** Jira's field format: milliseconds, and an offset without a colon. */

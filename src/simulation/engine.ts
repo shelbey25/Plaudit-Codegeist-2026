@@ -34,6 +34,47 @@ export interface ReplicationMetrics {
   sideEffectHours: number[];
   /** Cases that took each new step in the measured period. */
   sideEffectCases: number[];
+  /** Per status, in model order: hours of visits begun in the measured period, cut at its end. */
+  stateHours: number[];
+  /** Per status: visits begun in the measured period. */
+  stateVisits: number[];
+  /** Per status: hands-on hours scheduled in the measured period, with new steps under the status they follow. */
+  stateHandsOnHours: number[];
+  /** Per team group (roles in order, or one shared team): hours people were busy in the measured period. */
+  groupBusyHours: number[];
+  /** Per team group: hours its people were scheduled to be available in the measured period. */
+  groupOpenHours: number[];
+  /** Mean hours to resolve cases created in the period that waited on another case. NaN when none resolved. */
+  blockedResolutionHours: number;
+  blockedCases: number;
+  /** Mean hours to resolve cases created in the period that waited on their child cases. NaN when none resolved. */
+  parentResolutionHours: number;
+  parentCases: number;
+  /** Hours cases spent ready to close but waiting for other work, in the measured period. */
+  heldHours: number;
+}
+
+/** People who can do some statuses. A shared team is one group that can do all of them. */
+export interface TeamGroup {
+  size: number;
+  /** By status index in the model. */
+  canDo: boolean[];
+}
+
+/**
+ * One shared team, or the roles found in history when they are switched on.
+ * A status nobody staffed can be done by anyone, so no work is stranded.
+ */
+export function teamPlan(model: WorkflowModel, operations: SimulationConfig['operations']): TeamGroup[] {
+  const roles = model.dependencies?.people.roles ?? [];
+  const everyone = model.states.map(() => true);
+  if (!operations.roles?.enabled || roles.length === 0) return [{ size: operations.peopleAvailable, canDo: everyone }];
+  const groups = roles.map((role) => ({ size: operations.roles!.people[role.id] ?? 0, canDo: model.states.map((s) => role.stateIds.includes(s.id)) }));
+  if (groups.every((g) => g.size === 0)) return [{ size: operations.peopleAvailable, canDo: everyone }];
+  model.states.forEach((_, i) => {
+    if (!groups.some((g) => g.size > 0 && g.canDo[i])) for (const g of groups) g.canDo[i] = true;
+  });
+  return groups;
 }
 
 /** Extra share of hands-on time at a moment: full before the first measured day, then falling evenly to what lasts. */
@@ -76,7 +117,15 @@ export function simulateReplication(
 
   const clock = new Clock(end);
   const calendar = calendarFor(operations.schedule);
-  const team = new Team(clock, operations.peopleAvailable, start, end, calendar);
+  const groups = teamPlan(model, operations);
+  const team = new Team(clock, groups, start, end, calendar);
+  const stateSeconds = model.states.map(() => 0);
+  const stateVisits = model.states.map(() => 0);
+  const stateHandsOn = model.states.map(() => 0);
+  const openVisits = new Map<number, { s: number; at: number }>();
+  let visitIds = 0;
+  let heldSeconds = 0;
+  const measuredOverlap = (from: number, to: number) => Math.max(0, Math.min(to, end) - Math.max(from, start));
 
   let reopens = 0;
   let techCases = 0;
@@ -100,6 +149,64 @@ export function simulateReplication(
     }
   }
 
+  // Which cases wait on which before they can close. Drawn once from arrivals alone, so both scenarios share them.
+  const waitsFor: number[][] = cases.map(() => []);
+  const waiters: (() => void)[][] = cases.map(() => []);
+  const blockedCase = cases.map(() => false);
+  const parentCase = cases.map(() => false);
+  const dependencies = model.dependencies;
+  const holds = operations.dependencies;
+  if (dependencies && holds && (holds.blocked || holds.children)) {
+    const relate = stream(run.seed, replication, -1, STREAM.dependency);
+    /** The latest earlier case that arrived at least lag seconds before case i. */
+    const earlier = (i: number, lag: number): number => {
+      const latest = cases[i]!.arrival - lag;
+      let low = 0;
+      let high = i - 1;
+      let found = -1;
+      while (low <= high) {
+        const mid = (low + high) >> 1;
+        if (cases[mid]!.arrival <= latest) {
+          found = mid;
+          low = mid + 1;
+        } else high = mid - 1;
+      }
+      return found;
+    };
+    /** Whether a waits, directly or through others, on b. An edge that would close a loop is never added. */
+    const reaches = (a: number, b: number): boolean => {
+      const stack = [a];
+      const seen = new Set<number>();
+      while (stack.length > 0) {
+        const x = stack.pop()!;
+        if (x === b) return true;
+        if (seen.has(x)) continue;
+        seen.add(x);
+        stack.push(...waitsFor[x]!);
+      }
+      return false;
+    };
+    for (let i = 0; i < cases.length; i += 1) {
+      // Always draw four, so the draws stay aligned whichever relations are switched on.
+      const [a, b, c, d] = [relate(), relate(), relate(), relate()];
+      if (holds.blocked && dependencies.blocked.lagHours && a < dependencies.blocked.share) {
+        const j = earlier(i, fromQuantiles(dependencies.blocked.lagHours, b) * 3600);
+        // Nothing waits on case i yet, so this cannot close a loop; checked anyway in case that changes.
+        if (j >= 0 && !reaches(j, i)) {
+          waitsFor[i]!.push(j);
+          blockedCase[i] = true;
+        }
+      }
+      if (holds.children && dependencies.children.lagHours && c < dependencies.children.share) {
+        const j = earlier(i, fromQuantiles(dependencies.children.lagHours, d) * 3600);
+        if (j >= 0 && !reaches(i, j)) {
+          waitsFor[j]!.push(i);
+          parentCase[j] = true;
+        }
+      }
+    }
+  }
+
   function startCase(index: number): void {
     const route = stream(run.seed, replication, index, STREAM.route);
     const duration = stream(run.seed, replication, index, STREAM.duration);
@@ -116,17 +223,15 @@ export function simulateReplication(
       if (visits > MAX_VISITS) return;
       const state = model.states[s]!;
       if (state.category === 'done') {
-        record.resolvedAt = clock.now;
-        if (route() >= state.exitChance) return;
-        const stay = sample(state.quantiles, duration);
-        clock.after(stay, () => {
-          record.resolvedAt = null;
-          if (clock.now >= start) reopens += 1;
-          leave(s);
-        });
+        close(s);
         return;
       }
       if (state.exitChance === 0) return;
+      const visitId = (visitIds += 1);
+      if (measuring()) {
+        stateVisits[s]! += 1;
+        openVisits.set(visitId, { s, at: clock.now });
+      }
 
       const observedTime = sample(state.quantiles, duration);
       let techSeconds = 0;
@@ -171,8 +276,42 @@ export function simulateReplication(
         if (measuring()) sideSeconds[i]! += extra;
       }
 
-      const next = () => (resolveNow ? visit(model.doneState!) : leave(s));
-      clock.after(techSeconds + waiting, () => team.work(humanSeconds, () => newSteps(s, 0, next)));
+      if (measuring()) stateHandsOn[s]! += humanSeconds;
+      const next = () => {
+        const open = openVisits.get(visitId);
+        if (open) {
+          stateSeconds[open.s]! += clock.now - open.at;
+          openVisits.delete(visitId);
+        }
+        if (resolveNow) visit(model.doneState!);
+        else leave(s);
+      };
+      clock.after(techSeconds + waiting, () => team.work(humanSeconds, () => newSteps(s, 0, next), s));
+    };
+
+    /** Closes the case once nothing it waits on is still open, then lets anything waiting on it go. */
+    const close = (s: number): void => {
+      const pending = waitsFor[index]!.find((j) => cases[j]!.resolvedAt === null);
+      if (pending !== undefined) {
+        const from = clock.now;
+        waiters[pending]!.push(() => {
+          heldSeconds += measuredOverlap(from, clock.now);
+          close(s);
+        });
+        return;
+      }
+      const state = model.states[s]!;
+      record.resolvedAt = clock.now;
+      const released = waiters[index]!;
+      waiters[index] = [];
+      for (const go of released) go();
+      if (route() >= state.exitChance) return;
+      const stay = sample(state.quantiles, duration);
+      clock.after(stay, () => {
+        record.resolvedAt = null;
+        if (clock.now >= start) reopens += 1;
+        leave(s);
+      });
     };
 
     /** New steps that follow this activity, in order, before the case moves on. */
@@ -190,8 +329,9 @@ export function simulateReplication(
         if (measuring()) {
           sideCases[i]! += 1;
           sideSeconds[i]! += work;
+          stateHandsOn[s]! += work;
         }
-        clock.after(wait, () => team.work(work, () => newSteps(s, j + 1, then)));
+        clock.after(wait, () => team.work(work, () => newSteps(s, j + 1, then), s));
         return;
       }
       then();
@@ -208,10 +348,22 @@ export function simulateReplication(
 
   clock.run();
   team.finish();
+  for (const open of openVisits.values()) stateSeconds[open.s]! += end - open.at;
 
-  for (const record of cases) {
+  const blockedResolution: number[] = [];
+  const parentResolution: number[] = [];
+  let blockedCases = 0;
+  let parentCases = 0;
+  for (const [i, record] of cases.entries()) {
     if (record.resolvedAt !== null && record.resolvedAt >= start && record.resolvedAt <= end) resolvedInPeriod += 1;
     if (record.arrival < start) continue;
+    if (blockedCase[i]) blockedCases += 1;
+    if (parentCase[i]) parentCases += 1;
+    if (record.resolvedAt !== null) {
+      const hours = (record.resolvedAt - record.arrival) / 3600;
+      if (blockedCase[i]) blockedResolution.push(hours);
+      if (parentCase[i]) parentResolution.push(hours);
+    }
     if (record.resolvedAt !== null) resolution.push((record.resolvedAt - record.arrival) / 3600);
     const due = record.arrival + operations.resolutionTargetHours * 3600;
     if (due <= end) {
@@ -221,6 +373,9 @@ export function simulateReplication(
   }
   resolution.sort((a, b) => a - b);
   const measured = end - start;
+  const mean = (list: number[]) => (list.length > 0 ? list.reduce((sum, h) => sum + h, 0) / list.length : Number.NaN);
+  const openSeconds = calendar.openSeconds(start, end);
+  const totalPeople = groups.reduce((sum, g) => sum + g.size, 0);
   return {
     meanResolutionHours: resolution.length > 0 ? resolution.reduce((sum, h) => sum + h, 0) / resolution.length : Number.NaN,
     medianResolutionHours: percentile(resolution, 0.5),
@@ -229,7 +384,7 @@ export function simulateReplication(
     backlogAtEnd: cases.filter((c) => c.arrival <= end && c.resolvedAt === null).length,
     averageQueue: team.queueSeconds / measured,
     // Share of the time people were scheduled to work. Work started before the end of a shift is finished.
-    humanUtilization: team.busySeconds / Math.max(calendar.openSeconds(start, end) * operations.peopleAvailable, 1),
+    humanUtilization: team.busySeconds / Math.max(openSeconds * totalPeople, 1),
     humanHours: team.busySeconds / 3600,
     targetCompliance: targetDue > 0 ? targetMet / targetDue : null,
     reworkRate: resolvedInPeriod > 0 ? reopens / resolvedInPeriod : 0,
@@ -238,6 +393,16 @@ export function simulateReplication(
     resolvedInPeriod,
     sideEffectHours: sideSeconds.map((seconds) => seconds / 3600),
     sideEffectCases: sideCases,
+    stateHours: stateSeconds.map((seconds) => seconds / 3600),
+    stateVisits,
+    stateHandsOnHours: stateHandsOn.map((seconds) => seconds / 3600),
+    groupBusyHours: team.groupBusy.map((seconds) => seconds / 3600),
+    groupOpenHours: groups.map((g) => (openSeconds * g.size) / 3600),
+    blockedResolutionHours: mean(blockedResolution),
+    blockedCases,
+    parentResolutionHours: mean(parentResolution),
+    parentCases,
+    heldHours: heldSeconds / 3600,
   };
 
   function sample(points: number[] | null, rng: Rng): number {
@@ -263,8 +428,8 @@ function percentile(sorted: readonly number[], p: number): number {
   return sorted[low]! + (sorted[Math.min(low + 1, sorted.length - 1)]! - sorted[low]!) * (rank - low);
 }
 
-/** Future events in time order. Ties keep scheduling order, so runs are repeatable. */
-class Clock {
+/** Future events in time order. Ties keep scheduling order, so runs are repeatable. Exported for tests. */
+export class Clock {
   now = 0;
   private heap: { time: number; order: number; run: () => void }[] = [];
   private order = 0;
@@ -315,62 +480,104 @@ class Clock {
 const before = (a: { time: number; order: number }, b: { time: number; order: number }) => a.time < b.time || (a.time === b.time && a.order < b.order);
 
 /**
- * People shared by all cases. First come, first served. Work starts only
- * during working hours; work already started is finished.
+ * People in groups, each able to do some statuses. First come, first served:
+ * waiting work goes to the first free person able to do it, specialists before
+ * people who do several roles. Work starts only during working hours; work
+ * already started is finished. Exported for tests.
  */
-class Team {
+export class Team {
   busySeconds = 0;
   queueSeconds = 0;
-  private busy = 0;
-  private waiting: { seconds: number; done: () => void }[] = [];
+  readonly groupBusy: number[];
+  private readonly busy: number[];
+  /** Groups to try, those doing the fewest statuses first. */
+  private readonly order: number[];
+  /** Waiting work by status, oldest first. A head index avoids shifting arrays. */
+  private readonly queues: { items: { seconds: number; done: () => void; seq: number }[]; head: number }[];
+  private waitingCount = 0;
+  private seq = 0;
   private last = 0;
   private wakeAt = Number.POSITIVE_INFINITY;
 
   constructor(
     private readonly clock: Clock,
-    private readonly size: number,
+    private readonly groups: readonly TeamGroup[],
     private readonly start: number,
     private readonly end: number,
     private readonly calendar: Calendar,
-  ) {}
+  ) {
+    this.groupBusy = groups.map(() => 0);
+    this.busy = groups.map(() => 0);
+    const breadth = (g: TeamGroup) => g.canDo.filter(Boolean).length;
+    this.order = groups.map((_, i) => i).sort((a, b) => breadth(groups[a]!) - breadth(groups[b]!) || a - b);
+    this.queues = (groups[0]?.canDo ?? []).map(() => ({ items: [], head: 0 }));
+  }
 
-  work(seconds: number, done: () => void): void {
+  work(seconds: number, done: () => void, state: number): void {
     if (seconds <= 0) {
       done();
       return;
     }
     this.account();
-    if (this.busy < this.size && this.calendar.isOpen(this.clock.now)) this.begin(seconds, done);
+    const group = this.calendar.isOpen(this.clock.now) ? this.freeFor(state) : -1;
+    if (group >= 0) this.begin(group, seconds, done);
     else {
-      this.waiting.push({ seconds, done });
+      this.queues[state]!.items.push({ seconds, done, seq: (this.seq += 1) });
+      this.waitingCount += 1;
       this.wake();
     }
   }
 
-  private begin(seconds: number, done: () => void): void {
-    this.busy += 1;
+  private freeFor(state: number): number {
+    for (const g of this.order) if (this.busy[g]! < this.groups[g]!.size && this.groups[g]!.canDo[state]) return g;
+    return -1;
+  }
+
+  private begin(group: number, seconds: number, done: () => void): void {
+    this.busy[group]! += 1;
     this.clock.after(seconds, () => {
       this.account();
-      this.busy -= 1;
+      this.busy[group]! -= 1;
       this.startWaiting();
       done();
     });
   }
 
+  /** Starts the oldest waiting work that someone free can do, until nobody free can do any. */
   private startWaiting(): void {
     if (!this.calendar.isOpen(this.clock.now)) {
       this.wake();
       return;
     }
-    while (this.busy < this.size && this.waiting.length > 0) {
-      const next = this.waiting.shift()!;
-      this.begin(next.seconds, next.done);
+    while (this.waitingCount > 0) {
+      let best = -1;
+      let bestGroup = -1;
+      let bestSeq = Number.POSITIVE_INFINITY;
+      this.queues.forEach((q, state) => {
+        const item = q.items[q.head];
+        if (!item || item.seq >= bestSeq) return;
+        const group = this.freeFor(state);
+        if (group < 0) return;
+        best = state;
+        bestGroup = group;
+        bestSeq = item.seq;
+      });
+      if (best < 0) return;
+      const q = this.queues[best]!;
+      const item = q.items[q.head]!;
+      q.head += 1;
+      if (q.head > 1024 && q.head * 2 > q.items.length) {
+        q.items = q.items.slice(q.head);
+        q.head = 0;
+      }
+      this.waitingCount -= 1;
+      this.begin(bestGroup, item.seconds, item.done);
     }
   }
 
   /** Makes sure waiting work is picked up when the next shift starts. */
   private wake(): void {
-    if (this.waiting.length === 0) return;
+    if (this.waitingCount === 0) return;
     const at = this.calendar.nextOpen(this.clock.now);
     if (!Number.isFinite(at) || at >= this.wakeAt) return;
     this.wakeAt = at;
@@ -385,8 +592,11 @@ class Team {
   private account(): void {
     const now = this.clock.now;
     const overlap = Math.max(0, Math.min(now, this.end) - Math.max(this.last, this.start));
-    this.busySeconds += overlap * this.busy;
-    this.queueSeconds += overlap * this.waiting.length;
+    this.busy.forEach((n, g) => {
+      this.groupBusy[g]! += overlap * n;
+      this.busySeconds += overlap * n;
+    });
+    this.queueSeconds += overlap * this.waitingCount;
     this.last = now;
   }
 

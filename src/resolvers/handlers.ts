@@ -24,6 +24,10 @@ import { simulationConfigSchema, type SimulationRunView, type SimulationSetup, t
 import { cancelRun, deleteRun, startRun, toView, type SimulationMessage } from '../simulation/runService';
 import { toSetup } from '../simulation/setup';
 import { isSampleCase, sampleCount, sampleWindow } from '../sample/sampleHistory';
+import type { LlmPort } from '../integrations/llm/llm';
+import { describePrompt, draftFromAnswer, MAX_DESCRIPTION, type ContextPage } from '../simulation/describe';
+import { saveDraft } from '../simulation/drafts';
+import { linkedConfluencePages } from '../services/linkedPages';
 
 export const DEFAULT_WINDOW_DAYS = 90;
 export const MAX_WINDOW_DAYS = 730;
@@ -37,6 +41,8 @@ export interface HandlerDeps extends ImportDeps {
   enqueueSimulation: (message: SimulationMessage) => Promise<void>;
   /** Teamwork Graph, as the person in the browser. Absent where it is not available. */
   graph?: GraphTransport;
+  /** Forge LLMs. Absent where it is not available. */
+  llm?: LlmPort;
 }
 
 export interface RequestContext {
@@ -74,6 +80,10 @@ const runId = z.string().regex(/^[0-9a-zA-Z-]{1,64}$/, 'must be a simulation ID'
 const runInput = projectInput.extend({ runId });
 const draftId = z.string().regex(/^[0-9a-zA-Z-]{1,64}$/, 'must be a draft ID');
 const draftInput = projectInput.extend({ draftId });
+const describeInput = projectInput.extend({ description: z.string().trim().min(10, 'Describe the technology in at least a sentence.').max(MAX_DESCRIPTION), useConfluence: z.boolean().default(false) });
+/** Leaves time for the permission check and saving the draft inside a resolver's 25 seconds. */
+const DESCRIBE_BUDGET_MS = 17_000;
+const PAGES_BUDGET_MS = 3_000;
 const startSimulationInput = projectInput.extend({ name: z.string().trim().min(1).max(80), config: simulationConfigSchema, draftId: draftId.optional(), fromRunId: runId.optional() });
 
 type Handler<T> = (deps: HandlerDeps, payload: unknown, ctx: RequestContext) => Promise<T>;
@@ -301,6 +311,44 @@ export const getOrganizationContext: Handler<OrganizationContextResponse> = asyn
   };
 };
 
+/**
+ * Fills a draft from a person's description, with Forge LLMs. The draft is
+ * saved like the agent's, so its AI estimates stay labelled when run.
+ */
+export const describeTechnology: Handler<{ draft: TechnologyDraft; notes: string[]; pagesUsed: string[] }> = async (deps, payload, ctx) => {
+  const input = parse(describeInput, payload);
+  const id = resolveProjectId(input.projectId, ctx);
+  await requireView(deps.userClient, id);
+  if (!deps.llm) throw new AppError('AI_UNAVAILABLE', 'Describing a technology needs Forge LLMs, which are not available here.');
+  const model = await deps.store.getModel(id);
+  if (!model) throw new AppError('NOT_FOUND', 'Import history again to describe a technology. The last import was made before simulation existed.');
+  // Titles of Confluence pages the team links to recent work, read as this person. Never stored.
+  const pages: ContextPage[] = input.useConfluence
+    ? await linkedConfluencePages(deps.userClient, (await deps.store.getGroup(id, ALL_CASES))?.caseIds ?? [], PAGES_BUDGET_MS, deps.now).catch(() => [])
+    : [];
+  let answer;
+  try {
+    answer = await withTimeout(deps.llm.callTool(describePrompt(model, input.description, pages)), DESCRIBE_BUDGET_MS);
+  } catch (error) {
+    console.error(JSON.stringify({ msg: 'describe failed', error: error instanceof Error ? error.name : 'unknown' }));
+    throw new AppError('AI_UNAVAILABLE', error instanceof TimeoutError ? 'The AI took too long. Try a shorter description.' : 'The AI could not fill this in right now. Try again, or fill the form in yourself.');
+  }
+  if (answer.arguments === null || typeof answer.arguments !== 'object') {
+    throw new AppError('AI_UNAVAILABLE', 'The AI did not return any figures. Try describing it differently, or fill the form in yourself.');
+  }
+  const { draft, notes } = draftFromAnswer(model, answer.arguments, input.description, deps.newId(), new Date(deps.now()).toISOString());
+  await saveDraft(deps.store, id, draft);
+  // Counts only, to watch what it costs.
+  console.log(JSON.stringify({ msg: 'describe', inputTokens: answer.inputTokens, outputTokens: answer.outputTokens, pages: pages.length }));
+  return { draft, notes, pagesUsed: pages.map((p) => p.title) };
+};
+
+class TimeoutError extends Error {}
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([promise, new Promise<T>((_, reject) => (timer = setTimeout(() => reject(new TimeoutError('timed out')), ms)))]).finally(() => clearTimeout(timer));
+}
+
 export const SAMPLE_GRAPH_NOTE = 'Goals and engineering work are not looked up for sample history, because its work items are invented.';
 
 /**
@@ -348,6 +396,7 @@ export const handlers = {
   deleteSimulation,
   listDrafts,
   deleteDraft,
+  describeTechnology,
   getOrganizationContext,
   deleteProjectData,
 } as const;

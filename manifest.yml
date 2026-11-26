@@ -270,6 +270,11 @@ modules:
           type: string
           required: false
           description: One sentence on why you expect this, from the walkthrough.
+  # Forge LLMs, hosted by Atlassian, for "Describe it" on the Simulate tab. Used only when a person asks.
+  llm:
+    - key: plaudit-llm
+      model:
+        - claude
   consumer:
     - key: import-consumer
       queue: plaudit-import

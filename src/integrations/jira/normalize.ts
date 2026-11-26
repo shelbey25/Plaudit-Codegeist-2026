@@ -253,9 +253,13 @@ function activityOf(issue: JiraIssue, extras: IssueExtras) {
     });
   }
 
+  // An entry naming the outward issue reads "this <outward> that", for example "this blocks that".
   const links = (f.issuelinks ?? []).flatMap((link) => {
+    const other = link?.outwardIssue ?? link?.inwardIssue ?? null;
     const label = link?.outwardIssue ? link.type?.outward : link?.inwardIssue ? link.type?.inward : null;
-    return label ? [{ label: label.trim().slice(0, 120) }] : [];
+    if (!label?.trim()) return [];
+    const targetCaseId = other && /^[\w-]{1,64}$/.test(other.id) ? other.id : undefined;
+    return [{ label: label.trim().slice(0, 120), ...(targetCaseId ? { targetCaseId } : {}) }];
   });
 
   const serviceTargets: ServiceTarget[] = (issue.service?.slas ?? []).flatMap((sla) => sla.cycles.map((cycle) => ({ name: sla.name, ...cycle })));
@@ -267,6 +271,7 @@ function activityOf(issue: JiraIssue, extras: IssueExtras) {
   const byTime = (a: { at: string }, b: { at: string }) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0);
   return {
     resolution: f.resolution?.name?.trim().slice(0, 120) || null,
+    parentCaseId: f.parent?.id && /^[\w-]{1,64}$/.test(f.parent.id) ? f.parent.id : null,
     requestType: issue.service?.requestType?.trim().slice(0, 255) || null,
     components: [...new Set((f.components ?? []).map((c) => c.name.trim().slice(0, 255)).filter(Boolean))].sort(),
     work: capped(work.sort(byTime)),

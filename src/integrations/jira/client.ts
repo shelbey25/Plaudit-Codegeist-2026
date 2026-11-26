@@ -15,6 +15,8 @@ import {
   searchResponseSchema,
   slaValueSchema,
   worklogPageSchema,
+  remoteLinksSchema,
+  type RemoteLink,
   type JiraChangeHistory,
   type JiraIssue,
   type ServiceFields,
@@ -38,7 +40,8 @@ export type JiraCall =
   | { op: 'checkPermissions'; body: Record<string, unknown> }
   | { op: 'listFields' }
   | { op: 'issueWorklogs'; issueId: string; startAt: number; maxResults: number }
-  | { op: 'issueComments'; issueId: string; startAt: number; maxResults: number };
+  | { op: 'issueComments'; issueId: string; startAt: number; maxResults: number }
+  | { op: 'remoteLinks'; issueId: string };
 
 export interface JiraHttpResponse {
   status: number;
@@ -102,6 +105,7 @@ export const ISSUE_FIELDS = [
   'issuelinks',
   'worklog',
   'comment',
+  'parent',
 ] as const;
 
 /** Site-specific IDs of Jira Service Management fields, found once per import. */
@@ -215,6 +219,11 @@ export class JiraClient {
       const page = await this.call({ op: 'issueComments', issueId, startAt, maxResults }, commentPageSchema);
       return { entries: page.comments, total: page.total ?? null };
     });
+  }
+
+  /** Links from an issue to pages elsewhere, such as Confluence. Null when refused or unreadable. */
+  async remoteLinks(issueId: string): Promise<RemoteLink[] | null> {
+    return this.optional(async () => (await this.call({ op: 'remoteLinks', issueId }, remoteLinksSchema)).flatMap((l) => (l ? [l] : [])));
   }
 
   /** Optional extras never fail an import: a refusal or odd response just leaves them out. */

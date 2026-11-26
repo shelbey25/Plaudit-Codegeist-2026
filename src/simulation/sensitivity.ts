@@ -1,3 +1,4 @@
+import { scaleRoles } from './setup';
 import type { SensitivityKey, SensitivityParameter, SimulationConfig } from '../../shared/schemas/simulation';
 import { financePerRun, pairUp, spread, successProbability } from './analysis';
 import { simulateReplication, type ReplicationMetrics } from './engine';
@@ -53,7 +54,11 @@ function withValue(config: SimulationConfig, key: SensitivityKey, value: number)
     t.costPerCase *= value;
   }
   if (key === 'workloadChange') o.workloadChange = value;
-  if (key === 'peopleAvailable') o.peopleAvailable = value;
+  if (key === 'peopleAvailable') {
+    o.peopleAvailable = value;
+    // With roles, the team is the roles, so they change together.
+    if (o.roles?.enabled) o.roles = { ...o.roles, people: scaleRoles(o.roles.people, value) };
+  }
   return { ...config, technology: t, operations: o };
 }
 

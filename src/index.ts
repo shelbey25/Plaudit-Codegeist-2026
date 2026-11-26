@@ -8,6 +8,7 @@ import type { SimulationMessage } from './simulation/runService';
 import { JiraClient } from './integrations/jira/client';
 import { ForgeJiraTransport } from './integrations/jira/forgeTransport';
 import { ForgeGraphTransport } from './integrations/graph/forgeGraph';
+import { ForgeLlm } from './integrations/llm/forgeLlm';
 import { cloudIdFromInstallContext } from './integrations/graph/teamworkGraph';
 import { dispatch } from './resolvers/dispatch';
 import { handlers, type HandlerDeps, type HandlerName } from './resolvers/handlers';
@@ -44,6 +45,7 @@ for (const name of Object.keys(handlers) as HandlerName[]) {
       userClient: new JiraClient(new ForgeJiraTransport('user'), { maxInlineWaitSeconds: 2 }),
       enqueueSimulation,
       graph: new ForgeGraphTransport(),
+      llm: new ForgeLlm(),
     };
     const contextProjectId: unknown = context.extension?.project?.id;
     const cloudId: unknown = context.cloudId;

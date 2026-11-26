@@ -16,6 +16,8 @@ export interface FakeJiraOptions {
   worklogStatus?: number;
   /** Status returned for the field catalog. */
   fieldsStatus?: number;
+  /** Remote links by issue ID. */
+  remoteLinks?: Record<string, unknown[]>;
 }
 
 /** Stands in for Jira's HTTP API. For tests and local preview only. */
@@ -102,6 +104,9 @@ export class FakeJira implements JiraTransport {
               ]
             : []),
         ]);
+      case 'remoteLinks':
+        if (this.options.hiddenIssueIds?.has(call.issueId)) return respond(404, {});
+        return respond(200, this.options.remoteLinks?.[call.issueId] ?? []);
       case 'issueWorklogs':
       case 'issueComments': {
         if (call.op === 'issueWorklogs' && this.options.worklogStatus) return respond(this.options.worklogStatus, {});

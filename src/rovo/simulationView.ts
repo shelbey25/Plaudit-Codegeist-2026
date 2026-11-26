@@ -1,11 +1,11 @@
 import { formatDuration, formatPercent } from '../../shared/format';
-import type { HoldoutMeasure, SimulationResults } from '../../shared/schemas/simulation';
+import type { HoldoutMeasure, PrecisionRow, SimulationResults } from '../../shared/schemas/simulation';
 import { usd } from '../simulation/analysis';
 import type { StoredRun } from '../simulation/runService';
 import { plain } from './present';
 
 export const SIMULATION_RULE =
-  'These are model estimates from a simulation, conditional on the assumptions listed. Report them exactly as given. Say they are estimates, not guarantees, and name the main assumptions behind them.';
+  'These are model estimates from a simulation, conditional on the assumptions listed. Report them exactly as given. Say they are estimates, not guarantees, and name the main assumptions behind them. A 95% confidence interval covers only the simulation\'s own randomness, given the inputs, not whether the inputs are right. Data confidence is a heuristic rating, never a probability.';
 
 const VERDICT = {
   proceed_to_pilot: 'Proceed to a controlled pilot',
@@ -42,7 +42,45 @@ export function simulationView(run: StoredRun, results: SimulationResults) {
     reproducesLaterHistory: holdoutText(results),
     whatTheResultDependsOn: results.sensitivity ? results.sensitivity.parameters.map((p) => p.summary) : 'Not calculated for this run',
     assumptions: results.assumptions.map((a) => `${a.source}: ${a.label}: ${plain(a.value)}`),
+    confidence: results.confidence ? confidenceView(results) : 'Not calculated for this run',
+    whatElseItTouches: results.dependencies ? results.dependencies.findings.map(plain) : 'Not available: the import was made before dependencies were read, or the run predates them',
   };
+}
+
+/** Intervals and the heuristic rating, formatted, so the agent repeats rather than calculates. */
+function confidenceView(results: SimulationResults) {
+  const c = results.confidence!;
+  const LEVEL = { high: 'High', medium: 'Medium', low: 'Low' } as const;
+  return {
+    runs: String(c.runs),
+    precision: c.precision.map((p) => ({
+      measure: p.label,
+      averageChange: change(p, p.change.mean),
+      interval95: p.change.ci95 ? `${change(p, p.change.ci95[0])} to ${change(p, p.change.ci95[1])}` : 'Unknown',
+      standardDeviation: magnitude(p, p.change.sd ?? Number.NaN),
+      ninetyPercentOfRuns: `${change(p, p.change.p5)} to ${change(p, p.change.p95)}`,
+      runsWhereItImproved: `${formatPercent(p.improved.share)} (95% interval ${formatPercent(p.improved.low)} to ${formatPercent(p.improved.high)})`,
+    })),
+    successInterval: c.successInterval ? `${formatPercent(c.successInterval[0])} to ${formatPercent(c.successInterval[1])}` : 'No criteria were chosen',
+    dataConfidence: `${LEVEL[c.data.level]}, a heuristic rating of the history and inputs, not a probability`,
+    dataConfidenceFactors: c.data.factors.map((f) => `${f.label}, ${f.level}: ${f.detail}`),
+    notes: c.notes,
+  };
+}
+
+function magnitude(p: PrecisionRow, n: number): string {
+  if (!Number.isFinite(n)) return 'Unknown';
+  if (p.unit === 'hours') return formatDuration(Math.abs(n) * 3600);
+  if (p.unit === 'workHours') return `${Math.round(Math.abs(n) * 10) / 10} hours`;
+  if (p.unit === 'money') return usd(Math.abs(n));
+  if (p.unit === 'points') return `${Math.round(Math.abs(n) * 1000) / 10} points`;
+  return String(Math.round(Math.abs(n) * 10) / 10);
+}
+
+function change(p: PrecisionRow, n: number): string {
+  if (!Number.isFinite(n)) return 'Unknown';
+  const text = magnitude(p, n);
+  return n === 0 || text === magnitude(p, 0) ? text : `${n < 0 ? '-' : '+'}${text}`;
 }
 
 /** The held-out check, one sentence per measure, with its own units. */

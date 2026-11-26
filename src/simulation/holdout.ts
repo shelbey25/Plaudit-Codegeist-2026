@@ -1,3 +1,4 @@
+import { rolePeople, scaleRoles } from './setup';
 import type { HoldoutValidation, SimulationConfig } from '../../shared/schemas/simulation';
 import type { CaseBundle } from '../../shared/schemas/workflow';
 import { buildTimeline, completionTime, isOpenAt } from '../services/caseTimeline';
@@ -79,8 +80,24 @@ export function buildHoldout(bundles: readonly CaseBundle[], job: ImportJob): { 
 }
 
 /** Simulates the later period from the earlier model, with the run's own team and hands-on times. */
-export function validateHoldout(data: HoldoutData, config: SimulationConfig): HoldoutValidation {
-  const period = { ...config, run: { ...config.run, days: Math.max(7, data.holdoutDays) } };
+/**
+ * Earlier history can show slightly different roles, with their own IDs. Each
+ * keeps the size chosen for the role doing the same statuses, or else its
+ * suggested size, scaled so the team is the size chosen.
+ */
+function rolesFor(training: WorkflowModel, config: SimulationConfig, full: WorkflowModel | undefined): SimulationConfig['operations'] {
+  const o = config.operations;
+  const roles = training.dependencies?.people.roles ?? [];
+  if (!o.roles?.enabled || roles.length === 0) return o;
+  const key = (ids: readonly string[]) => [...ids].sort().join('|');
+  const chosen = new Map((full?.dependencies?.people.roles ?? []).map((r) => [key(r.stateIds), o.roles!.people[r.id] ?? 0]));
+  const suggested = rolePeople(training);
+  const people = Object.fromEntries(roles.map((r) => [r.id, chosen.get(key(r.stateIds)) ?? suggested[r.id] ?? 1]));
+  return { ...o, roles: { enabled: true, people: scaleRoles(people, o.peopleAvailable) } };
+}
+
+export function validateHoldout(data: HoldoutData, config: SimulationConfig, fullModel?: WorkflowModel): HoldoutValidation {
+  const period = { ...config, operations: rolesFor(data.trainingModel, config, fullModel), run: { ...config.run, days: Math.max(7, data.holdoutDays) } };
   const reps = Array.from({ length: HOLDOUT_REPLICATIONS }, (_, rep) => simulateReplication(data.trainingModel, period, 'baseline', rep));
   const seconds = data.holdoutDays * 86_400;
   const target = config.operations.resolutionTargetHours * 3600;

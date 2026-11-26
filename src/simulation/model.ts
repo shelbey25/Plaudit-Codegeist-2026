@@ -1,6 +1,7 @@
 import { SIMULATION_MODEL_VERSION, type ValueSource } from '../../shared/schemas/simulation';
 import type { StateCategory } from '../../shared/schemas/workflow';
 import { visitAt } from '../services/activity';
+import { buildDependencyStats, type DependencyStats } from '../services/dependencies';
 import { completionTime } from '../services/caseTimeline';
 import type { ImportJob } from '../services/importJob';
 import type { ObservedCase } from '../services/observations';
@@ -52,9 +53,11 @@ export interface WorkflowModel {
   holdout?: import('./holdout').HoldoutData | null;
   holdoutUnavailable?: string | null;
   /** Counts behind the model, to explain when it cannot be simulated. Absent in older models. */
-  evidence?: { statusChanges: number; casesCreated: number };
+  evidence?: { statusChanges: number; casesCreated: number; unreliableVisits?: number };
   /** Built from sample history Plaudit generated. Absent for Jira history. */
   sample?: boolean;
+  /** Blocked work, parent items, and roles, as history shows. Absent in older models. */
+  dependencies?: DependencyStats;
   warnings: string[];
 }
 
@@ -105,6 +108,7 @@ export function buildModel(observed: readonly ObservedCase[], job: ImportJob): W
   // Logged work per status, from cases created in the window that log any work.
   const logged = new Map<number, { seconds: number; visits: number }>();
   let cohort = 0;
+  let unreliableVisits = 0;
   let loggingCases = 0;
 
   for (const { bundle, timeline } of observed) {
@@ -134,8 +138,9 @@ export function buildModel(observed: readonly ObservedCase[], job: ImportJob): W
     for (const visit of timeline.visits) {
       const i = stateIndex(visit.state);
       if (inWindow(visit.enteredAt)) states[i]!.entries += 1;
-      if (visit.exitedAt !== null && inWindow(visit.exitedAt) && visit.durationReliable) {
-        states[i]!.durations.push((visit.exitedAt - visit.enteredAt) / 1000);
+      if (visit.exitedAt !== null && inWindow(visit.exitedAt)) {
+        if (visit.durationReliable) states[i]!.durations.push((visit.exitedAt - visit.enteredAt) / 1000);
+        else unreliableVisits += 1;
       }
     }
     for (const t of timeline.transitions) {
@@ -241,7 +246,8 @@ export function buildModel(observed: readonly ObservedCase[], job: ImportJob): W
       workSourceByState,
     },
     workMinutesPerDay,
-    evidence: { statusChanges, casesCreated: arrivals },
+    evidence: { statusChanges, casesCreated: arrivals, unreliableVisits },
+    dependencies: buildDependencyStats(observed, job),
     ...(job.source === 'sample' ? { sample: true } : {}),
     warnings,
   };
