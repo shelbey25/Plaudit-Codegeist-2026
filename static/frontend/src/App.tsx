@@ -225,7 +225,7 @@ export function App() {
               <div className="tab-body">
                 {snapshot ? (
                   <div className="fade-in" key={`${snapshot.importJobId}-${groupId ?? 'all'}`}>
-                    <LifecyclePage snapshot={snapshot} groupId={groupId} scope={scope} />
+                    <LifecyclePage snapshot={snapshot} groupId={groupId} scope={scope} groups={data?.groups ?? null} onPick={setGroupId} />
                   </div>
                 ) : (
                   groupLoading && <TabLoading label={`Loading tasks ${scope}`} />

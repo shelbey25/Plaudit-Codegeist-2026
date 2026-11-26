@@ -140,6 +140,15 @@ export class WorkflowStore implements SaltStore, RunStore, DraftStore {
   getGroupIndex(projectId: string): Promise<GroupIndex | undefined> {
     return this.kv.get<GroupIndex>(`groups:${projectId}`);
   }
+  /** Several groups in one batch read. Missing ones are left out. */
+  async getGroups(projectId: string, groupIds: readonly string[]): Promise<Map<string, StoredGroup>> {
+    const found = await this.getMany<StoredGroup>(groupIds.map((id) => `group:${projectId}:${id}`));
+    return new Map(groupIds.flatMap((id) => {
+      const group = found.get(`group:${projectId}:${id}`);
+      return group ? [[id, group] as const] : [];
+    }));
+  }
+
   getGroup(projectId: string, groupId: string): Promise<StoredGroup | undefined> {
     return this.kv.get<StoredGroup>(`group:${projectId}:${groupId}`);
   }

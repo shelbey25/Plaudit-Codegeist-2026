@@ -5,6 +5,7 @@ import type {
   GroupDetail,
   ImportProgress,
   LifecyclePage,
+  LifecycleGroups,
   ObservationSnapshot,
   OverviewResponse,
   ProjectSummary,
@@ -19,6 +20,7 @@ import { ALL_CASES } from '../services/groups';
 import { isActive, isStalled, toProgress } from '../services/importJob';
 import { startImport, type ImportDeps } from '../services/importService';
 import { toLifecycle } from '../services/lifecycle';
+import { lifecycleGroups, MAX_LIFECYCLE_GROUPS } from '../services/lifecycleGroups';
 import { aiLabels } from '../../shared/aiLabels';
 import { simulationConfigSchema, type SimulationRunView, type SimulationSetup, type SimulationSummary, type TechnologyDraft } from '../../shared/schemas/simulation';
 import { cancelRun, deleteRun, startRun, toView, type SimulationMessage } from '../simulation/runService';
@@ -76,6 +78,7 @@ const lifecycleInput = projectInput.extend({
   offset: z.number().int().min(0).max(100_000).default(0),
 });
 
+const lifecycleGroupsInput = projectInput.extend({ kind: z.enum(['tag', 'type', 'component', 'request_type']) });
 const runId = z.string().regex(/^[0-9a-zA-Z-]{1,64}$/, 'must be a simulation ID');
 const runInput = projectInput.extend({ runId });
 const draftId = z.string().regex(/^[0-9a-zA-Z-]{1,64}$/, 'must be a draft ID');
@@ -212,6 +215,22 @@ export const getLifecycles: Handler<LifecyclePage> = async (deps, payload, ctx) 
     total: stored.caseIds.length,
     paths: input.offset === 0 ? stored.paths : null,
   };
+};
+
+/**
+ * Lifecycles summed up per tag, work type, request type, or component. Aggregates
+ * only, like the snapshot, so no issue is named and no per-issue check is needed.
+ */
+export const getLifecycleGroups: Handler<LifecycleGroups> = async (deps, payload, ctx) => {
+  const input = parse(lifecycleGroupsInput, payload);
+  const id = resolveProjectId(input.projectId, ctx);
+  await requireView(deps.userClient, id);
+  const index = await deps.store.getGroupIndex(id);
+  if (!index) throw new AppError('NOT_FOUND', 'Import again to see lifecycles by group. This import was made before groups existed.');
+  const ofKind = index.groups.filter((g) => g.kind === input.kind);
+  const shown = ofKind.slice(0, MAX_LIFECYCLE_GROUPS).map((g) => g.id);
+  const records = await deps.store.getGroups(id, [ALL_CASES, ...shown]);
+  return lifecycleGroups(input.kind, shown, records, records.get(ALL_CASES), ofKind.length - shown.length);
 };
 
 export const getSimulationSetup: Handler<SimulationSetup> = async (deps, payload, ctx) => {
@@ -388,6 +407,7 @@ export const handlers = {
   getRecentTransitions,
   getGroup,
   getLifecycles,
+  getLifecycleGroups,
   getSimulationSetup,
   startSimulation,
   listSimulations,

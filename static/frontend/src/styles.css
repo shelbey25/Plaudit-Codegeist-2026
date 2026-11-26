@@ -263,6 +263,30 @@ html, body { background: var(--ds-surface, #ffffff); color: var(--pl-ink); }
   .sk, .run-steps .step-now::before { animation: none; }
   .fade-in { animation: none; }
 }
+/* Lifecycles grouped by tag, work type, request type, or component. */
+.group-by legend { margin-bottom: 6px; padding: 0; }
+.group-sort { margin-bottom: 12px; }
+.lgroups { list-style: none; margin: 0; padding: 0; }
+.lgroup { padding: 14px 0; border-top: 1px solid var(--ds-border, #e4e6ea); display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.lgroup:first-child { border-top: 0; padding-top: 4px; }
+.lgroup-head { display: flex; flex-wrap: wrap; gap: 2px 14px; align-items: baseline; }
+.lgroup-title { margin: 0; font: var(--ds-font-heading-small, 600 16px/20px sans-serif); min-width: 0; overflow-wrap: anywhere; }
+.lgroup-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 20px; margin: 0; padding: 0 0 0 19px; }
+.lgroup-facts > div { display: contents; }
+.lgroup-facts dt { color: var(--pl-ink-2); }
+.lgroup-facts dd { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; min-width: 0; }
+.lgroup-time { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; min-width: 0; }
+.lgroup-track { display: inline-block; width: clamp(60px, 18cqi, 160px); height: 10px; }
+.lgroup-track .bar-fill { height: 100%; }
+.lgroup-where { gap: 6px 14px; }
+.lgroup-share { display: inline-flex; gap: 6px; align-items: center; }
+.lgroup-tasks { margin: 4px 0 0 19px; padding: 12px 0 0 16px; border-left: 2px solid var(--ds-border, #e4e6ea); }
+@container card (max-width: 520px) {
+  .lgroup-facts { grid-template-columns: 1fr; gap: 2px; }
+  .lgroup-facts dd { margin-bottom: 8px; }
+  .lgroup-tasks { margin-left: 4px; padding-left: 10px; }
+  .lgroup-facts { padding-left: 0; }
+}
 .factors { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .factors li { display: flex; gap: 10px; align-items: baseline; }
 .factor-level { flex: 0 0 52px; }

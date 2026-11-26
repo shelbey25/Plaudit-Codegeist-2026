@@ -41,7 +41,7 @@ If Plaudit says there is not enough history to simulate, it names the counts it 
 
 ## 4. Look at one tag
 
-Choose a label or work type under **Show tasks with**. Every tab then covers only those tasks. **Lifecycles** shows the most common routes and each task step by step. If the list says to import again, the last import was made before tags existed.
+Open **Lifecycles**: tasks are grouped by tag, such as booking-client or onboarding, each with its time to finish, where its time goes, and its usual route. Open a group to see its tasks step by step, or switch **Group tasks by** to request type, work type, or component. Choosing a label or work type under **Show tasks with** narrows every tab to those tasks. If the list says to import again, the last import was made before tags existed.
 
 ## 5. Run a simulation
 

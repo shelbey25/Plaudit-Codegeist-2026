@@ -50,6 +50,7 @@ const lifecycles = (extra: Partial<LifecyclePage> = {}): LifecyclePage => ({
   paths: { completedCases: 80, distinctPaths: 12, variants: [{ path: [OPEN, DONE], cases: 60, share: 0.75, cycleTimeSeconds: summary }] },
   ...extra,
 });
+const noGroups = { kind: 'tag', groups: [], total: 0, omitted: 0, ungrouped: 0, paths: null };
 const pickTag = async () => {
   const input = await screen.findByLabelText('Show tasks with');
   await userEvent.click(input);
@@ -261,7 +262,7 @@ describe('Rovo', () => {
 });
 
 describe('tags', () => {
-  const tagged = { getOverview: overview(), getGroup: { group: BOOKING, snapshot: bookingSnapshot }, getLifecycles: lifecycles(), getRecentTransitions: [] };
+  const tagged = { getOverview: overview(), getGroup: { group: BOOKING, snapshot: bookingSnapshot }, getLifecycles: lifecycles(), getRecentTransitions: [], getLifecycleGroups: noGroups };
 
   it('shows only tasks with the chosen tag, and says so', async () => {
     respond(tagged);
@@ -306,6 +307,7 @@ describe('tags', () => {
     respond(tagged);
     render(<App />);
     await userEvent.click(await screen.findByRole('tab', { name: 'Lifecycles' }));
+    await userEvent.click(await screen.findByLabelText('No grouping'));
     expect(await screen.findByText('SUP-9')).toBeTruthy();
     expect(calls('getLifecycles')).toEqual([{ projectId: '10042', offset: 0 }]);
   });
@@ -315,6 +317,7 @@ describe('tags', () => {
     respond({ ...tagged, getLifecycles: ({ offset }: { offset: number }) => (offset === 0 ? lifecycles({ nextOffset: 25, total: 30 }) : lifecycles({ items: [second], paths: null })) });
     render(<App />);
     await userEvent.click(await screen.findByRole('tab', { name: 'Lifecycles' }));
+    await userEvent.click(await screen.findByLabelText('No grouping'));
     await userEvent.click(await screen.findByRole('button', { name: /Load more/ }));
     expect(await screen.findByText('SUP-10')).toBeTruthy();
     expect(screen.getAllByText('SUP-9')).toHaveLength(1);
@@ -326,6 +329,7 @@ describe('tags', () => {
     respond({ ...tagged, getLifecycles: lifecycles({ items: [item] }) });
     render(<App />);
     await userEvent.click(await screen.findByRole('tab', { name: 'Lifecycles' }));
+    await userEvent.click(await screen.findByLabelText('No grouping'));
     expect(await screen.findByText('time unknown')).toBeTruthy();
     expect(screen.getAllByText('1 h so far').length).toBeGreaterThan(0);
     expect(screen.getByText(/contradicts itself/)).toBeTruthy();
@@ -400,9 +404,10 @@ describe('summary and sample history', () => {
 
   it('never links sample issues to Jira, where they do not exist', async () => {
     const item = { ...lifecycles().items[0]!, caseKey: 'SAMPLE-7' };
-    respond({ getOverview: overview({ snapshot: { ...ready, sample: true } }), getLifecycles: lifecycles({ items: [item] }), getRecentTransitions: [] });
+    respond({ getOverview: overview({ snapshot: { ...ready, sample: true } }), getLifecycles: lifecycles({ items: [item] }), getRecentTransitions: [], getLifecycleGroups: noGroups });
     render(<App />);
     await userEvent.click(await screen.findByRole('tab', { name: 'Lifecycles' }));
+    await userEvent.click(await screen.findByLabelText('No grouping'));
     expect(await screen.findByText('SAMPLE-7')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'SAMPLE-7' })).toBeNull();
   });
@@ -488,5 +493,70 @@ describe('loading', () => {
     expect(screen.getByText('3,456')).toBeTruthy();
     await act(async () => finish(overview()));
     await waitFor(() => expect(screen.queryByText('Updating figures')).toBeNull());
+  });
+});
+
+describe('lifecycles by group', () => {
+  const group = (id: string, name: string, cases: number, median: number) => ({
+    id, name, cases, completed: cases - 2, reopened: 3, distinctPaths: 3,
+    cycleTimeSeconds: { n: cases - 2, mean: median, median, p90: median * 3, min: 60, max: median * 5 },
+    timeByStatus: [{ state: OPEN, share: 0.7, medianSeconds: 3600 }, { state: { name: 'Waiting for customer', category: 'in_progress' as const }, share: 0.3, medianSeconds: 7200 }],
+    commonPath: { path: [OPEN, DONE], share: 0.8, cases: cases - 4 },
+  });
+  const ONBOARDING = { id: 'aaaaaaaaaaaaaaaa', kind: 'tag' as const, name: 'onboarding', cases: 40 };
+  const grouped = {
+    kind: 'tag', total: 1234, omitted: 0, ungrouped: 1070,
+    groups: [group(BOOKING.id, 'booking-client', 124, 36_000), group(ONBOARDING.id, 'onboarding', 40, 90_000)],
+    paths: lifecycles().paths,
+  };
+  const withGroups = {
+    getOverview: overview({ groups: { ...groups, groups: [BOOKING, ONBOARDING, ...groups.groups.slice(1)] } }),
+    getLifecycleGroups: grouped,
+    getLifecycles: lifecycles(),
+    getRecentTransitions: [],
+  };
+
+  it('groups tasks by tag, with how each group moves, and opens a group to its tasks', async () => {
+    respond(withGroups);
+    render(<App />);
+    await userEvent.click(await screen.findByRole('tab', { name: 'Lifecycles' }));
+    expect(await screen.findByRole('region', { name: 'Lifecycles by tag' })).toBeTruthy();
+    expect(calls('getLifecycleGroups')).toEqual([{ projectId: '10042', kind: 'tag' }]);
+    expect(await screen.findByText('124 tasks, 122 finished, 2% reopened')).toBeTruthy();
+    expect(screen.getByText('10 h')).toBeTruthy();
+    expect(screen.getByText('median, 1 in 10 over 30 h')).toBeTruthy();
+    expect(screen.getAllByText('70%').length).toBe(2);
+    expect(screen.getByText(/1,070 of 1,234 tasks have no tag/)).toBeTruthy();
+    // No task is fetched until a group is opened.
+    expect(calls('getLifecycles')).toEqual([]);
+    await userEvent.click(screen.getByRole('button', { name: 'booking-client' }));
+    expect(screen.getByRole('button', { name: 'booking-client' }).getAttribute('aria-expanded')).toBe('true');
+    expect(await screen.findByText('SUP-9')).toBeTruthy();
+    expect(calls('getLifecycles')).toEqual([{ projectId: '10042', offset: 0, groupId: BOOKING.id }]);
+  });
+
+  it('orders groups by how long they take, on request', async () => {
+    respond(withGroups);
+    render(<App />);
+    await userEvent.click(await screen.findByRole('tab', { name: 'Lifecycles' }));
+    await screen.findByText('124 tasks, 122 finished, 2% reopened');
+    const names = () => screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent).filter((t) => t === 'booking-client' || t === 'onboarding');
+    expect(names()).toEqual(['booking-client', 'onboarding']);
+    await userEvent.click(screen.getByLabelText('Slowest to finish'));
+    expect(names()).toEqual(['onboarding', 'booking-client']);
+  });
+
+  it('switches to work types, and can narrow every tab to one group', async () => {
+    respond(withGroups);
+    render(<App />);
+    await userEvent.click(await screen.findByRole('tab', { name: 'Lifecycles' }));
+    await screen.findByText('124 tasks, 122 finished, 2% reopened');
+    await userEvent.click(screen.getByLabelText('Work type'));
+    await waitFor(() => expect(calls('getLifecycleGroups').at(-1)).toEqual({ projectId: '10042', kind: 'type' }));
+    await userEvent.click(screen.getByLabelText('Tag'));
+    await userEvent.click(await screen.findByRole('button', { name: 'onboarding' }));
+    respond({ ...withGroups, getGroup: { group: ONBOARDING, snapshot: bookingSnapshot } });
+    await userEvent.click(screen.getByRole('button', { name: 'Show only these tasks on every tab' }));
+    expect(await screen.findByText('Tasks tagged "onboarding"')).toBeTruthy();
   });
 });

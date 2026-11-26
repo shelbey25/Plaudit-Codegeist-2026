@@ -337,6 +337,37 @@ export interface LifecyclePage {
   paths: PathSummary | null;
 }
 
+/** One tag, work type, request type, or component, with how its tasks typically move. */
+export interface LifecycleGroup {
+  id: string;
+  name: string;
+  /** Tasks in the group that were part of operations in the period. */
+  cases: number;
+  /** Of those, finished inside the period. */
+  completed: number;
+  /** Creation to done, for tasks finished in the period. */
+  cycleTimeSeconds: DistributionSummary | null;
+  reopened: number;
+  /** Open statuses by their share of the group's measured open time, largest first. */
+  timeByStatus: { state: NamedState; share: number; medianSeconds: number }[];
+  /** The route most finished tasks took. */
+  commonPath: { path: NamedState[]; share: number; cases: number } | null;
+  distinctPaths: number;
+}
+
+export interface LifecycleGroups {
+  kind: GroupKind;
+  /** Largest first, at most MAX_LIFECYCLE_GROUPS. */
+  groups: LifecycleGroup[];
+  /** Groups of this kind left out because there are more than shown. */
+  omitted: number;
+  /** Tasks in no group shown. A task can be in several groups, such as two tags. */
+  ungrouped: number;
+  total: number;
+  /** The most common routes across all tasks, for the card beside the groups. */
+  paths: PathSummary | null;
+}
+
 export interface OverviewResponse {
   project: ProjectSummary;
   permissions: ProjectPermissions;

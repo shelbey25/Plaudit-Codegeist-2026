@@ -6,6 +6,8 @@ import type {
   GroupDetail,
   ImportProgress,
   LifecyclePage,
+  LifecycleGroups,
+  GroupKind,
   OverviewResponse,
   ProjectSummary,
   RecentTransition,
@@ -47,6 +49,7 @@ export const api = {
   group: (projectId: string, groupId: string) => call<GroupDetail>('getGroup', { projectId, groupId }),
   lifecycles: (projectId: string, groupId: string | null, offset: number) =>
     call<LifecyclePage>('getLifecycles', { projectId, offset, ...(groupId ? { groupId } : {}) }),
+  lifecycleGroups: (projectId: string, kind: GroupKind) => call<LifecycleGroups>('getLifecycleGroups', { projectId, kind }),
   simulationSetup: (projectId: string) => call<SimulationSetup>('getSimulationSetup', { projectId }),
   simulations: (projectId: string) => call<SimulationSummary[]>('listSimulations', { projectId }),
   simulation: (projectId: string, runId: string) => call<SimulationRunView>('getSimulation', { projectId, runId }),
