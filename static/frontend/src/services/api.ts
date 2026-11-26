@@ -10,7 +10,7 @@ import type {
   RecentTransition,
   StartImportInput,
 } from '../../../../shared/schemas/api';
-import type { SimulationConfig, SimulationRunView, SimulationSetup, SimulationSummary } from '../../../../shared/schemas/simulation';
+import type { SimulationConfig, SimulationRunView, SimulationSetup, SimulationSummary, TechnologyDraft } from '../../../../shared/schemas/simulation';
 
 export class ApiRequestError extends Error {
   constructor(readonly error: ApiError) {
@@ -47,7 +47,11 @@ export const api = {
   simulationSetup: (projectId: string) => call<SimulationSetup>('getSimulationSetup', { projectId }),
   simulations: (projectId: string) => call<SimulationSummary[]>('listSimulations', { projectId }),
   simulation: (projectId: string, runId: string) => call<SimulationRunView>('getSimulation', { projectId, runId }),
-  startSimulation: (projectId: string, name: string, config: SimulationConfig) => call<SimulationSummary>('startSimulation', { projectId, name, config }),
+  /** origin keeps AI estimates labelled when the inputs came from a draft or an earlier run. */
+  startSimulation: (projectId: string, name: string, config: SimulationConfig, origin: { draftId?: string; fromRunId?: string } = {}) =>
+    call<SimulationRunView>('startSimulation', { projectId, name, config, ...origin }),
+  drafts: (projectId: string) => call<TechnologyDraft[]>('listDrafts', { projectId }),
+  deleteDraft: (projectId: string, draftId: string) => call<{ deleted: boolean }>('deleteDraft', { projectId, draftId }),
   cancelSimulation: (projectId: string, runId: string) => call<{ cancelled: boolean }>('cancelSimulation', { projectId, runId }),
   deleteSimulation: (projectId: string, runId: string) => call<{ deleted: boolean }>('deleteSimulation', { projectId, runId }),
   deleteData: (projectId?: string) => call<{ deletedKeys: number }>('deleteProjectData', scoped(projectId)),

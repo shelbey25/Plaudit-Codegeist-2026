@@ -14,6 +14,7 @@ export function previewBackend(): Plugin {
       const { createHarness } = await load('tests/support/harness.ts');
       const { generateProject } = await load('fixtures/syntheticJira.ts');
       const { dispatch } = await load('src/resolvers/dispatch.ts');
+      const { runAction } = await load('src/rovo/actions.ts');
 
       const now = Date.now();
       const project = generateProject({
@@ -47,6 +48,17 @@ export function previewBackend(): Plugin {
         }
       }, 900);
       server.httpServer?.on('close', () => clearInterval(timer));
+
+      // Calls an agent action as Rovo would, so drafts can be previewed without Rovo.
+      server.middlewares.use('/__preview/agent', (req, res) => {
+        let body = '';
+        req.on('data', (chunk) => (body += chunk));
+        req.on('end', async () => {
+          res.setHeader('Content-Type', 'application/json');
+          const { name, payload } = JSON.parse(body);
+          res.end(JSON.stringify(await runAction(name, harness.deps, { ...payload, context: { jira: { projectKey: 'DEMO', projectId: 10042 } } })));
+        });
+      });
 
       server.middlewares.use('/__preview/invoke', (req, res) => {
         let body = '';

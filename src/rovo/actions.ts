@@ -6,6 +6,8 @@ import { AppError, toApiError } from '../services/errors';
 import { isActive } from '../services/importJob';
 import type { WorkflowStore } from '../storage/workflowStore';
 import { envelope, plain, summaryView, timeByStatusView, transitionsView, weeklyFlowView } from './present';
+import { randomUUID } from 'node:crypto';
+import { draftFromInput, saveDraft, type DraftInput } from '../simulation/drafts';
 import { SIMULATION_RULE, simulationView } from './simulationView';
 
 /**
@@ -16,6 +18,8 @@ import { SIMULATION_RULE, simulationView } from './simulationView';
 export interface ActionDeps {
   store: WorkflowStore;
   userClient: JiraClient;
+  newId?: () => string;
+  now?: () => number;
 }
 
 export interface ActionPayload {
@@ -39,7 +43,7 @@ const views = {
     transitionsView(snapshot, typeof payload.fromStatus === 'string' ? payload.fromStatus.slice(0, 200) : undefined),
   weeklyFlow: weeklyFlowView,
 } satisfies Record<string, View>;
-export type ActionName = keyof typeof views | 'simulation';
+export type ActionName = keyof typeof views | 'simulation' | 'draft';
 
 export async function runAction(name: ActionName, deps: ActionDeps, payload: ActionPayload): Promise<object> {
   try {
@@ -55,6 +59,7 @@ export async function runAction(name: ActionName, deps: ActionDeps, payload: Act
     await requireView(deps.userClient, project.id);
 
     if (name === 'simulation') return await simulationResult(deps, project.id, payload);
+    if (name === 'draft') return await draftProfile(deps, project.id, payload);
     const [snapshot, job] = await Promise.all([deps.store.getSnapshot(project.id), deps.store.getJob(project.id)]);
     if (!snapshot) {
       return {
@@ -80,6 +85,21 @@ export async function runAction(name: ActionName, deps: ActionDeps, payload: Act
     if (code === 'INTERNAL') console.error(JSON.stringify({ msg: 'action failed', name, error: error instanceof Error ? error.name : 'unknown' }));
     return { status: 'ERROR', code, message };
   }
+}
+
+/** Saves a draft for a person to check. Never runs anything. */
+async function draftProfile(deps: ActionDeps, projectId: string, payload: ActionPayload): Promise<object> {
+  const model = await deps.store.getModel(projectId);
+  if (!model) return { status: 'NO_DATA', message: 'History must be imported again before a technology can be drafted for this project.' };
+  const draft = draftFromInput(model, payload as DraftInput, (deps.newId ?? randomUUID)(), new Date((deps.now ?? Date.now)()).toISOString());
+  await saveDraft(deps.store, projectId, draft);
+  return {
+    status: 'DRAFT_SAVED',
+    message:
+      'The draft is saved but has not been run. Tell the person every figure you chose is an AI estimate, list them, and ask them to open the Simulate tab on the Plaudit page, check each figure, and run it. Do not describe any results.',
+    estimatedByYou: draft.aiFields,
+    filledWithDefaults: Object.keys(draft.technology).filter((key) => key !== 'name' && !draft.aiFields.includes(key as never)),
+  };
 }
 
 /** The named simulation, or the newest finished one. */

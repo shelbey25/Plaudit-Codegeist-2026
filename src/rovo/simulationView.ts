@@ -1,5 +1,5 @@
 import { formatDuration, formatPercent } from '../../shared/format';
-import type { SimulationResults } from '../../shared/schemas/simulation';
+import type { HoldoutMeasure, SimulationResults } from '../../shared/schemas/simulation';
 import { usd } from '../simulation/analysis';
 import type { StoredRun } from '../simulation/runService';
 import { plain } from './present';
@@ -39,6 +39,22 @@ export function simulationView(run: StoredRun, results: SimulationResults) {
       results.validation.medianError === null
         ? 'Could not be compared'
         : `Simulated median differs from observed by ${share(Math.abs(results.validation.medianError))}`,
+    reproducesLaterHistory: holdoutText(results),
+    whatTheResultDependsOn: results.sensitivity ? results.sensitivity.parameters.map((p) => p.summary) : 'Not calculated for this run',
     assumptions: results.assumptions.map((a) => `${a.source}: ${a.label}: ${plain(a.value)}`),
   };
+}
+
+/** The held-out check, one sentence per measure, with its own units. */
+function holdoutText(results: SimulationResults): string | string[] {
+  const h = results.validation.holdout;
+  if (!h) return results.validation.holdoutUnavailable ?? 'Not checked';
+  const value = (unit: HoldoutMeasure['unit'], n: number | null) =>
+    n === null || !Number.isFinite(n) ? 'Unknown' : unit === 'hours' ? formatDuration(n * 3600) : unit === 'share' ? formatPercent(n) : String(Math.round(n * 10) / 10);
+  const error = (m: HoldoutMeasure) =>
+    m.error === null ? '' : m.unit === 'share' ? ` (${Math.round(m.error * 100)} points apart)` : ` (${formatPercent(Math.abs(m.error))} ${m.error > 0 ? 'higher' : 'lower'} than observed)`;
+  return [
+    `Built from the first ${h.trainingDays} days, then asked to reproduce the next ${h.holdoutDays} days, which it had not seen.`,
+    ...h.measures.map((m) => `${m.label}: observed ${value(m.unit, m.observed)}, simulated ${value(m.unit, m.simulated)}${error(m)}`),
+  ];
 }

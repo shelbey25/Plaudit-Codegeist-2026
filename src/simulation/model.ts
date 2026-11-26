@@ -41,6 +41,9 @@ export interface WorkflowModel {
   defaults: { peopleAvailable: number; workMinutes: Record<string, number>; workSource: ValueSource };
   /** Hands-on minutes a day the observed workload needs, at the default minutes per visit. */
   workMinutesPerDay: number;
+  /** For testing on a period the model never saw. Absent in models built before it existed. */
+  holdout?: import('./holdout').HoldoutData | null;
+  holdoutUnavailable?: string | null;
   warnings: string[];
 }
 

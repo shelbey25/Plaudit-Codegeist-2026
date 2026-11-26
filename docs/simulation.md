@@ -8,11 +8,16 @@ Plaudit runs your observed workflow twice, once as it is and once with a propose
 2. **Each visit** to a status is split into hands-on work, done by a team of limited size so queues can form, and the rest of the observed time, which needs nobody. With enough people, the simulated time per visit equals the observed time.
 3. **The technology** acts on one activity. It does the work, speeds people up, or resolves cases outright. When it fails, a person does the work plus recovery time. A share of its outputs can be checked by a person.
 4. **Runs:** each run simulates the chosen number of days after a 14-day warm-up. The baseline and technology scenarios in a run share the same arrivals, routes, and durations, so differences come from the technology, not luck. 100 runs show the spread.
-5. **Results:** resolution times, hands-on hours, queues, compliance with the resolution target, operating cost, net benefit, break-even, the share of runs meeting the success criteria, a recommendation, and every assumption labelled measured or assumed.
+5. **Working hours (optional):** people can be set to work only on chosen days and hours, in a chosen UTC offset. Cases still arrive at any time, as observed. Hands-on work waits for the next working hour, and a task already started is finished even if the day ends. Team busy is measured against working hours only.
+6. **Results:** resolution times, hands-on hours, queues, compliance with the resolution target, operating cost, net benefit, break-even, the share of runs meeting the success criteria, a recommendation, and every assumption labelled measured, assumed, or AI estimate.
+7. **What the result depends on (sensitivity):** after the main runs, seven inputs are each varied on their own while the rest stay as entered: cases it gets right, cases it handles, processing time, outputs a person checks, technology costs, workload change, and people. Each value uses the first 20 runs with the same random arrivals, so differences come from the input. Where annual net benefit crosses zero, the break-even value is interpolated and stated in a sentence.
+8. **Against history it was not built from (held-out check):** at import, Plaudit also builds a second model from the first two thirds of the history only. After the main runs, that model is run over the last third and compared with what happened: median resolution time, resolved per day, open at the end, and resolved within target. The recommendation trusts this error over the in-sample one when it exists. It needs at least 42 days of history and 20 cases created in the last third.
+9. **Drafts from the agent:** Plaudit Analyst can turn a description of a technology into a draft. Every figure it chose is tagged AI estimate on the form. Changing a figure removes its tag; figures left unchanged stay tagged in the results, including when a run is changed and run again. A draft runs only when a person runs it, then moves to Simulations.
+10. **Compare:** any two finished simulations can be set side by side, with every input marked Same or Changed and the outcomes' differences shown as second minus first.
 
 ## How to test it on the demo site
 
-1. Open Plaudit on <https://one-atlas-cuve.atlassian.net> and select **Import again** (365 days). Imports made before version 2.4.0 have no simulation model.
+1. Open Plaudit on <https://one-atlas-cuve.atlassian.net> and select **Import again** (365 days). Imports made before version 2.4.0 have no simulation model, and imports made before 2.5.0 have no held-out check.
 2. Open the **Simulate** tab and select **New simulation**.
 3. Leave the defaults, select **Review inputs**, then **Run simulation**. A run of 100 takes seconds to a minute.
 4. Check **Does the baseline match history?** If simulated and observed figures differ by more than about 35%, the recommendation will be to gather more evidence. Adjust hands-on minutes or people and run again.
@@ -32,18 +37,45 @@ Use **Change inputs and run again** for each. They test the engine's logic, so e
 | Released time that becomes savings: 0% | Net benefit equals minus the technology costs |
 | Released time that becomes savings: 100% | Net benefit rises by the value of released hours |
 | Workload change: +100% | Backlog and resolution times rise sharply if the team cannot keep up |
+| Working hours on, Mon to Fri 09:00 to 17:00 | Resolution times rise in both scenarios, because work waits overnight and at weekends. Team busy rises, because it is measured against 40 hours a week instead of 168. The form asks for more people |
+| Working hours on, then untick every day | The form refuses to continue: choose at least one working day |
+| After a run, open **What the result depends on** and pick **Cases it gets right** | The line rises from left to right. If it crosses the dashed break-even line, the sentence names the share where the first year turns positive. Setting Cases it gets right to that value and running again gives an annual net benefit near $0 |
+| Pick **Technology costs** | 0% shows the benefit with free technology. The line falls as costs rise |
+| Import 30 days, then run | The held-out section says the history is too short to split |
+| **Compare** two runs that differ only in Cases it handles | One input is marked Changed. The rest say Same |
 
 ### A realistic scenario to show
 
 AI ticket classification acting on the first status where someone works on a request (Triage, if your workflow has it): does the work, handles 70%, gets 85% right, 1 minute each, removes 60% of waiting, people check 10% for 2 minutes, 5 minutes extra on failure. Set the cost of an hour to your real loaded rate, implementation $15,000, $500 a month, $0.10 a case, and savings at 50%. Then compare with savings at 0% to show the difference between released time and cash.
 
+### Working hours, sensitivity, and the held-out check
+
+1. Select **New simulation**. Under **2. Team and workload**, tick **People work only during working hours**. Leave Mon to Fri, 09:00 to 17:00, and set **Hours from UTC** to your team's offset, for example -5 for New York in winter. The people label changes to **People working during working hours** and its hint gives the smallest team the workload needs in those hours.
+2. Run it. Under **Assumptions**, the team row reads "People working during working hours: 2, Mon to Fri, 09:00 to 17:00 UTC-5".
+3. Scroll to **What the result depends on**. Each of the seven inputs has a sentence on the left. Pick one to see its chart: the dashed line is break-even and the solid vertical line is your input. **View as table** shows the same figures.
+4. In **Does the baseline match history?**, the section **Against history it was not built from** gives observed and simulated figures for the last third of the history.
+
+### Drafting a technology with Plaudit Analyst
+
+1. On the Plaudit page, select **Ask Plaudit Analyst** and type, for example: "Draft an AI agent that answers password reset requests in Waiting for support. It costs $800 a month."
+2. Rovo should ask you to confirm the draft action, because it saves something. Confirm it. The agent should say the draft is saved but not run, and list the figures it estimated.
+3. Open the **Simulate** tab. Under **Drafts from Plaudit Analyst**, select **Review and run**. The banner shows the description, and each estimated figure carries an **AI estimate** tag. Change one figure: its tag disappears and the count in the banner falls.
+4. Run it. The result opens with **Some inputs are AI estimates**, and the matching rows under **Assumptions** are tagged AI estimate. The draft has moved to Simulations.
+5. Select **Change inputs and run again** and run it: the unchanged estimates stay tagged.
+
+If the agent says nothing after you confirm, open the Simulate tab anyway; the draft is saved. Older community reports describe Rovo hiding replies from actions that create things.
+
+### Comparing two simulations
+
+With two finished simulations, select **Compare** next to **New simulation**. Choose the first and second runs. Inputs show Same or Changed. Outcomes show the second minus the first.
+
 ## What it does not do yet
 
 | Missing | Spec | Effect |
 |---|---|---|
-| Sensitivity analysis and break-even for accuracy | FR-022 | Change inputs and rerun by hand. Break-even is calculated only for the share of time that becomes savings |
-| Validation on a held-out period | FR-023 | The baseline is checked against the same history it was built from, which shows fit, not predictive accuracy |
-| Working hours | FR-006 | People are available around the clock at the stated team size |
-| Several technologies, rerouting, inserted activities | FR-010 | One technology on one activity per simulation |
-| AI-drafted technology profiles and benchmark replay | FR-009, FR-011 | Performance figures are entered by hand and labelled assumed |
-| Comparing two saved simulations side by side | Page 6 | Open them one at a time |
+| Several technologies, rerouting, inserted activities | FR-010 | One technology on one activity per simulation. Deferred on purpose: no P2 work before the P0 demo dataset exists |
+| Benchmark replay of a technology against real historical cases | FR-011 | The agent's drafts are estimates, labelled as such, not measurements |
+| Holidays, shifts, and different hours for different people | FR-006 | One schedule for the whole team. Leave working hours off for teams with shifts or on-call cover |
+| Two inputs varied together | FR-022 | Sensitivity varies one input at a time |
+| Several held-out periods | FR-023 | One split, so the held-out error is a single check rather than a statistical test |
+| SimPy cross-check of the engine | §3 | The engine is checked against queueing theory in the test suite instead |

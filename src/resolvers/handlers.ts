@@ -17,7 +17,7 @@ import { ALL_CASES } from '../services/groups';
 import { isActive, isStalled, toProgress } from '../services/importJob';
 import { startImport, type ImportDeps } from '../services/importService';
 import { toLifecycle } from '../services/lifecycle';
-import { simulationConfigSchema, type SimulationRunView, type SimulationSetup, type SimulationSummary } from '../../shared/schemas/simulation';
+import { simulationConfigSchema, type SimulationRunView, type SimulationSetup, type SimulationSummary, type TechnologyConfig, type TechnologyDraft } from '../../shared/schemas/simulation';
 import { cancelRun, deleteRun, startRun, toView, type SimulationMessage } from '../simulation/runService';
 import { toSetup } from '../simulation/setup';
 
@@ -59,8 +59,11 @@ const lifecycleInput = projectInput.extend({
   offset: z.number().int().min(0).max(100_000).default(0),
 });
 
-const runInput = projectInput.extend({ runId: z.string().regex(/^[0-9a-zA-Z-]{1,64}$/, 'must be a simulation ID') });
-const startSimulationInput = projectInput.extend({ name: z.string().trim().min(1).max(80), config: simulationConfigSchema });
+const runId = z.string().regex(/^[0-9a-zA-Z-]{1,64}$/, 'must be a simulation ID');
+const runInput = projectInput.extend({ runId });
+const draftId = z.string().regex(/^[0-9a-zA-Z-]{1,64}$/, 'must be a draft ID');
+const draftInput = projectInput.extend({ draftId });
+const startSimulationInput = projectInput.extend({ name: z.string().trim().min(1).max(80), config: simulationConfigSchema, draftId: draftId.optional(), fromRunId: runId.optional() });
 
 type Handler<T> = (deps: HandlerDeps, payload: unknown, ctx: RequestContext) => Promise<T>;
 
@@ -184,11 +187,20 @@ export const getSimulationSetup: Handler<SimulationSetup> = async (deps, payload
   return toSetup(model);
 };
 
-export const startSimulation: Handler<SimulationSummary> = async (deps, payload, ctx) => {
+export const startSimulation: Handler<SimulationRunView> = async (deps, payload, ctx) => {
   const input = parse(startSimulationInput, payload);
   const id = resolveProjectId(input.projectId, ctx);
   await requireView(deps.userClient, id);
-  const run = await startRun(runDeps(deps), id, input.name, input.config);
+  // AI estimates stay labelled while they are unchanged, whether the inputs came
+  // from a draft or from an earlier run that used one.
+  const drafts = input.draftId ? await deps.store.listDrafts(id) : [];
+  const draft = drafts.find((d) => d.id === input.draftId);
+  const earlier = !draft && input.fromRunId ? await deps.store.getRun(id, input.fromRunId) : undefined;
+  const origin = draft ?? (earlier ? { technology: earlier.config.technology, aiFields: (earlier.aiEstimatedFields ?? []) as (keyof TechnologyConfig)[] } : undefined);
+  const aiFields = origin ? origin.aiFields.filter((field) => input.config.technology[field] === origin.technology[field]) : [];
+  const run = await startRun(runDeps(deps), id, input.name, input.config, aiFields);
+  // A draft that has been run lives on as the run, which keeps its labels.
+  if (draft) await deps.store.putDrafts(id, drafts.filter((d) => d.id !== draft.id));
   return toView(run);
 };
 
@@ -222,6 +234,21 @@ export const deleteSimulation: Handler<{ deleted: boolean }> = async (deps, payl
   return { deleted: true };
 };
 
+export const listDrafts: Handler<TechnologyDraft[]> = async (deps, payload, ctx) => {
+  const id = resolveProjectId(parse(projectInput, payload).projectId, ctx);
+  await requireView(deps.userClient, id);
+  return deps.store.listDrafts(id);
+};
+
+export const deleteDraft: Handler<{ deleted: boolean }> = async (deps, payload, ctx) => {
+  const input = parse(draftInput, payload);
+  const id = resolveProjectId(input.projectId, ctx);
+  await requireView(deps.userClient, id);
+  const drafts = await deps.store.listDrafts(id);
+  await deps.store.putDrafts(id, drafts.filter((d) => d.id !== input.draftId));
+  return { deleted: drafts.some((d) => d.id === input.draftId) };
+};
+
 function runDeps(deps: HandlerDeps) {
   return { store: deps.store, enqueue: deps.enqueueSimulation, now: deps.now, newId: deps.newId };
 }
@@ -253,6 +280,8 @@ export const handlers = {
   getSimulation,
   cancelSimulation,
   deleteSimulation,
+  listDrafts,
+  deleteDraft,
   deleteProjectData,
 } as const;
 export type HandlerName = keyof typeof handlers;

@@ -1,6 +1,8 @@
 import type { ValueSource } from '../../../../shared/schemas/simulation';
 
-/** Every input and result says whether it was measured or assumed. */
+const LABEL: Record<ValueSource, string> = { measured: 'Measured', assumed: 'Assumed', ai_estimate: 'AI estimate' };
+
+/** Every input and result says whether it was measured, assumed, or estimated by the AI agent. */
 export function SourceTag({ source }: { source: ValueSource }) {
-  return <span className={`source-tag source-${source}`}>{source === 'measured' ? 'Measured' : 'Assumed'}</span>;
+  return <span className={`source-tag source-${source}`}>{LABEL[source]}</span>;
 }

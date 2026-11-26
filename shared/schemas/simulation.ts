@@ -51,6 +51,20 @@ export const technologySchema = z.object({
 });
 export type TechnologyConfig = z.infer<typeof technologySchema>;
 
+/** When people work. Off by default: people are then available around the clock. */
+export const scheduleSchema = z
+  .object({
+    enabled: z.boolean(),
+    /** Monday first. */
+    workingDays: z.array(z.boolean()).length(7).refine((days) => days.some(Boolean), 'choose at least one working day'),
+    startHour: z.number().int().min(0).max(23),
+    endHour: z.number().int().min(1).max(24),
+    utcOffsetHours: z.number().min(-12).max(14),
+  })
+  .refine((s) => s.endHour > s.startHour, 'working hours must end after they start');
+export type Schedule = z.infer<typeof scheduleSchema>;
+export const DEFAULT_SCHEDULE: Schedule = { enabled: false, workingDays: [true, true, true, true, true, false, false], startHour: 9, endHour: 17, utcOffsetHours: 0 };
+
 export const operationsSchema = z.object({
   /** People available to do hands-on work at any moment. */
   peopleAvailable: z.number().int().min(1).max(1000),
@@ -62,6 +76,8 @@ export const operationsSchema = z.object({
   hourlyCost: money,
   /** Share of released human time that becomes cash savings, for example by avoiding a hire. */
   savingsRealization: share,
+  /** Runs saved before working hours existed have none, and keep their original behavior. */
+  schedule: scheduleSchema.default(DEFAULT_SCHEDULE),
 });
 export type OperationsConfig = z.infer<typeof operationsSchema>;
 
@@ -91,8 +107,8 @@ export const simulationConfigSchema = z.object({
 });
 export type SimulationConfig = z.infer<typeof simulationConfigSchema>;
 
-/** Where a default value came from, shown beside every input. */
-export type ValueSource = 'measured' | 'assumed';
+/** Where a value came from, shown beside every input and assumption. */
+export type ValueSource = 'measured' | 'assumed' | 'ai_estimate';
 
 export interface ModelStateView {
   id: string;
@@ -155,6 +171,22 @@ export interface FinancialResult {
   probabilityPositive: number;
 }
 
+export interface HoldoutMeasure {
+  label: string;
+  unit: 'hours' | 'per_day' | 'cases' | 'share';
+  observed: number | null;
+  simulated: number;
+  error: number | null;
+}
+
+/** The model is built from the earlier part of the history and asked to reproduce the later part. */
+export interface HoldoutValidation {
+  trainingDays: number;
+  holdoutDays: number;
+  measures: HoldoutMeasure[];
+  limitations: string[];
+}
+
 export interface Validation {
   observedMedianCycleHours: number | null;
   simulatedMedianResolutionHours: number;
@@ -163,6 +195,34 @@ export interface Validation {
   simulatedCompletionsPerDay: number;
   throughputError: number | null;
   limitations: string[];
+  /** Null with a reason when the history is too short to split. */
+  holdout: HoldoutValidation | null;
+  holdoutUnavailable: string | null;
+}
+
+export type SensitivityKey = 'successRate' | 'adoptionRate' | 'techMinutes' | 'reviewRate' | 'costMultiplier' | 'workloadChange' | 'peopleAvailable';
+
+export interface SensitivityPoint {
+  value: number;
+  annualNetBenefit: number;
+  medianResolutionHours: number;
+  probabilityOfSuccess: number | null;
+}
+
+export interface SensitivityParameter {
+  key: SensitivityKey;
+  label: string;
+  unit: 'share' | 'minutes' | 'multiplier' | 'people';
+  current: number;
+  points: SensitivityPoint[];
+  /** Where annual net benefit crosses zero. Null when it never does in the range tried. */
+  breakEven: { value: number; direction: 'above' | 'below' } | null;
+  summary: string;
+}
+
+export interface SensitivityResult {
+  replicationsPerPoint: number;
+  parameters: SensitivityParameter[];
 }
 
 export type Recommendation = 'proceed_to_pilot' | 'revise_technology' | 'gather_evidence';
@@ -177,6 +237,8 @@ export interface SimulationResults {
   criteriaUsed: string[];
   validation: Validation;
   recommendation: { verdict: Recommendation; reasons: string[] };
+  /** Null for runs saved before it existed. */
+  sensitivity: SensitivityResult | null;
   assumptions: { label: string; value: string; source: ValueSource }[];
 }
 
@@ -192,10 +254,23 @@ export interface SimulationSummary {
 
 export interface SimulationRunView extends SimulationSummary {
   config: SimulationConfig;
+  /** Technology inputs drafted by an AI and approved by running them. */
+  aiEstimatedFields: string[];
   modelVersion: number;
   importJobId: string;
   error: string | null;
   results: SimulationResults | null;
+}
+
+/** A technology profile drafted by the Rovo agent, waiting for a person to check it. */
+export interface TechnologyDraft {
+  id: string;
+  createdAt: string;
+  technology: TechnologyConfig;
+  /** What the person asked for, in their words. */
+  description: string;
+  /** Fields whose values the AI estimated. The rest are Plaudit defaults. */
+  aiFields: (keyof TechnologyConfig)[];
 }
 
 export type { DistributionSummary };

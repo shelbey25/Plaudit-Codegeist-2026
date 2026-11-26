@@ -7,7 +7,7 @@ import type { FakeJiraOptions } from '../support/fakeJira';
 
 type Any = Record<string, any>; // Action results are untyped JSON by design.
 const ACTIONS: ActionName[] = ['summary', 'timeByStatus', 'transitions', 'weeklyFlow'];
-const ALL_ACTIONS: ActionName[] = [...ACTIONS, 'simulation'];
+const ALL_ACTIONS: ActionName[] = [...ACTIONS, 'simulation', 'draft'];
 const inProject: ActionPayload = { context: { jira: { projectKey: 'DEMO', projectId: 10042 } } };
 
 async function imported(count = 120, user: FakeJiraOptions = {}) {
@@ -191,6 +191,15 @@ describe('simulation results in the agent', () => {
     expect(result.rules[0]).toMatch(/estimates.*not guarantees/);
     expect(result.result.assumptions.length).toBe(stored.results!.assumptions.length);
     expect(result.result.reasons).toEqual(stored.results!.recommendation.reasons);
+    // What the result depends on, and whether the model reproduced history it had not seen, as stored.
+    expect(result.result.whatTheResultDependsOn).toEqual(stored.results!.sensitivity!.parameters.map((p) => p.summary));
+    const holdout = stored.results!.validation.holdout;
+    if (holdout) {
+      expect(result.result.reproducesLaterHistory[0]).toContain(`first ${holdout.trainingDays} days`);
+      expect(result.result.reproducesLaterHistory).toHaveLength(1 + holdout.measures.length);
+    } else {
+      expect(result.result.reproducesLaterHistory).toBe(stored.results!.validation.holdoutUnavailable);
+    }
     expect(await h.act('simulation', { ...inProject, simulationName: 'triage PILOT' } as never)).toMatchObject({ status: 'OK' });
     expect(await h.act('simulation', { ...inProject, simulationName: 'nope' } as never)).toMatchObject({ status: 'NO_SIMULATION', finishedSimulations: ['Triage pilot'] });
   });
@@ -209,5 +218,32 @@ describe('simulation results in the agent', () => {
   it('refuses a project the person cannot browse', async () => {
     const h = createHarness(smallProject(20), { user: { permissions: [] } });
     expect(await runAction('simulation', h.deps, inProject)).toMatchObject({ status: 'ERROR', code: 'PROJECT_ACCESS_DENIED' });
+  });
+});
+
+describe('drafting a technology through the agent', () => {
+  it('saves a draft, says it has not run, and lists what the agent estimated', async () => {
+    const h = await imported();
+    const model = (await h.store.getModel('10042'))!;
+    const activity = model.states.find((s) => s.category !== 'done' && s.exitChance > 0)!;
+    const result = await h.act('draft', { ...inProject, name: 'Triage bot', targetActivity: activity.name, handlesPercent: 60, otherEstimates: 'reviewMinutes=2' } as never);
+    expect(result).toMatchObject({ status: 'DRAFT_SAVED', message: expect.stringMatching(/not been run.*AI estimate.*Simulate tab/s) });
+    expect([...result.estimatedByYou].sort()).toEqual(['adoptionRate', 'reviewMinutes', 'targetStateId']);
+    expect(result.filledWithDefaults).toContain('successRate');
+    const [saved] = await h.store.listDrafts('10042');
+    expect(saved).toMatchObject({ technology: { name: 'Triage bot', targetStateId: activity.id, adoptionRate: 0.6, reviewMinutes: 2 } });
+    // It never starts a run on its own.
+    expect(await h.store.listRuns('10042')).toEqual([]);
+  });
+
+  it('passes a bad figure back to the agent so it can correct it', async () => {
+    const h = await imported();
+    expect(await h.act('draft', { ...inProject, name: 'x', handlesPercent: 140 } as never)).toMatchObject({ status: 'ERROR', code: 'INVALID_INPUT', message: expect.stringContaining('0 to 100') });
+    expect(await h.store.listDrafts('10042')).toEqual([]);
+  });
+
+  it('needs imported history to know the activities', async () => {
+    const h = createHarness(smallProject(5));
+    expect(await runAction('draft', h.deps, { ...inProject, name: 'x' } as never)).toMatchObject({ status: 'NO_DATA' });
   });
 });

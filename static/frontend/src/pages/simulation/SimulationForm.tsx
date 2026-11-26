@@ -2,11 +2,13 @@ import Button from '@atlaskit/button/new';
 import Select from '@atlaskit/select';
 import Textfield from '@atlaskit/textfield';
 import { useMemo, useState, type ReactNode } from 'react';
-import type { InterventionMode, SimulationConfig, SimulationSetup } from '../../../../../shared/schemas/simulation';
+import SectionMessage from '@atlaskit/section-message';
+import type { InterventionMode, Schedule, SimulationConfig, SimulationSetup, TechnologyConfig, TechnologyDraft } from '../../../../../shared/schemas/simulation';
 import { Card } from '../../components/Card';
 import { NumberField } from '../../components/NumberField';
 import { SourceTag } from '../../components/SourceTag';
 import { formatCount, formatDuration, formatMoney } from '../../utils/format';
+import { DAY_NAMES, describeSchedule, neededPeople as peopleNeeded, openMinutesPerWeek, scheduleOf } from './inputs';
 
 const CATEGORIES = [
   { value: 'ai_classification', label: 'AI ticket classification' },
@@ -23,13 +25,17 @@ const MODES: { value: InterventionMode; label: string; help: string }[] = [
   { value: 'auto_resolve', label: 'Resolves cases outright', help: 'Closes the case at this point. Failures continue as normal.' },
 ];
 
-/** Busiest acceptable team, matching the backend's calibration ceiling. */
-const MAX_UTILIZATION = 0.85;
+/** True while a field still holds the value the AI agent chose for it. */
+export function isAiEstimate(draft: TechnologyDraft | undefined, technology: TechnologyConfig, field: keyof TechnologyConfig): boolean {
+  return !!draft && draft.aiFields.includes(field) && technology[field] === draft.technology[field];
+}
 
-export function SimulationForm({ setup, initial, initialName, onSubmit, onCancel, busy }: {
+export function SimulationForm({ setup, initial, initialName, draft, onSubmit, onCancel, busy }: {
   setup: SimulationSetup;
   initial: SimulationConfig;
   initialName: string;
+  /** Set when the inputs came from a draft by the Rovo agent. */
+  draft?: TechnologyDraft;
   onSubmit: (name: string, config: SimulationConfig) => void;
   onCancel: () => void;
   busy: boolean;
@@ -44,7 +50,11 @@ export function SimulationForm({ setup, initial, initialName, onSubmit, onCancel
     ops: (patch: Partial<SimulationConfig['operations']>) => setConfig((c) => ({ ...c, operations: { ...c.operations, ...patch } })),
     run: (patch: Partial<SimulationConfig['run']>) => setConfig((c) => ({ ...c, run: { ...c.run, ...patch } })),
     criteria: (patch: Partial<SimulationConfig['criteria']>) => setConfig((c) => ({ ...c, criteria: { ...c.criteria, ...patch } })),
+    schedule: (patch: Partial<Schedule>) => setConfig((c) => ({ ...c, operations: { ...c.operations, schedule: { ...scheduleOf(c), ...patch } } })),
   };
+  const schedule = scheduleOf(config);
+  const ai = (field: keyof TechnologyConfig) => (isAiEstimate(draft, t, field) ? <SourceTag source="ai_estimate" /> : null);
+  const aiCount = draft ? draft.aiFields.filter((field) => isAiEstimate(draft, t, field)).length : 0;
 
   const activities = setup.states.filter((s) => s.category !== 'done');
   const targets = activities.map((s) => ({
@@ -55,19 +65,35 @@ export function SimulationForm({ setup, initial, initialName, onSubmit, onCancel
     () => setup.states.reduce((sum, s) => sum + s.visitsPerDay * (o.workMinutes[s.id] ?? 0), 0) * (1 + o.workloadChange),
     [setup.states, o.workMinutes, o.workloadChange],
   );
-  const neededPeople = Math.max(1, Math.ceil(workPerDay / (1440 * MAX_UTILIZATION)));
+  const neededPeople = peopleNeeded(workPerDay, schedule);
   const problems = [
+    schedule.enabled && !schedule.workingDays.some(Boolean) && 'Choose at least one working day.',
+    // Checked here rather than corrected while typing, so typing 18 into a cleared field is not read as 1 then 18.
+    schedule.enabled && (schedule.startHour < 0 || schedule.startHour > 23) && 'Working hours must start between 0 and 23.',
+    schedule.enabled && (schedule.endHour < 1 || schedule.endHour > 24) && 'Working hours must end between 1 and 24.',
+    schedule.enabled && schedule.endHour <= schedule.startHour && 'Working hours must end after they start.',
+    schedule.enabled && (schedule.utcOffsetHours < -12 || schedule.utcOffsetHours > 14) && 'Hours from UTC must be between -12 and 14.',
     !name.trim() && 'Give the simulation a name.',
     !activities.some((s) => s.id === t.targetStateId) && 'Choose the activity the technology acts on.',
     !t.name.trim() && 'Name the technology.',
   ].filter(Boolean) as string[];
 
   if (reviewing) {
-    return <Review name={name} config={config} setup={setup} onBack={() => setReviewing(false)} onRun={() => onSubmit(name.trim(), config)} busy={busy} />;
+    return <Review name={name} config={config} setup={setup} draft={draft} onBack={() => setReviewing(false)} onRun={() => onSubmit(name.trim(), config)} busy={busy} />;
   }
 
   return (
     <div className="stack">
+      {draft && (
+        <SectionMessage appearance="discovery" title="Drafted by Plaudit Analyst">
+          {draft.description && <p className="draft-quote">{draft.description}</p>}
+          <p>
+            {aiCount > 0
+              ? `${aiCount} ${aiCount === 1 ? 'figure is an AI estimate' : 'figures are AI estimates'}, tagged below. Check each one. Changing a figure removes its tag. Any estimate left unchanged stays labelled in the results.`
+              : 'You have replaced every AI estimate. The remaining figures are Plaudit defaults.'}
+          </p>
+        </SectionMessage>
+      )}
       <Card title="1. The technology" subtitle="Describe the technology you are considering. Its performance figures are your assumptions until it is measured in a pilot.">
         <div className="form-grid">
           <div className="field">
@@ -81,14 +107,16 @@ export function SimulationForm({ setup, initial, initialName, onSubmit, onCancel
           <div className="field">
             <label htmlFor="tech-category">Kind of technology</label>
             <Select inputId="tech-category" options={[...CATEGORIES]} value={CATEGORIES.find((c) => c.value === t.category)} onChange={(v) => v && set.tech({ category: v.value })} isSearchable={false} />
+            {ai('category') && <div className="field-hint">{ai('category')}</div>}
           </div>
           <div className="field">
             <label htmlFor="tech-target">Activity it acts on</label>
             <Select inputId="tech-target" options={targets} value={targets.find((x) => x.value === t.targetStateId) ?? null} onChange={(v) => v && set.tech({ targetStateId: v.value })} placeholder="Choose an activity" />
+            {ai('targetStateId') && <div className="field-hint">{ai('targetStateId')}</div>}
           </div>
         </div>
         <fieldset className="modes">
-          <legend>How it helps</legend>
+          <legend>How it helps {ai('mode')}</legend>
           {MODES.map((mode) => (
             <label key={mode.value} className={`mode${t.mode === mode.value ? ' mode-selected' : ''}`}>
               <input type="radio" name="mode" value={mode.value} checked={t.mode === mode.value} onChange={() => set.tech({ mode: mode.value })} />
@@ -100,36 +128,77 @@ export function SimulationForm({ setup, initial, initialName, onSubmit, onCancel
           ))}
         </fieldset>
         <div className="form-grid">
-          <NumberField label="Cases it handles" value={t.adoptionRate} onChange={(v) => set.tech({ adoptionRate: v })} percent max={1} hint="Of cases reaching the activity" />
-          <NumberField label="Cases it gets right" value={t.successRate} onChange={(v) => set.tech({ successRate: v })} percent max={1} hint="Of the cases it handles" />
-          <NumberField label="Its processing time" value={t.techMinutes} onChange={(v) => set.tech({ techMinutes: v })} suffix="min" step={0.5} hint="Per case" />
-          {t.mode === 'assist' && <NumberField label="Hands-on time it saves" value={t.humanTimeSaved} onChange={(v) => set.tech({ humanTimeSaved: v })} percent max={1} />}
+          <NumberField label="Cases it handles" value={t.adoptionRate} onChange={(v) => set.tech({ adoptionRate: v })} percent max={1} hint={<>{ai('adoptionRate')}Of cases reaching the activity</>} />
+          <NumberField label="Cases it gets right" value={t.successRate} onChange={(v) => set.tech({ successRate: v })} percent max={1} hint={<>{ai('successRate')}Of the cases it handles</>} />
+          <NumberField label="Its processing time" value={t.techMinutes} onChange={(v) => set.tech({ techMinutes: v })} suffix="min" step={0.5} hint={<>{ai('techMinutes')}Per case</>} />
+          {t.mode === 'assist' && <NumberField label="Hands-on time it saves" value={t.humanTimeSaved} onChange={(v) => set.tech({ humanTimeSaved: v })} percent max={1} hint={ai('humanTimeSaved')} />}
           {t.mode !== 'auto_resolve' && (
-            <NumberField label="Waiting it removes" value={t.waitingReduction} onChange={(v) => set.tech({ waitingReduction: v })} percent max={1} hint="Of the time nobody is working on the case" />
+            <NumberField label="Waiting it removes" value={t.waitingReduction} onChange={(v) => set.tech({ waitingReduction: v })} percent max={1} hint={<>{ai('waitingReduction')}Of the time nobody is working on the case</>} />
           )}
-          <NumberField label="Outputs a person checks" value={t.reviewRate} onChange={(v) => set.tech({ reviewRate: v })} percent max={1} />
-          <NumberField label="Time to check one" value={t.reviewMinutes} onChange={(v) => set.tech({ reviewMinutes: v })} suffix="min" />
-          <NumberField label="Extra time when it fails" value={t.recoveryMinutes} onChange={(v) => set.tech({ recoveryMinutes: v })} suffix="min" hint="On top of doing the work by hand" />
+          <NumberField label="Outputs a person checks" value={t.reviewRate} onChange={(v) => set.tech({ reviewRate: v })} percent max={1} hint={ai('reviewRate')} />
+          <NumberField label="Time to check one" value={t.reviewMinutes} onChange={(v) => set.tech({ reviewMinutes: v })} suffix="min" hint={ai('reviewMinutes')} />
+          <NumberField label="Extra time when it fails" value={t.recoveryMinutes} onChange={(v) => set.tech({ recoveryMinutes: v })} suffix="min" hint={<>{ai('recoveryMinutes')}On top of doing the work by hand</>} />
         </div>
       </Card>
 
       <Card title="2. Team and workload" subtitle="Hands-on time is the time a person actively works on a visit. Plaudit cannot see it in Jira unless time is logged, so check these figures.">
         <div className="form-grid">
           <NumberField
-            label="People available at any moment"
+            label={schedule.enabled ? 'People working during working hours' : 'People available at any moment'}
             value={o.peopleAvailable}
             onChange={(v) => set.ops({ peopleAvailable: Math.max(1, Math.round(v)) })}
             min={1}
             hint={
               <>
                 <SourceTag source={setup.sources.peopleAvailable} />
-                The workload below needs at least {neededPeople}.
+                {Number.isFinite(neededPeople) ? `The workload below needs at least ${neededPeople}${schedule.enabled ? ' in these hours' : ''}.` : 'Choose working hours first.'}
               </>
             }
           />
           <NumberField label="Workload change" value={o.workloadChange} onChange={(v) => set.ops({ workloadChange: v })} percent min={-0.9} max={5} hint={`Observed ${setup.observed.arrivalsPerDay.toFixed(1)} new cases a day`} />
           <NumberField label="Resolution target" value={o.resolutionTargetHours} onChange={(v) => set.ops({ resolutionTargetHours: v })} suffix="hours" min={0.25} hint="For the share resolved in time" />
         </div>
+        <fieldset className="schedule">
+          <legend className="visually-hidden">Working hours</legend>
+          <label className="schedule-toggle">
+            <input type="checkbox" checked={schedule.enabled} onChange={(e) => set.schedule({ enabled: e.target.checked })} /> People work only during working hours
+          </label>
+          <p className="field-hint">
+            {schedule.enabled
+              ? 'Hands-on work waits for the next working hour. Cases still arrive at any time, as observed.'
+              : 'Off: people are assumed to be available around the clock, which suits teams with shifts or on-call cover.'}
+          </p>
+          {schedule.enabled && (
+            <div className="schedule-fields">
+              <div className="field">
+                <span className="field-label" id="working-days">Working days</span>
+                <div className="days" role="group" aria-labelledby="working-days">
+                  {DAY_NAMES.map((day, i) => (
+                    <label key={day} className={`day${schedule.workingDays[i] ? ' day-on' : ''}`}>
+                      <input
+                        type="checkbox"
+                        checked={schedule.workingDays[i]}
+                        onChange={(e) => set.schedule({ workingDays: schedule.workingDays.map((on, j) => (j === i ? e.target.checked : on)) })}
+                      />
+                      {day}
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <NumberField label="Start" value={schedule.startHour} onChange={(v) => set.schedule({ startHour: Math.round(v) })} min={0} max={23} suffix=":00" />
+              <NumberField label="End" value={schedule.endHour} onChange={(v) => set.schedule({ endHour: Math.round(v) })} min={1} max={24} suffix=":00" />
+              <NumberField
+                label="Hours from UTC"
+                value={schedule.utcOffsetHours}
+                onChange={(v) => set.schedule({ utcOffsetHours: Math.round(v * 2) / 2 })}
+                min={-12}
+                max={14}
+                step={0.5}
+                hint={`For example, -5 for New York in winter. ${Math.round(openMinutesPerWeek(schedule) / 60)} working hours a week.`}
+              />
+            </div>
+          )}
+        </fieldset>
         <h3 className="section-title">
           Hands-on minutes per visit <SourceTag source={setup.sources.workMinutes} />
         </h3>
@@ -151,9 +220,9 @@ export function SimulationForm({ setup, initial, initialName, onSubmit, onCancel
       <Card title="3. Costs">
         <div className="form-grid">
           <NumberField label="Cost of an hour of work" value={o.hourlyCost} onChange={(v) => set.ops({ hourlyCost: v })} suffix="$" hint="Including overheads" />
-          <NumberField label="Implementation, one time" value={t.implementationCost} onChange={(v) => set.tech({ implementationCost: v })} suffix="$" step={100} />
-          <NumberField label="Subscription, per month" value={t.monthlyCost} onChange={(v) => set.tech({ monthlyCost: v })} suffix="$" step={10} />
-          <NumberField label="Cost per case handled" value={t.costPerCase} onChange={(v) => set.tech({ costPerCase: v })} suffix="$" step={0.01} />
+          <NumberField label="Implementation, one time" value={t.implementationCost} onChange={(v) => set.tech({ implementationCost: v })} suffix="$" step={100} hint={ai('implementationCost')} />
+          <NumberField label="Subscription, per month" value={t.monthlyCost} onChange={(v) => set.tech({ monthlyCost: v })} suffix="$" step={10} hint={ai('monthlyCost')} />
+          <NumberField label="Cost per case handled" value={t.costPerCase} onChange={(v) => set.tech({ costPerCase: v })} suffix="$" step={0.01} hint={ai('costPerCase')} />
           <NumberField
             label="Released time that becomes savings"
             value={o.savingsRealization}
@@ -215,29 +284,35 @@ function Criterion({ label, checked, onCheck, children }: { label: string; check
   );
 }
 
-function Review({ name, config, setup, onBack, onRun, busy }: { name: string; config: SimulationConfig; setup: SimulationSetup; onBack: () => void; onRun: () => void; busy: boolean }) {
+function Review({ name, config, setup, draft, onBack, onRun, busy }: { name: string; config: SimulationConfig; setup: SimulationSetup; draft?: TechnologyDraft; onBack: () => void; onRun: () => void; busy: boolean }) {
   const t = config.technology;
   const o = config.operations;
+  const schedule = scheduleOf(config);
   const target = setup.states.find((s) => s.id === t.targetStateId)?.name;
   const pct = (n: number) => `${Math.round(n * 100)}%`;
-  const rows: [string, string][] = [
+  const ai = (...fields: (keyof TechnologyConfig)[]) => fields.some((field) => isAiEstimate(draft, t, field));
+  const rows: [string, string, boolean?][] = [
     ['Simulation', name],
-    ['Technology', `${t.name}: ${MODES.find((m) => m.value === t.mode)!.label.toLowerCase()} on "${target}"`],
-    ['Handles, gets right', `${pct(t.adoptionRate)} of cases, ${pct(t.successRate)} correct, ${t.techMinutes} min each`],
-    ['People check', `${pct(t.reviewRate)} of outputs, ${t.reviewMinutes} min each; failures cost ${t.recoveryMinutes} min extra`],
-    ['Team', `${o.peopleAvailable} people available at any moment`],
+    ['Technology', `${t.name}: ${MODES.find((m) => m.value === t.mode)!.label.toLowerCase()} on "${target}"`, ai('mode', 'targetStateId', 'category')],
+    ['Handles, gets right', `${pct(t.adoptionRate)} of cases, ${pct(t.successRate)} correct, ${t.techMinutes} min each`, ai('adoptionRate', 'successRate', 'techMinutes')],
+    ['Time it removes', `${t.mode === 'assist' ? `${pct(t.humanTimeSaved)} of hands-on time, ` : ''}${pct(t.waitingReduction)} of waiting`, ai(...(t.mode === 'assist' ? (['humanTimeSaved'] as const) : []), 'waitingReduction')],
+    ['People check', `${pct(t.reviewRate)} of outputs, ${t.reviewMinutes} min each; failures cost ${t.recoveryMinutes} min extra`, ai('reviewRate', 'reviewMinutes', 'recoveryMinutes')],
+    ['Team', schedule.enabled ? `${o.peopleAvailable} people working ${describeSchedule(schedule)}` : `${o.peopleAvailable} people available at any moment`],
     ['Workload', `${(setup.observed.arrivalsPerDay * (1 + o.workloadChange)).toFixed(1)} new cases a day`],
-    ['Costs', `${formatMoney(o.hourlyCost)} an hour; ${formatMoney(t.implementationCost)} to implement; ${formatMoney(t.monthlyCost)} a month; ${formatMoney(t.costPerCase)} a case`],
+    ['Costs', `${formatMoney(o.hourlyCost)} an hour; ${formatMoney(t.implementationCost)} to implement; ${formatMoney(t.monthlyCost)} a month; ${formatMoney(t.costPerCase)} a case`, ai('implementationCost', 'monthlyCost', 'costPerCase')],
     ['Savings counted', `${pct(o.savingsRealization)} of released time`],
-    ['Run settings', `${config.run.days} days, ${config.run.replications} runs, seed ${config.run.seed}`],
+    ['Run settings', `${config.run.days} days, ${config.run.replications} runs, seed ${config.run.seed}. Then each of 7 inputs is varied, and the baseline is checked against history it was not built from.`],
   ];
   return (
     <Card title="Review before running" subtitle="Results are estimates that depend on these inputs. Plaudit does not change anything in Jira.">
       <dl className="review">
-        {rows.map(([term, value]) => (
+        {rows.map(([term, value, estimated]) => (
           <div key={term}>
             <dt>{term}</dt>
-            <dd>{value}</dd>
+            <dd>
+              {estimated && <SourceTag source="ai_estimate" />}
+              {value}
+            </dd>
           </div>
         ))}
       </dl>

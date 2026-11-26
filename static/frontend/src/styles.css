@@ -118,6 +118,30 @@ html, body { background: var(--ds-surface, #ffffff); color: var(--pl-ink); }
 .source-tag { display: inline-block; padding: 0 6px; border-radius: 3px; font: var(--ds-font-body-small, 400 12px/16px sans-serif); font-weight: 600; margin-right: 6px; }
 .source-measured { background: var(--ds-background-success, #efffd6); color: var(--ds-text-success, #4c6b1f); }
 .source-assumed { background: var(--ds-background-warning, #fff5db); color: var(--ds-text-warning, #9e4c00); }
+.source-ai_estimate { background: var(--ds-background-discovery, #f8eefe); color: var(--ds-text-discovery, #803fa5); }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.field-label { font-weight: 600; }
+.schedule { border: 0; padding: 0; margin: 4px 0 16px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.schedule-toggle { display: inline-flex; gap: 8px; align-items: center; font-weight: 600; }
+.schedule-fields { display: grid; grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)); gap: 16px 20px; margin-top: 8px; align-items: start; }
+.days { display: flex; flex-wrap: wrap; gap: 6px; }
+.day { display: inline-flex; gap: 4px; align-items: center; padding: 3px 8px; border: 1px solid var(--ds-border, #e4e6ea); border-radius: 4px; cursor: pointer; }
+.day-on { border-color: var(--ds-border-selected, #1868db); background: var(--ds-background-selected, #e9f2fe); }
+.draft-quote { font-style: italic; margin-bottom: 4px !important; }
+.draft-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.draft-name .muted { font-weight: 400; font: var(--ds-font-body-small, 400 12px/16px sans-serif); }
+.row-actions { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.list-hint { margin-top: 12px !important; font: var(--ds-font-body-small, 400 12px/16px sans-serif); }
+.diff-tag { display: inline-block; padding: 0 6px; border-radius: 3px; font-weight: 600; background: var(--ds-background-information, #e9f2fe); color: var(--ds-text-information, #1558bc); }
+.sensitivity { display: grid; grid-template-columns: minmax(220px, 340px) minmax(0, 1fr); gap: 20px; align-items: start; }
+.sensitivity-list { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.sensitivity-option { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid transparent; border-radius: 6px; cursor: pointer; }
+.sensitivity-option > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sensitivity-option .muted { font: var(--ds-font-body-small, 400 12px/16px sans-serif); }
+.sensitivity-option:hover { background: var(--ds-background-neutral-subtle-hovered, #f0f1f2); }
+.sensitivity-selected, .sensitivity-selected:hover { border-color: var(--ds-border-selected, #1868db); background: var(--ds-background-selected, #e9f2fe); }
+.sensitivity-detail { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.sensitivity-title { margin-top: 0; }
 .form-grid, .work-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 16px 20px; margin-bottom: 12px; }
 .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .field label, .modes legend, .criterion label { font-weight: 600; }
@@ -150,7 +174,14 @@ html, body { background: var(--ds-surface, #ffffff); color: var(--pl-ink); }
 .run-head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
 .run-title { margin: 0; font: var(--ds-font-heading-medium, 600 20px/24px sans-serif); flex: 1 1 200px; min-width: 0; }
 .run-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+@container card (max-width: 760px) {
+  .sensitivity { grid-template-columns: 1fr; }
+  .schedule-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .schedule-fields > .field:first-child { grid-column: 1 / -1; }
+}
 @container card (max-width: 440px) {
+  .schedule-fields { grid-template-columns: 1fr 1fr; }
+
   .review { grid-template-columns: 1fr; gap: 0; }
   .review dd { margin-bottom: 8px; }
 }

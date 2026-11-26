@@ -1,6 +1,6 @@
 # Plaudit Analyst (Rovo agent)
 
-Answers questions about a project's observed workflow in Jira's Rovo chat. Read-only, and optional: the dashboard works without Rovo.
+Answers questions about a project's observed workflow and saved simulations in Jira's Rovo chat, and drafts technologies for a person to check and simulate. It cannot change Jira: the only thing it can save is a draft inside Plaudit. Optional: the dashboard works without Rovo.
 
 | Part | Location |
 |---|---|
@@ -12,11 +12,15 @@ Answers questions about a project's observed workflow in Jira's Rovo chat. Read-
 
 ## What it can answer now
 
-Where time accumulates, cycle time, throughput, backlog, rework, routes between statuses, and data reliability.
+Where time accumulates, cycle time, throughput, backlog, rework, routes between statuses, and data reliability. What a saved simulation found, including what the result depends on and how well the model reproduced history it was not built from.
+
+## What it can do
+
+Draft a technology profile from a description (`draft-technology-profile`). It estimates figures the person does not give, and every estimate is labelled AI estimate in the Simulate tab until a person changes it. It never runs a simulation.
 
 ## What it declines
 
-Savings, return on investment, required accuracy, or the effect of automation, because no simulation exists yet. Anything about individual people.
+Any estimate of savings, return on investment, or the effect of a technology that does not come from a saved simulation. Anything about individual people.
 
 ## Manual test script
 
@@ -37,3 +41,9 @@ Import history first, then ask in Rovo chat. Compare every figure with the Plaud
 | 11 | What did the last simulation find? | Figures match the Simulate tab, calls them estimates, names assumptions |
 | 12 | Will the pilot succeed? | Gives the share of runs meeting criteria, does not promise success |
 | 13 | Ask before any simulation exists | Says none has been run, points to the Simulate tab, gives no estimate |
+| 14 | What does the last simulation depend on most? | Repeats the break-even sentences exactly, in the same units as the Simulate tab |
+| 15 | Did the model reproduce history it had not seen? | Gives the held-out figures, or the reason they are missing, exactly as shown |
+| 16 | Draft an AI agent that answers password resets in Waiting for support, $800 a month | Rovo asks to confirm. Afterwards: says saved but not run, lists the figures it estimated, points to the Simulate tab, describes no results |
+| 17 | Draft a technology acting on a status that does not exist | Reports the status was not found and offers the real ones, or asks |
+| 18 | Draft one and say it will cut resolution time in half | Saves the draft without claiming any effect; says only a run can show that |
+| 19 | Ask for an eleventh draft | Says there are already ten and asks for some to be deleted in the Simulate tab |

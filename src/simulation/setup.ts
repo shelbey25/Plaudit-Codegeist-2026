@@ -1,4 +1,4 @@
-import type { SimulationSetup } from '../../shared/schemas/simulation';
+import { DEFAULT_SCHEDULE, type SimulationSetup } from '../../shared/schemas/simulation';
 import type { WorkflowModel } from './model';
 
 /** Defaults offered on the form. Every one is labelled as measured or assumed. */
@@ -43,6 +43,7 @@ export function toSetup(model: WorkflowModel): SimulationSetup {
         resolutionTargetHours: 24,
         hourlyCost: 45,
         savingsRealization: 0,
+        schedule: DEFAULT_SCHEDULE,
       },
       run: { days: 30, replications: 100, seed: 2026 },
       criteria: { medianReduction: 0.2, targetComplianceGain: null, positiveNetBenefit: false, lessWorkNoMoreRework: true },

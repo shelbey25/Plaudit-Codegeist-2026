@@ -101,6 +101,7 @@ Depends on: M3, G1. Spec: FR-013, FR-014, FR-017.
 | 4.2 | Seeded replications, common random numbers | Identical inputs and seed give byte-identical output | [x] |
 | 4.3 | Async execution with progress and cancel | 100 replications of 30 days finish within platform limits | [x] queued batches of 20 |
 | 4.4 | Authenticated channel to the engine | Rejects unauthenticated calls. Sends no personal data | [x] not needed: the engine runs inside Forge |
+| 4.5 | Working hours (FR-006) | Work waits for the next open hour; utilization measured against open time | [x] one schedule per team, with UTC offset; no holidays or shifts |
 
 ## M5: Technology Lab and intervention (P0)
 
@@ -108,7 +109,7 @@ Depends on: M4. Spec: FR-008, FR-010, FR-015, FR-016.
 
 | ID | Task | Acceptance criteria | Status |
 |---|---|---|---|
-| 5.1 | `TechnologyProfile` schema, editor, persistence | Every parameter tagged measured, assumed, or AI-estimated | [~] in the simulation form, labelled assumed; no separate profile library |
+| 5.1 | `TechnologyProfile` schema, editor, persistence | Every parameter tagged measured, assumed, or AI-estimated | [~] in the simulation form; AI-drafted profiles from the Rovo agent, labelled AI estimate while unchanged; no separate profile library |
 | 5.2 | Interventions: replace, accelerate, insert, reroute, auto-resolve, capacity, review | Zero adoption reproduces the baseline. No-op intervention is equivalent | [~] replace, accelerate, auto-resolve, human review; not insert, reroute, or several at once |
 | 5.3 | Failure, recovery, escalation, oversight delay | Failures cost latency, labour, and money | [x] |
 | 5.4 | Before and after graph preview | Shows exactly which edges and nodes change | [ ] |
@@ -123,17 +124,17 @@ Depends on: M5. Spec: FR-018 to FR-021, Pages 4 to 6.
 | 6.2 | Released capacity kept separate from cash savings | Never summed in the same figure | [x] |
 | 6.3 | Simulation Builder and input review | All inputs visible before running | [x] |
 | 6.4 | Results page with recommendation | Every claim links to a computed output | [x] |
-| 6.5 | Simulation History: view, reopen, compare, delete | Re-run from stored config reproduces results | [~] view, reopen, delete; no side-by-side compare |
+| 6.5 | Simulation History: view, reopen, compare, delete | Re-run from stored config reproduces results | [x] side-by-side compare of any two finished runs |
 
 ## M7: P1 differentiators (after every P0 works)
 
 | ID | Task | Depends | Status |
 |---|---|---|---|
 | 7a | Continuous monitoring and scheduled reconciliation (FR-002) | M1 | [ ] |
-| 7b | Monte Carlo intervals, sensitivity, break-even (FR-017, FR-022) | M6 | [ ] |
-| 7c | Chronological backtest and data confidence (FR-023, FR-024) | M4 | [~] fit to history shown; no holdout period |
+| 7b | Monte Carlo intervals, sensitivity, break-even (FR-017, FR-022) | M6 | [x] intervals from 100 runs; seven inputs varied one at a time with interpolated break-even |
+| 7c | Chronological backtest and data confidence (FR-023, FR-024) | M4 | [~] held-out check on the last third of history; no data confidence score yet |
 | 7d | Historical task replay with measured latency (FR-011, FR-012) | M5, G2 | [ ] |
-| 7e | Rovo agent "Plaudit Analyst", read-only actions (§5). Built over observations and deployed (development 2.1.0). Still to do: test in Rovo chat with imported data; add simulation-result actions after M6, and update the prompt rule that says no simulation exists | M6 | [~] reads observations and saved simulations; test in Rovo chat |
+| 7e | Rovo agent "Plaudit Analyst", read-only actions (§5). Built over observations and deployed (development 2.1.0). Still to do: test in Rovo chat with imported data; add simulation-result actions after M6, and update the prompt rule that says no simulation exists | M6 | [~] reads observations and saved simulations, drafts technology profiles; test in Rovo chat, including the confirmation for the draft action |
 
 ## M8: Hardening and submission (P0)
 

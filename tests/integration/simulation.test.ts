@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { generateProject } from '../../fixtures/syntheticJira';
 import { dispatch } from '../../src/resolvers/dispatch';
-import { beginImport, getSimulation, getSimulationSetup, listSimulations, startSimulation } from '../../src/resolvers/handlers';
+import { beginImport, deleteDraft, getSimulation, getSimulationSetup, listDrafts, listSimulations, startSimulation } from '../../src/resolvers/handlers';
+import { runAction } from '../../src/rovo/actions';
 import { buildModel } from '../../src/simulation/model';
-import { BATCH, MAX_RUNS } from '../../src/simulation/runService';
+import { MAX_RUNS, plan } from '../../src/simulation/runService';
+import { buildHoldout, MIN_HOLDOUT_DAYS, MIN_TRAINING_DAYS } from '../../src/simulation/holdout';
+import { SENSITIVITY_KEYS } from '../../src/simulation/sensitivity';
 import { selectObserved } from '../../src/services/observations';
 import { createHarness } from '../support/harness';
 import { configFor } from '../support/simulation';
@@ -105,7 +108,9 @@ describe('simulating an imported project', () => {
     const started = await startSimulation(h.deps, { name: 'Triage agent', config }, h.ctx);
     expect(started).toMatchObject({ status: 'queued', progress: 0 });
     await h.consumeSimulation(h.simQueue.shift()!);
-    expect(await getSimulation(h.deps, { runId: started.id }, h.ctx)).toMatchObject({ status: 'running', progress: BATCH / 50 });
+    const partway = await getSimulation(h.deps, { runId: started.id }, h.ctx);
+    expect(partway.status).toBe('running');
+    expect(partway.progress).toBeCloseTo(1 / plan(config).length, 10);
     await h.drainSimulations();
     const done = await getSimulation(h.deps, { runId: started.id }, h.ctx);
     expect(done).toMatchObject({ status: 'completed', progress: 1, headline: expect.stringContaining('Median resolution') });
@@ -151,7 +156,7 @@ describe('simulating an imported project', () => {
   it('ignores a batch that arrives before its turn', async () => {
     const h = await imported(100);
     const run = await startSimulation(h.deps, { name: 'A', config: configFor(h.model, { run: { replications: 60 } }) }, h.ctx);
-    await h.consumeSimulation({ projectId: '10042', runId: run.id, from: 40 });
+    await h.consumeSimulation({ projectId: '10042', runId: run.id, step: 3 });
     expect(await getSimulation(h.deps, { runId: run.id }, h.ctx)).toMatchObject({ status: 'queued', progress: 0 });
   });
 
@@ -176,7 +181,9 @@ describe('simulating an imported project', () => {
     await h.consumeSimulation(h.simQueue.shift()!);
     expect(await dispatch('cancelSimulation', h.deps, { runId: run.id }, h.ctx)).toMatchObject({ ok: true, data: { cancelled: true } });
     await h.drainSimulations();
-    expect(await getSimulation(h.deps, { runId: run.id }, h.ctx)).toMatchObject({ status: 'cancelled', progress: BATCH / 60 });
+    const cancelled = await getSimulation(h.deps, { runId: run.id }, h.ctx);
+    expect(cancelled.status).toBe('cancelled');
+    expect(cancelled.progress).toBeCloseTo(1 / plan(config).length, 10);
 
     const second = await startSimulation(h.deps, { name: 'B', config }, h.ctx);
     await dispatch('deleteSimulation', h.deps, { runId: second.id }, h.ctx);
@@ -238,5 +245,115 @@ describe('simulating an imported project', () => {
     await h.drainSimulations();
     await dispatch('deleteProjectData', h.deps, {}, h.ctx);
     expect([...h.kv.data.keys()]).toEqual([]);
+  });
+});
+
+describe('held-out validation', () => {
+  it('builds the training model only from events before the split', async () => {
+    const h = await imported(300);
+    const holdout = h.model.holdout!;
+    expect(holdout).toBeTruthy();
+    // Changing anything after the split must not change the training model.
+    const bundles = await h.store.loadBundles('10042');
+    const split = Date.parse(holdout.split);
+    const altered = bundles.map((b) => ({ ...b, events: b.events.filter((e) => Date.parse(e.timestamp) <= split || e.eventType === 'case.created') }));
+    const again = buildHoldout(altered, { ...(await h.store.getJob('10042'))! }).data!;
+    expect(again.trainingModel).toEqual(holdout.trainingModel);
+  });
+
+  it('keeps only cases created after the split as the period to predict', async () => {
+    const h = await imported(300);
+    const holdout = h.model.holdout!;
+    expect(holdout.cases.every(([created, done]) => created >= 0 && (done === null || done >= created))).toBe(true);
+    expect(holdout.trainingDays + holdout.holdoutDays).toBeGreaterThanOrEqual(88);
+  });
+
+  it('is unavailable, with a reason, for short histories', async () => {
+    const h = createHarness(generateProject({ seed: 2, count: 100, from: '2026-11-01T00:00:00.000Z', to: '2026-11-25T00:00:00.000Z' }));
+    await beginImport(h.deps, { days: MIN_TRAINING_DAYS + MIN_HOLDOUT_DAYS - 10 }, h.ctx);
+    await h.drain();
+    const model = (await h.store.getModel('10042'))!;
+    expect(model.holdout).toBeNull();
+    expect(model.holdoutUnavailable).toMatch(/at least 42 days/);
+  });
+
+  it('a finished run predicts the later period, and says how well', async () => {
+    const h = await imported(600);
+    const run = await startSimulation(h.deps, { name: 'A', config: configFor(h.model, { run: { replications: 20 } }) }, h.ctx);
+    await h.drainSimulations();
+    const v = (await getSimulation(h.deps, { runId: run.id }, h.ctx)).results!.validation;
+    expect(v.holdout!.measures.map((m) => m.label)).toEqual(['Median resolution time', 'Resolved per day', 'Open at the end', 'Resolved within target']);
+    expect(Math.abs(v.holdout!.measures[0]!.error!)).toBeLessThan(0.35);
+    expect(Math.abs(v.holdout!.measures[1]!.error!)).toBeLessThan(0.25);
+    expect(v.holdout!.limitations.join(' ')).toMatch(/never saw/);
+  });
+});
+
+describe('sensitivity in a finished run', () => {
+  it('covers every input, and break-even for accuracy matches the points around it', async () => {
+    const h = await imported(300);
+    const config = configFor(h.model, { run: { replications: 20 }, operations: { savingsRealization: 1, hourlyCost: 80 }, technology: { implementationCost: 2000, monthlyCost: 100 } });
+    const run = await startSimulation(h.deps, { name: 'A', config }, h.ctx);
+    await h.drainSimulations();
+    const s = (await getSimulation(h.deps, { runId: run.id }, h.ctx)).results!.sensitivity!;
+    expect(s.parameters.map((p) => p.key)).toEqual(SENSITIVITY_KEYS);
+    const accuracy = s.parameters.find((p) => p.key === 'successRate')!;
+    const nets = accuracy.points.map((p) => p.annualNetBenefit);
+    expect(nets.at(-1)!).toBeGreaterThan(nets[0]!);
+    if (accuracy.breakEven) {
+      const below = accuracy.points.filter((p) => p.value < accuracy.breakEven!.value).at(-1)!;
+      const above = accuracy.points.find((p) => p.value > accuracy.breakEven!.value)!;
+      expect(below.annualNetBenefit).toBeLessThan(0);
+      expect(above.annualNetBenefit).toBeGreaterThan(0);
+      expect(accuracy.summary).toMatch(/above \d+%/);
+    }
+    const current = accuracy.points.find((p) => p.value === config.technology.successRate)!;
+    const main = (await getSimulation(h.deps, { runId: run.id }, h.ctx)).results!.financial.annualNetBenefit.mean;
+    expect(current.annualNetBenefit).toBeCloseTo(main, 6);
+  });
+});
+
+describe('drafts from the agent', () => {
+  const inProject = { context: { jira: { projectKey: 'DEMO', projectId: 10042 } } };
+
+  it('keeps AI estimates labelled through to the run, unless the person changed them', async () => {
+    const h = await imported(200);
+    const activity = h.model.states.find((s) => s.category !== 'done' && s.exitChance > 0)!;
+    await runAction('draft', h.deps, { ...inProject, name: 'Bot', targetActivity: activity.name, handlesPercent: 50, correctPercent: 70 } as never);
+    const [draft] = await listDrafts(h.deps, {}, h.ctx);
+    expect(draft!.aiFields.sort()).toEqual(['adoptionRate', 'successRate', 'targetStateId']);
+
+    // The person keeps two estimates and replaces one with their own figure.
+    const config = configFor(h.model, { technology: { ...draft!.technology, successRate: 0.85 }, run: { replications: 10, days: 14 } });
+    const run = await startSimulation(h.deps, { name: 'From draft', config, draftId: draft!.id }, h.ctx);
+    expect(run.aiEstimatedFields.sort()).toEqual(['adoptionRate', 'targetStateId']);
+    await h.drainSimulations();
+    const done = await getSimulation(h.deps, { runId: run.id }, h.ctx);
+    expect(done.status).toBe('completed');
+    // The draft now lives on as the run.
+    expect(await listDrafts(h.deps, {}, h.ctx)).toEqual([]);
+    // Running it again keeps the labels on estimates that are still unchanged.
+    const again = await startSimulation(h.deps, { name: 'Again', config: { ...config, technology: { ...config.technology, adoptionRate: 0.4 } }, fromRunId: run.id }, h.ctx);
+    expect(again.aiEstimatedFields).toEqual(['targetStateId']);
+    const assumption = (label: RegExp) => done.results!.assumptions.find((a) => label.test(a.label))!;
+    expect(assumption(/^Technology$/).source).toBe('ai_estimate');
+    expect(assumption(/handles/i).source).toBe('ai_estimate');
+    expect(assumption(/^Technology costs$/).source).toBe('assumed');
+  });
+
+  it('runs without labels when no draft is named, and ignores a draft that does not exist', async () => {
+    const h = await imported(100);
+    const config = configFor(h.model, { run: { replications: 10, days: 7 } });
+    expect((await startSimulation(h.deps, { name: 'Plain', config }, h.ctx)).aiEstimatedFields).toEqual([]);
+    expect((await startSimulation(h.deps, { name: 'Gone', config, draftId: 'missing' }, h.ctx)).aiEstimatedFields).toEqual([]);
+  });
+
+  it('deletes a draft, and says when there was nothing to delete', async () => {
+    const h = await imported(100);
+    await runAction('draft', h.deps, { ...inProject, name: 'Bot' } as never);
+    const [draft] = await listDrafts(h.deps, {}, h.ctx);
+    expect(await deleteDraft(h.deps, { draftId: draft!.id }, h.ctx)).toEqual({ deleted: true });
+    expect(await deleteDraft(h.deps, { draftId: draft!.id }, h.ctx)).toEqual({ deleted: false });
+    expect(await listDrafts(h.deps, {}, h.ctx)).toEqual([]);
   });
 });

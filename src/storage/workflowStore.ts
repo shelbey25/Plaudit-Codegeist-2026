@@ -4,7 +4,8 @@ import type { SaltStore } from '../security/pseudonymize';
 import type { StoredGroup } from '../services/groups';
 import type { ImportJob } from '../services/importJob';
 import type { RecentCandidate } from '../services/recentTransitions';
-import type { SimulationSummary } from '../../shared/schemas/simulation';
+import type { SimulationSummary, TechnologyDraft } from '../../shared/schemas/simulation';
+import type { DraftStore } from '../simulation/drafts';
 import type { WorkflowModel } from '../simulation/model';
 import type { RunStore, StoredRun } from '../simulation/runService';
 import { KV_BATCH_LIMIT, KV_BATCH_LIMIT_BYTES, KV_VALUE_LIMIT_BYTES, type KvPort } from './kvPort';
@@ -25,6 +26,7 @@ import { KV_BATCH_LIMIT, KV_BATCH_LIMIT_BYTES, KV_VALUE_LIMIT_BYTES, type KvPort
  *   sims:{projectId}                list of simulations
  *   sim:{projectId}:{runId}         one simulation
  *   simmodel:{projectId}:{runId}    the model it used, kept so it can be reproduced
+ *   drafts:{projectId}              technology profiles drafted by the Rovo agent
  */
 const SALT_KEY = 'pseudonym-salt';
 const PART_BYTES = Math.floor(KV_VALUE_LIMIT_BYTES * 0.8);
@@ -36,7 +38,7 @@ interface CaseRecord {
   parts?: number;
 }
 
-export class WorkflowStore implements SaltStore, RunStore {
+export class WorkflowStore implements SaltStore, RunStore, DraftStore {
   constructor(private readonly kv: KvPort) {}
 
   /** Replaces each case. Writing the same bundle again leaves storage unchanged. */
@@ -113,7 +115,7 @@ export class WorkflowStore implements SaltStore, RunStore {
 
   /** Removes everything stored for a project. */
   async deleteProject(projectId: string): Promise<{ deletedKeys: number }> {
-    const keys = [`import:${projectId}`, `import-cancel:${projectId}`, `obs:${projectId}`, `recent:${projectId}`, `groups:${projectId}`, `model:${projectId}`, `sims:${projectId}`];
+    const keys = [`import:${projectId}`, `import-cancel:${projectId}`, `obs:${projectId}`, `recent:${projectId}`, `groups:${projectId}`, `model:${projectId}`, `sims:${projectId}`, `drafts:${projectId}`];
     for (const prefix of [`case:${projectId}:`, `group:${projectId}:`, `sim:${projectId}:`, `simmodel:${projectId}:`]) {
       for await (const { key } of this.scan<unknown>(prefix)) keys.push(key);
     }
@@ -176,6 +178,13 @@ export class WorkflowStore implements SaltStore, RunStore {
   }
   async deleteRun(projectId: string, runId: string): Promise<void> {
     await this.deleteKeys([`sim:${projectId}:${runId}`, `simmodel:${projectId}:${runId}`]);
+  }
+
+  async listDrafts(projectId: string): Promise<TechnologyDraft[]> {
+    return (await this.kv.get<TechnologyDraft[]>(`drafts:${projectId}`)) ?? [];
+  }
+  async putDrafts(projectId: string, drafts: TechnologyDraft[]): Promise<void> {
+    await this.kv.set(`drafts:${projectId}`, drafts);
   }
 
   async getRecent(projectId: string): Promise<RecentCandidate[]> {

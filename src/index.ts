@@ -73,12 +73,13 @@ export async function importWorker(
 
 /** Rovo agent tools. Each one runs as the person chatting. */
 const action = (name: ActionName) => (payload: ActionPayload) =>
-  runAction(name, { store, userClient: new JiraClient(new ForgeJiraTransport('user'), { maxInlineWaitSeconds: 5 }) }, payload ?? {});
+  runAction(name, { store, userClient: new JiraClient(new ForgeJiraTransport('user'), { maxInlineWaitSeconds: 5 }), newId: randomUUID, now: Date.now }, payload ?? {});
 export const getWorkflowSummary = action('summary');
 export const getTimeByStatus = action('timeByStatus');
 export const getTransitions = action('transitions');
 export const getWeeklyFlow = action('weeklyFlow');
 export const getSimulationResults = action('simulation');
+export const draftTechnologyProfile = action('draft');
 
 export async function simulationWorker(event: AsyncEvent<SimulationMessage>): Promise<InvocationError | void> {
   const outcome = await consumeSimulationMessage(

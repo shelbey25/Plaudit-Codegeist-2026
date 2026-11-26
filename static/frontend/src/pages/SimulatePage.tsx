@@ -3,28 +3,36 @@ import ProgressBar from '@atlaskit/progress-bar';
 import SectionMessage from '@atlaskit/section-message';
 import Spinner from '@atlaskit/spinner';
 import { useCallback, useEffect, useState } from 'react';
-import type { SimulationConfig, SimulationRunView, SimulationSetup, SimulationSummary } from '../../../../shared/schemas/simulation';
+import type { SimulationConfig, SimulationRunView, SimulationSetup, SimulationSummary, TechnologyDraft } from '../../../../shared/schemas/simulation';
 import { Card } from '../components/Card';
 import { DataTable } from '../components/DataTable';
 import { api, type ApiRequestError } from '../services/api';
 import { formatDateTime } from '../utils/format';
+import { CompareRuns } from './simulation/CompareRuns';
+import { DraftsCard } from './simulation/Drafts';
+import { DEFAULT_SCHEDULE } from './simulation/inputs';
 import { SimulationForm } from './simulation/SimulationForm';
 import { SimulationResults } from './simulation/SimulationResults';
 
-type View = { kind: 'list' } | { kind: 'form'; config: SimulationConfig; name: string } | { kind: 'run'; id: string };
+/** Where a form's inputs came from, so AI estimates stay labelled while unchanged. */
+type Origin = { draft: TechnologyDraft; draftId?: string; fromRunId?: string };
+type View = { kind: 'list' } | { kind: 'form'; config: SimulationConfig; name: string; origin?: Origin } | { kind: 'run'; id: string } | { kind: 'compare' };
 const POLL_MS = 1500;
 const STATUS = { queued: 'Waiting to start', running: 'Running', completed: 'Finished', failed: 'Failed', cancelled: 'Cancelled' } as const;
 
 export function SimulatePage({ projectId, importJobId, canAdminister, filtered }: { projectId: string; importJobId: string; canAdminister: boolean; filtered: boolean }) {
   const [setup, setSetup] = useState<SimulationSetup | null>(null);
   const [runs, setRuns] = useState<SimulationSummary[] | null>(null);
+  const [drafts, setDrafts] = useState<TechnologyDraft[]>([]);
   const [view, setView] = useState<View>({ kind: 'list' });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
-      setRuns(await api.simulations(projectId));
+      const [nextRuns, nextDrafts] = await Promise.all([api.simulations(projectId), api.drafts(projectId).catch(() => [] as TechnologyDraft[])]);
+      setRuns(nextRuns);
+      setDrafts(nextDrafts);
     } catch (cause) {
       setError((cause as ApiRequestError).message);
     }
@@ -47,8 +55,9 @@ export function SimulatePage({ projectId, importJobId, canAdminister, filtered }
   const fresh = (): SimulationConfig | null => {
     if (!setup) return null;
     const d = setup.defaults;
-    return { ...d, technology: { ...d.technology, targetStateId: d.technology.targetStateId ?? '' } } as SimulationConfig;
+    return { ...d, operations: { ...d.operations, schedule: d.operations.schedule ?? DEFAULT_SCHEDULE }, technology: { ...d.technology, targetStateId: d.technology.targetStateId ?? '' } } as SimulationConfig;
   };
+  const finished = runs?.filter((r) => r.status === 'completed').length ?? 0;
 
   return (
     <div className="stack">
@@ -59,7 +68,16 @@ export function SimulatePage({ projectId, importJobId, canAdminister, filtered }
         <Card
           title="Simulations"
           subtitle="Test a technology against your own workflow before paying for a pilot. Each simulation runs the observed workflow twice, with and without it."
-          action={setup && <Button appearance="primary" onClick={() => setView({ kind: 'form', config: fresh()!, name: `Simulation ${(runs?.length ?? 0) + 1}` })}>New simulation</Button>}
+          action={
+            setup && (
+              <span className="run-actions">
+                {finished >= 2 && <Button onClick={() => setView({ kind: 'compare' })}>Compare</Button>}
+                <Button appearance="primary" onClick={() => setView({ kind: 'form', config: fresh()!, name: `Simulation ${(runs?.length ?? 0) + 1}` })}>
+                  New simulation
+                </Button>
+              </span>
+            )
+          }
         >
           {!runs && !error && <Spinner label="Loading" />}
           {runs && (
@@ -78,21 +96,45 @@ export function SimulatePage({ projectId, importJobId, canAdminister, filtered }
               ]}
             />
           )}
+          <p className="muted list-hint">Or ask Plaudit Analyst to draft a technology from a description. Its drafts appear here for you to check.</p>
         </Card>
       )}
+
+      {view.kind === 'list' && setup && drafts.length > 0 && (
+        <DraftsCard
+          drafts={drafts}
+          setup={setup}
+          onReview={(draft) => {
+            const base = fresh()!;
+            setView({ kind: 'form', config: { ...base, technology: { ...base.technology, ...draft.technology, targetStateId: draft.technology.targetStateId ?? base.technology.targetStateId } }, name: draft.technology.name, origin: { draft, draftId: draft.id } });
+          }}
+          onDelete={async (draft) => {
+            try {
+              await api.deleteDraft(projectId, draft.id);
+            } catch (cause) {
+              setError((cause as ApiRequestError).message);
+            }
+            await refresh();
+          }}
+        />
+      )}
+
+      {view.kind === 'compare' && runs && <CompareRuns projectId={projectId} runs={runs} setup={setup} onBack={() => setView({ kind: 'list' })} />}
 
       {view.kind === 'form' && setup && (
         <SimulationForm
           setup={setup}
           initial={view.config}
           initialName={view.name}
+          draft={view.origin?.draft}
           busy={busy}
           onCancel={() => setView({ kind: 'list' })}
           onSubmit={async (name, config) => {
             setBusy(true);
             setError(null);
             try {
-              const run = await api.startSimulation(projectId, name, config);
+              const origin = view.origin;
+              const run = await api.startSimulation(projectId, name, config, origin ? { draftId: origin.draftId, fromRunId: origin.fromRunId } : {});
               await refresh();
               setView({ kind: 'run', id: run.id });
             } catch (cause) {
@@ -113,7 +155,12 @@ export function SimulatePage({ projectId, importJobId, canAdminister, filtered }
             void refresh();
             setView({ kind: 'list' });
           }}
-          onEdit={(run) => setView({ kind: 'form', config: run.config, name: `${run.name} (changed)` })}
+          onEdit={(run) => {
+            const config = { ...run.config, operations: { ...run.config.operations, schedule: run.config.operations.schedule ?? DEFAULT_SCHEDULE } };
+            const estimated = (run.aiEstimatedFields ?? []) as TechnologyDraft['aiFields'];
+            const origin = estimated.length > 0 ? { draft: { id: run.id, createdAt: run.createdAt, technology: run.config.technology, description: '', aiFields: estimated }, fromRunId: run.id } : undefined;
+            setView({ kind: 'form', config, name: `${run.name} (changed)`, origin });
+          }}
           onDeleted={() => {
             void refresh();
             setView({ kind: 'list' });

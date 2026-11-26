@@ -1,6 +1,7 @@
 import type { SimulationConfig } from '../../shared/schemas/simulation';
 import type { WorkflowModel } from './model';
 import { fromQuantiles, poisson, stream, STREAM, type Rng } from './random';
+import { calendarFor, type Calendar } from './schedule';
 
 /**
  * Discrete-event simulation of one replication.
@@ -54,7 +55,8 @@ export function simulateReplication(
   const useTechnology = scenario === 'technology' && target !== -1;
 
   const clock = new Clock(end);
-  const team = new Team(clock, operations.peopleAvailable, start, end);
+  const calendar = calendarFor(operations.schedule);
+  const team = new Team(clock, operations.peopleAvailable, start, end, calendar);
 
   let reopens = 0;
   let techCases = 0;
@@ -170,7 +172,8 @@ export function simulateReplication(
     completedPerDay: resolvedInPeriod / run.days,
     backlogAtEnd: cases.filter((c) => c.arrival <= end && c.resolvedAt === null).length,
     averageQueue: team.queueSeconds / measured,
-    humanUtilization: team.busySeconds / (measured * operations.peopleAvailable),
+    // Share of the time people were scheduled to work. Work started before the end of a shift is finished.
+    humanUtilization: team.busySeconds / Math.max(calendar.openSeconds(start, end) * operations.peopleAvailable, 1),
     humanHours: team.busySeconds / 3600,
     targetCompliance: targetDue > 0 ? targetMet / targetDue : null,
     reworkRate: resolvedInPeriod > 0 ? reopens / resolvedInPeriod : 0,
@@ -253,19 +256,24 @@ class Clock {
 
 const before = (a: { time: number; order: number }, b: { time: number; order: number }) => a.time < b.time || (a.time === b.time && a.order < b.order);
 
-/** People shared by all cases. First come, first served. */
+/**
+ * People shared by all cases. First come, first served. Work starts only
+ * during working hours; work already started is finished.
+ */
 class Team {
   busySeconds = 0;
   queueSeconds = 0;
   private busy = 0;
   private waiting: { seconds: number; done: () => void }[] = [];
   private last = 0;
+  private wakeAt = Number.POSITIVE_INFINITY;
 
   constructor(
     private readonly clock: Clock,
     private readonly size: number,
     private readonly start: number,
     private readonly end: number,
+    private readonly calendar: Calendar,
   ) {}
 
   work(seconds: number, done: () => void): void {
@@ -274,8 +282,11 @@ class Team {
       return;
     }
     this.account();
-    if (this.busy < this.size) this.begin(seconds, done);
-    else this.waiting.push({ seconds, done });
+    if (this.busy < this.size && this.calendar.isOpen(this.clock.now)) this.begin(seconds, done);
+    else {
+      this.waiting.push({ seconds, done });
+      this.wake();
+    }
   }
 
   private begin(seconds: number, done: () => void): void {
@@ -283,9 +294,32 @@ class Team {
     this.clock.after(seconds, () => {
       this.account();
       this.busy -= 1;
-      const next = this.waiting.shift();
-      if (next) this.begin(next.seconds, next.done);
+      this.startWaiting();
       done();
+    });
+  }
+
+  private startWaiting(): void {
+    if (!this.calendar.isOpen(this.clock.now)) {
+      this.wake();
+      return;
+    }
+    while (this.busy < this.size && this.waiting.length > 0) {
+      const next = this.waiting.shift()!;
+      this.begin(next.seconds, next.done);
+    }
+  }
+
+  /** Makes sure waiting work is picked up when the next shift starts. */
+  private wake(): void {
+    if (this.waiting.length === 0) return;
+    const at = this.calendar.nextOpen(this.clock.now);
+    if (!Number.isFinite(at) || at >= this.wakeAt) return;
+    this.wakeAt = at;
+    this.clock.at(at, () => {
+      this.wakeAt = Number.POSITIVE_INFINITY;
+      this.account();
+      this.startWaiting();
     });
   }
 

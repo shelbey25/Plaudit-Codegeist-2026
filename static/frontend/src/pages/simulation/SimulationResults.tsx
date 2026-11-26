@@ -1,9 +1,10 @@
 import SectionMessage from '@atlaskit/section-message';
-import type { ScenarioResult, SimulationRunView, Spread } from '../../../../../shared/schemas/simulation';
+import type { HoldoutMeasure, HoldoutValidation, ScenarioResult, SimulationRunView, Spread } from '../../../../../shared/schemas/simulation';
 import { Card } from '../../components/Card';
 import { DataTable } from '../../components/DataTable';
 import { SourceTag } from '../../components/SourceTag';
 import { formatHours, formatMoney, formatPercent } from '../../utils/format';
+import { SensitivityCard } from './Sensitivity';
 
 const VERDICT = {
   proceed_to_pilot: { title: 'Recommendation: proceed to a controlled pilot', appearance: 'success' },
@@ -53,8 +54,21 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
   const before = r.baseline.medianResolutionHours.mean;
   const medianChange = (r.technology.medianResolutionHours.mean - before) / before;
 
+  const aiFields = run.aiEstimatedFields ?? [];
+  // Runs saved before these checks existed have neither field.
+  const holdout = r.validation.holdout ?? null;
+  const holdoutUnavailable = r.validation.holdoutUnavailable ?? 'This run was saved before the check against later history existed. Run it again to see it.';
+
   return (
     <div className="stack">
+      {aiFields.length > 0 && (
+        <SectionMessage appearance="discovery" title="Some inputs are AI estimates">
+          <p>
+            {aiFields.length === 1 ? 'One input' : `${aiFields.length} inputs`} drafted by Plaudit Analyst {aiFields.length === 1 ? 'was' : 'were'} run without being changed. They are tagged AI estimate under
+            Assumptions. Treat this result as a first look until someone with evidence has checked them.
+          </p>
+        </SectionMessage>
+      )}
       <SectionMessage appearance={verdict.appearance} title={verdict.title}>
         <ul className="reasons">
           {r.recommendation.reasons.map((reason) => (
@@ -144,8 +158,12 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
               </li>
             ))}
           </ul>
+          <h3 className="section-title">Against history it was not built from</h3>
+          {holdout ? <Holdout holdout={holdout} /> : <p className="muted">{holdoutUnavailable}</p>}
         </Card>
       </div>
+
+      {r.sensitivity && r.sensitivity.parameters.length > 0 && <SensitivityCard sensitivity={r.sensitivity} />}
 
       {r.criteriaUsed.length > 0 && (
         <Card title="Success criteria">
@@ -170,6 +188,38 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
         </ul>
       </Card>
     </div>
+  );
+}
+
+function Holdout({ holdout }: { holdout: HoldoutValidation }) {
+  const value = (m: HoldoutMeasure, n: number | null) => (n === null ? 'Unknown' : m.unit === 'hours' ? formatHours(n) : m.unit === 'share' ? share(n) : count(n));
+  const difference = (m: HoldoutMeasure) => (m.error === null ? 'Unknown' : m.unit === 'share' ? points(m.error) : `${m.error > 0 ? '+' : ''}${Math.round(m.error * 100)}%`);
+  return (
+    <>
+      <p className="muted">
+        Built again from the first {holdout.trainingDays} days only, then run over the following {holdout.holdoutDays} days and compared with what happened.
+      </p>
+      <DataTable
+        label="Against history it was not built from"
+        rows={holdout.measures}
+        rowKey={(m) => m.label}
+        stack="medium"
+        pageSize={10}
+        columns={[
+          { key: 'measure', label: 'Measure', heading: true, cell: (m) => m.label },
+          { key: 'observed', label: 'Observed', numeric: true, cell: (m) => value(m, m.observed) },
+          { key: 'simulated', label: 'Simulated', numeric: true, cell: (m) => value(m, m.simulated) },
+          { key: 'difference', label: 'Difference', numeric: true, cell: (m) => difference(m) },
+        ]}
+      />
+      <ul className="limitations">
+        {holdout.limitations.slice(1).map((l) => (
+          <li key={l} className="muted">
+            {l}
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 

@@ -22,14 +22,16 @@ modules:
         - Is our backlog growing or shrinking?
         - How far can I trust this data?
         - What did the last simulation find?
+        - Draft an AI triage agent for me to simulate
       actions:
         - get-workflow-summary
         - get-time-by-status
         - get-transitions
         - get-weekly-flow
         - get-simulation-results
+        - draft-technology-profile
   action:
-    # Every action is GET: the agent can read Plaudit's results and nothing else.
+    # Every action but one is GET. draft-technology-profile saves a draft inside Plaudit and nothing else.
     - key: get-workflow-summary
       name: Get workflow summary
       function: rovo-summary
@@ -127,6 +129,67 @@ modules:
           type: string
           required: false
           description: The name of a saved simulation. Leave empty for the most recent one.
+    - key: draft-technology-profile
+      name: Draft a technology profile
+      function: rovo-draft
+      # The one action that writes, and only a draft inside Plaudit: never Jira, never a run.
+      actionVerb: CREATE
+      description: |
+        Saves a draft of a proposed technology for the person to check and run in Plaudit. Estimate any
+        figure they do not give; each estimate stays labelled as an AI estimate.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: The Jira project key, for example SUP. Leave empty to use the project being viewed.
+        name:
+          title: Technology name
+          type: string
+          required: true
+          description: A short name, for example AI triage agent.
+        description:
+          title: Description
+          type: string
+          required: false
+          description: What it does, in the person's words, then one sentence on why you chose your estimates.
+        targetActivity:
+          title: Activity it acts on
+          type: string
+          required: false
+          description: The exact name of the workflow status it changes, for example Triage.
+        mode:
+          title: How it helps
+          type: string
+          required: false
+          description: automate (does the work), assist (speeds people up), or auto_resolve (closes cases).
+        handlesPercent:
+          title: Cases it handles, percent
+          type: number
+          required: false
+          description: Percentage of cases reaching the activity that it handles, 0 to 100.
+        correctPercent:
+          title: Cases it gets right, percent
+          type: number
+          required: false
+          description: Percentage of handled cases it completes correctly, 0 to 100.
+        implementationCost:
+          title: Implementation cost
+          type: number
+          required: false
+          description: One-time cost in dollars.
+        monthlyCost:
+          title: Monthly cost
+          type: number
+          required: false
+          description: Subscription cost per month in dollars.
+        otherEstimates:
+          title: Other figures
+          type: string
+          required: false
+          description: >-
+            name=value pairs separated by semicolons. Names: minutesPerCase, humanTimeSavedPercent,
+            waitingRemovedPercent, reviewedPercent, reviewMinutes, failureMinutes, costPerCase, category.
   consumer:
     - key: import-consumer
       queue: plaudit-import
@@ -153,6 +216,8 @@ modules:
       handler: index.getWeeklyFlow
     - key: rovo-simulation
       handler: index.getSimulationResults
+    - key: rovo-draft
+      handler: index.draftTechnologyProfile
 resources:
   - key: agent-resource
     path: resources/agent

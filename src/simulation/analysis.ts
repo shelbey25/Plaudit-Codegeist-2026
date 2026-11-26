@@ -1,6 +1,8 @@
 import { formatDuration } from '../../shared/format';
 import type {
   FinancialResult,
+  HoldoutValidation,
+  SensitivityResult,
   ScenarioResult,
   SimulationConfig,
   SimulationResults,
@@ -18,19 +20,55 @@ export const REVISE_PROBABILITY = 0.3;
 
 type Metric = keyof ScenarioResult;
 
+export interface AnalysisExtras {
+  sensitivity?: SensitivityResult | null;
+  holdout?: HoldoutValidation | null;
+  holdoutUnavailable?: string | null;
+  aiFields?: readonly string[];
+}
+
 export function analyze(
   model: WorkflowModel,
   config: SimulationConfig,
   baseline: readonly ReplicationMetrics[],
   technology: readonly ReplicationMetrics[],
   workSource: ValueSource,
+  extras: AnalysisExtras = {},
 ): SimulationResults {
   const perMonth = 30 / config.run.days;
   const scenario = (reps: readonly ReplicationMetrics[], withTech: boolean) => describe(reps.map((r) => values(r, config, perMonth, withTech)));
   const pairs = baseline.map((b, i) => ({ b: values(b, config, perMonth, false), t: values(technology[i]!, config, perMonth, true) }));
   const difference = describe(pairs.map(({ b, t }) => Object.fromEntries(METRICS.map((m) => [m, t[m] - b[m]])) as Record<Metric, number>));
 
-  const money = pairs.map(({ b, t }) =>
+  const money = financePerRun(pairs, config);
+  const financial = finance(money, config);
+  const { probability, used } = successProbability(pairs, money, config);
+  const validation = validate(model, baseline, extras);
+  const results: SimulationResults = {
+    baseline: scenario(baseline, false),
+    technology: scenario(technology, true),
+    difference,
+    financial,
+    probabilityOfSuccess: probability,
+    criteriaUsed: used,
+    validation,
+    recommendation: { verdict: 'gather_evidence', reasons: [] },
+    sensitivity: extras.sensitivity ?? null,
+    assumptions: assumptions(model, config, workSource, extras.aiFields ?? []),
+  };
+  results.recommendation = recommend(results);
+  return results;
+}
+
+export type ScenarioValues = Record<Metric, number>;
+
+export function pairUp(config: SimulationConfig, baseline: readonly ReplicationMetrics[], technology: readonly ReplicationMetrics[]) {
+  const perMonth = 30 / config.run.days;
+  return baseline.map((b, i) => ({ b: values(b, config, perMonth, false), t: values(technology[i]!, config, perMonth, true) }));
+}
+
+export function financePerRun(pairs: readonly { b: ScenarioValues; t: ScenarioValues }[], config: SimulationConfig): MonthlyFinance[] {
+  return pairs.map(({ b, t }) =>
     monthlyFinance({
       baselineHumanHours: b.humanHoursPerMonth,
       technologyHumanHours: t.humanHoursPerMonth,
@@ -42,22 +80,6 @@ export function analyze(
       implementationCost: config.technology.implementationCost,
     }),
   );
-  const financial = finance(money, config);
-  const { probability, used } = successProbability(pairs, money, config);
-  const validation = validate(model, baseline);
-  const results: SimulationResults = {
-    baseline: scenario(baseline, false),
-    technology: scenario(technology, true),
-    difference,
-    financial,
-    probabilityOfSuccess: probability,
-    criteriaUsed: used,
-    validation,
-    recommendation: { verdict: 'gather_evidence', reasons: [] },
-    assumptions: assumptions(model, config, workSource),
-  };
-  results.recommendation = recommend(results);
-  return results;
 }
 
 const METRICS: Metric[] = [
@@ -120,7 +142,7 @@ function finance(money: readonly MonthlyFinance[], config: SimulationConfig): Fi
   };
 }
 
-function successProbability(
+export function successProbability(
   pairs: readonly { b: Record<Metric, number>; t: Record<Metric, number> }[],
   money: readonly MonthlyFinance[],
   config: SimulationConfig,
@@ -142,7 +164,7 @@ function successProbability(
   return { probability: passed / pairs.length, used: tests.map((t) => t.label) };
 }
 
-function validate(model: WorkflowModel, baseline: readonly ReplicationMetrics[]): SimulationResults['validation'] {
+function validate(model: WorkflowModel, baseline: readonly ReplicationMetrics[], extras: AnalysisExtras): SimulationResults['validation'] {
   const simulatedMedian = spread(baseline.map((r) => r.medianResolutionHours)).mean;
   const simulatedThroughput = spread(baseline.map((r) => r.completedPerDay)).mean;
   const observedMedian = model.observed.medianCycleSeconds === null ? null : model.observed.medianCycleSeconds / 3600;
@@ -158,6 +180,8 @@ function validate(model: WorkflowModel, baseline: readonly ReplicationMetrics[])
     simulatedCompletionsPerDay: simulatedThroughput,
     throughputError: model.observed.completionsPerDay > 0 ? (simulatedThroughput - model.observed.completionsPerDay) / model.observed.completionsPerDay : null,
     limitations,
+    holdout: extras.holdout ?? null,
+    holdoutUnavailable: extras.holdout ? null : (extras.holdoutUnavailable ?? 'Not calculated for this run.'),
   };
 }
 
@@ -168,8 +192,10 @@ function recommend(r: SimulationResults): SimulationResults['recommendation'] {
   const median = (s: ScenarioResult) => s.medianResolutionHours.mean;
   const change = (median(r.technology) - median(r.baseline)) / median(r.baseline);
   const net = r.financial.annualNetBenefit;
-  const error = r.validation.medianError;
-  const untrusted = error === null || Math.abs(error) > MAX_TRUSTED_ERROR;
+  // A prediction of a period the model never saw is the stronger test, so it decides when available.
+  const holdoutMedian = r.validation.holdout?.measures.find((m) => m.label === HOLDOUT_MEDIAN)?.error;
+  const error = holdoutMedian ?? r.validation.medianError;
+  const untrusted = error === null || error === undefined || Math.abs(error) > MAX_TRUSTED_ERROR;
 
   if (Number.isFinite(change)) {
     reasons.push(`Median resolution time ${change <= 0 ? 'falls' : 'rises'} by ${pct(Math.abs(change))}, from ${formatDuration(median(r.baseline) * 3600)} to ${formatDuration(median(r.technology) * 3600)}.`);
@@ -177,7 +203,13 @@ function recommend(r: SimulationResults): SimulationResults['recommendation'] {
   reasons.push(`Annual net benefit is ${usd(net.mean)} on average, between ${usd(net.p5)} and ${usd(net.p95)} in 90% of runs.`);
   if (r.probabilityOfSuccess !== null) reasons.push(`${pct(r.probabilityOfSuccess)} of runs meet every success criterion. This is conditional on the assumptions, not a measured probability.`);
   if (untrusted) {
-    reasons.push(error === null ? 'The simulated baseline could not be compared with observed history.' : `The simulated baseline differs from observed history by ${pct(Math.abs(error))}, so the model is not yet trustworthy enough to decide on.`);
+    reasons.push(
+      error === null || error === undefined
+        ? 'The simulated baseline could not be compared with observed history.'
+        : `The simulated baseline differs from ${holdoutMedian !== undefined && holdoutMedian !== null ? 'a later period it never saw' : 'observed history'} by ${pct(Math.abs(error))}, so the model is not yet trustworthy enough to decide on.`,
+    );
+  } else if (holdoutMedian !== undefined && holdoutMedian !== null) {
+    reasons.push(`Built from earlier history, the baseline predicted the median resolution time of a later period within ${pct(Math.abs(holdoutMedian))}.`);
   }
   reasons.push('Technology performance figures are assumptions until they are measured in a controlled pilot.');
 
@@ -187,7 +219,8 @@ function recommend(r: SimulationResults): SimulationResults['recommendation'] {
   return { verdict, reasons };
 }
 
-function assumptions(model: WorkflowModel, config: SimulationConfig, workSource: ValueSource): SimulationResults['assumptions'] {
+function assumptions(model: WorkflowModel, config: SimulationConfig, workSource: ValueSource, aiFields: readonly string[]): SimulationResults['assumptions'] {
+  const ai = (...fields: string[]): ValueSource => (fields.some((f) => aiFields.includes(f)) ? 'ai_estimate' : 'assumed');
   const t = config.technology;
   const o = config.operations;
   const target = model.states.find((s) => s.id === t.targetStateId)?.name ?? 'Unknown';
@@ -199,17 +232,33 @@ function assumptions(model: WorkflowModel, config: SimulationConfig, workSource:
     { label: 'Arrivals per day', value: `${round(model.arrivalsPerDay * (1 + o.workloadChange))} (observed ${round(model.arrivalsPerDay)}, change ${Math.round(o.workloadChange * 100)}%)`, source: 'measured' },
     { label: 'Routes between statuses and time per visit', value: `From ${model.window.from.slice(0, 10)} to ${model.window.to.slice(0, 10)}`, source: 'measured' },
     { label: 'Hands-on human time per visit', value: hands || 'None', source: workSource },
-    { label: 'People available at any moment', value: String(o.peopleAvailable), source: 'assumed' },
-    { label: 'Technology', value: `${t.name}, ${t.mode.replace('_', ' ')} on "${target}"`, source: 'assumed' },
-    { label: 'Cases it handles, and succeeds on', value: `${Math.round(t.adoptionRate * 100)}% handled, ${Math.round(t.successRate * 100)}% succeed`, source: 'assumed' },
-    { label: 'Human review and failure recovery', value: `${Math.round(t.reviewRate * 100)}% reviewed for ${t.reviewMinutes} min; ${t.recoveryMinutes} min extra on failure`, source: 'assumed' },
-    { label: 'Costs', value: `${usd(o.hourlyCost)} per hour of work, ${usd(t.implementationCost)} to implement, ${usd(t.monthlyCost)} per month, ${usd(t.costPerCase)} per case`, source: 'assumed' },
+    o.schedule?.enabled
+      ? { label: 'People working during working hours', value: `${o.peopleAvailable}, ${scheduleText(o.schedule)}`, source: 'assumed' }
+      : { label: 'People available at any moment', value: `${o.peopleAvailable}, around the clock`, source: 'assumed' },
+    { label: 'Technology', value: `${t.name}, ${t.mode.replace('_', ' ')} on "${target}"`, source: ai('mode', 'targetStateId', 'category') },
+    { label: 'Cases it handles, and succeeds on', value: `${Math.round(t.adoptionRate * 100)}% handled, ${Math.round(t.successRate * 100)}% succeed, ${t.techMinutes} min each`, source: ai('adoptionRate', 'successRate', 'techMinutes') },
+    {
+      label: 'Time it removes when it succeeds',
+      value: `${t.mode === 'assist' ? `${Math.round(t.humanTimeSaved * 100)}% of hands-on time, ` : ''}${Math.round(t.waitingReduction * 100)}% of waiting`,
+      source: ai(...(t.mode === 'assist' ? ['humanTimeSaved'] : []), 'waitingReduction'),
+    },
+    { label: 'Human review and failure recovery', value: `${Math.round(t.reviewRate * 100)}% reviewed for ${t.reviewMinutes} min; ${t.recoveryMinutes} min extra on failure`, source: ai('reviewRate', 'reviewMinutes', 'recoveryMinutes') },
+    { label: 'Technology costs', value: `${usd(t.implementationCost)} to implement, ${usd(t.monthlyCost)} per month, ${usd(t.costPerCase)} per case`, source: ai('implementationCost', 'monthlyCost', 'costPerCase') },
+    { label: 'Cost of an hour of work', value: usd(o.hourlyCost), source: 'assumed' },
     { label: 'Released time that becomes savings', value: `${Math.round(o.savingsRealization * 100)}%`, source: 'assumed' },
     { label: 'Simulation', value: `${config.run.days} days after a ${14}-day warm-up, ${config.run.replications} runs, seed ${config.run.seed}`, source: 'assumed' },
   ];
 }
 
 const round = (n: number) => Math.round(n * 10) / 10;
+
+export const HOLDOUT_MEDIAN = 'Median resolution time';
+const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+function scheduleText(s: SimulationConfig['operations']['schedule']): string {
+  const days = DAY_NAMES.filter((_, i) => s.workingDays[i]).join(', ');
+  const offset = s.utcOffsetHours === 0 ? 'UTC' : `UTC${s.utcOffsetHours > 0 ? '+' : ''}${s.utcOffsetHours}`;
+  return `${days} ${s.startHour}:00 to ${s.endHour}:00 ${offset}`;
+}
 /** Cents only where they matter, such as a price per case. */
 export function usd(n: number): string {
   if (!Number.isFinite(n)) return 'Unknown';

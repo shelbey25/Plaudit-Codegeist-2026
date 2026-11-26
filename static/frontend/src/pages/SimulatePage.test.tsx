@@ -1,7 +1,7 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ScenarioResult, SimulationRunView, SimulationSetup, Spread } from '../../../../shared/schemas/simulation';
+import type { ScenarioResult, SensitivityResult, SimulationRunView, SimulationSetup, Spread, TechnologyDraft } from '../../../../shared/schemas/simulation';
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock('@forge/bridge', () => ({ invoke, router: { open: vi.fn() }, view: { theme: { enable: vi.fn() } }, rovo: { isEnabled: vi.fn(async () => false), open: vi.fn() } }));
@@ -21,7 +21,7 @@ const setup: SimulationSetup = {
   ],
   defaults: {
     technology: { name: 'AI triage agent', category: 'ai_classification', targetStateId: '3', mode: 'automate', adoptionRate: 0.6, successRate: 0.8, techMinutes: 1, humanTimeSaved: 0.5, waitingReduction: 0.5, reviewRate: 0.2, reviewMinutes: 3, recoveryMinutes: 5, implementationCost: 15_000, monthlyCost: 500, costPerCase: 0.1 },
-    operations: { peopleAvailable: 2, workMinutes: { '1': 5, '3': 20, '5': 0 }, workloadChange: 0, resolutionTargetHours: 24, hourlyCost: 45, savingsRealization: 0 },
+    operations: { peopleAvailable: 2, workMinutes: { '1': 5, '3': 20, '5': 0 }, workloadChange: 0, resolutionTargetHours: 24, hourlyCost: 45, savingsRealization: 0, schedule: { enabled: false, workingDays: [true, true, true, true, true, false, false], startHour: 9, endHour: 17, utcOffsetHours: 0 } },
     run: { days: 30, replications: 100, seed: 2026 },
     criteria: { medianReduction: 0.2, targetComplianceGain: null, positiveNetBenefit: false, lessWorkNoMoreRework: true },
   },
@@ -31,7 +31,7 @@ const setup: SimulationSetup = {
 };
 const run = (status: SimulationRunView['status'], extra: Partial<SimulationRunView> = {}): SimulationRunView => ({
   id: 'run-1', name: 'Triage pilot', status, progress: status === 'completed' ? 1 : 0.4, createdAt: '2026-11-25T12:00:00.000Z', completedAt: null, headline: null,
-  config: { ...setup.defaults, technology: { ...setup.defaults.technology, targetStateId: '3' } }, modelVersion: 1, importJobId: 'job-1', error: null, results: null, ...extra,
+  config: { ...setup.defaults, technology: { ...setup.defaults.technology, targetStateId: '3' } }, modelVersion: 1, importJobId: 'job-1', error: null, results: null, aiEstimatedFields: [], ...extra,
 });
 const results: SimulationRunView['results'] = {
   baseline: scenario(),
@@ -39,9 +39,40 @@ const results: SimulationRunView['results'] = {
   difference: scenario({ medianResolutionHours: s(-2.19, -3.5, -0.9), humanHoursPerMonth: s(-50), averageQueue: s(-0.0001), targetCompliance: s(0.04), escalationRate: s(0.2), operatingCostPerMonth: s(-1700) }),
   financial: { releasedHoursPerMonth: s(50), releasedValuePerMonth: s(2250), techCostPerMonth: s(520), monthlyNetBenefit: s(-520), annualNetBenefit: s(-21_240, -22_000, -20_000), firstYearRoi: s(-0.98), paybackMonths: null, breakEvenRealization: 0.8, probabilityPositive: 0 },
   probabilityOfSuccess: 0.12, criteriaUsed: ['Median resolution time falls by at least 20%'],
-  validation: { observedMedianCycleHours: 22.2, simulatedMedianResolutionHours: 20.7, medianError: -0.07, observedCompletionsPerDay: 7.1, simulatedCompletionsPerDay: 7.2, throughputError: 0.01, limitations: ['Compared with the same history the model was built from.'] },
+  validation: {
+    observedMedianCycleHours: 22.2, simulatedMedianResolutionHours: 20.7, medianError: -0.07, observedCompletionsPerDay: 7.1, simulatedCompletionsPerDay: 7.2, throughputError: 0.01, limitations: ['Compared with the same history the model was built from.'],
+    holdout: {
+      trainingDays: 60, holdoutDays: 30,
+      measures: [
+        { label: 'Median resolution time', unit: 'hours', observed: 20, simulated: 23, error: 0.15 },
+        { label: 'Resolved within target', unit: 'share', observed: 0.6, simulated: 0.52, error: -0.08 },
+      ],
+      limitations: ['Built from the first 60 days.', 'Simulated runs start empty.', 'One split of the history.'],
+    },
+    holdoutUnavailable: null,
+  },
+  sensitivity: null,
   recommendation: { verdict: 'revise_technology', reasons: ['Median resolution time falls by 10%.', 'Technology performance figures are assumptions until they are measured in a controlled pilot.'] },
   assumptions: [{ label: 'People available at any moment', value: '2', source: 'assumed' }, { label: 'Arrivals per day', value: '7.2', source: 'measured' }],
+};
+
+const sensitivity: SensitivityResult = {
+  replicationsPerPoint: 20,
+  parameters: [
+    {
+      key: 'successRate', label: 'Cases it gets right', unit: 'share', current: 0.8, breakEven: { value: 0.65, direction: 'above' }, summary: 'Has a positive first year when cases it gets right is above 65%, given the other assumptions.',
+      points: [0.5, 0.8, 1].map((value) => ({ value, annualNetBenefit: (value - 0.65) * 100_000, medianResolutionHours: 20 - value * 4, probabilityOfSuccess: value / 2 })),
+    },
+    {
+      key: 'costMultiplier', label: 'Technology costs', unit: 'multiplier', current: 1, breakEven: null, summary: 'Has no positive first year at any value tried, from 0% to 300%.',
+      points: [0, 1, 3].map((value) => ({ value, annualNetBenefit: -1000 - value * 5000, medianResolutionHours: 18, probabilityOfSuccess: 0.1 })),
+    },
+  ],
+};
+const draft: TechnologyDraft = {
+  id: 'draft-1', createdAt: '2026-11-25T13:00:00.000Z', description: 'Sorts new requests by topic. Cautious figures from public vendor claims.',
+  technology: { ...setup.defaults.technology, name: 'Topic sorter', targetStateId: '1', adoptionRate: 0.5, successRate: 0.7 },
+  aiFields: ['targetStateId', 'adoptionRate', 'successRate'],
 };
 
 type Responder = unknown | ((payload: Record<string, unknown>) => unknown);
@@ -118,5 +149,181 @@ describe('Simulate tab', () => {
     draw();
     expect(await screen.findByText('Import history again to enable simulation.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'New simulation' })).toBeNull();
+  });
+});
+
+describe('working hours', () => {
+  it('relabels the team, checks the hours, and runs with the schedule', async () => {
+    respond({ getSimulationSetup: setup, listSimulations: [], startSimulation: run('queued'), getSimulation: run('running') });
+    draw();
+    await userEvent.click(await screen.findByRole('button', { name: 'New simulation' }));
+    expect(screen.getByLabelText('People available at any moment')).toBeTruthy();
+    await userEvent.click(screen.getByLabelText('People work only during working hours'));
+    expect(screen.getByLabelText('People working during working hours')).toBeTruthy();
+    expect(screen.getByText(/needs at least 1 in these hours/)).toBeTruthy();
+    expect(screen.getByText(/40 working hours a week/)).toBeTruthy();
+
+    const end = screen.getByLabelText('End');
+    await userEvent.clear(end);
+    await userEvent.type(end, '8');
+    expect(screen.getByText('Working hours must end after they start.')).toBeTruthy();
+    await userEvent.clear(end);
+    await userEvent.type(end, '25');
+    expect(screen.getByText('Working hours must end between 1 and 24.')).toBeTruthy();
+    await userEvent.clear(end);
+    await userEvent.type(end, '18');
+    await userEvent.click(screen.getByLabelText('Fri'));
+    expect(screen.getByText(/36 working hours a week/)).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Review inputs' }));
+    expect(screen.getByText('2 people working Mon, Tue, Wed, Thu, 09:00 to 18:00 UTC')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Run simulation' }));
+    const [sent] = calls('startSimulation') as { config: { operations: { schedule: unknown } } }[];
+    expect(sent!.config.operations.schedule).toEqual({ enabled: true, workingDays: [true, true, true, true, false, false, false], startHour: 9, endHour: 18, utcOffsetHours: 0 });
+  });
+
+  it('needs a working day', async () => {
+    respond({ getSimulationSetup: setup, listSimulations: [] });
+    draw();
+    await userEvent.click(await screen.findByRole('button', { name: 'New simulation' }));
+    await userEvent.click(screen.getByLabelText('People work only during working hours'));
+    for (const day of ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']) await userEvent.click(screen.getByLabelText(day));
+    expect(screen.getByText('Choose at least one working day.')).toBeTruthy();
+    expect(screen.getByText('Choose working hours first.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Review inputs' }).hasAttribute('disabled')).toBe(true);
+  });
+});
+
+describe('checks on a result', () => {
+  it('compares the baseline with history it was not built from', async () => {
+    respond({ getSimulationSetup: setup, listSimulations: [run('completed')], getSimulation: run('completed', { results }) });
+    draw();
+    await userEvent.click(await screen.findByRole('button', { name: 'Triage pilot' }));
+    const table = await screen.findByRole('table', { name: 'Against history it was not built from' });
+    const median = within(table).getByText('Median resolution time').closest('tr')!;
+    expect(within(median).getByText('+15%')).toBeTruthy();
+    const target = within(table).getByText('Resolved within target').closest('tr')!;
+    expect(within(target).getByText('-8 pts')).toBeTruthy();
+    expect(screen.getByText(/first 60 days only, then run over the following 30 days/)).toBeTruthy();
+  });
+
+  it('says why the check is missing', async () => {
+    const short = { ...results!, validation: { ...results!.validation, holdout: null, holdoutUnavailable: 'The history is too short to split: 30 days, and 42 are needed.' } };
+    respond({ getSimulationSetup: setup, listSimulations: [run('completed')], getSimulation: run('completed', { results: short }) });
+    draw();
+    await userEvent.click(await screen.findByRole('button', { name: 'Triage pilot' }));
+    expect(await screen.findByText(/too short to split/)).toBeTruthy();
+  });
+
+  it('shows where the first year turns positive for each input, as a chart or a table', async () => {
+    respond({ getSimulationSetup: setup, listSimulations: [run('completed')], getSimulation: run('completed', { results: { ...results!, sensitivity } }) });
+    draw();
+    await userEvent.click(await screen.findByRole('button', { name: 'Triage pilot' }));
+    const card = await screen.findByRole('region', { name: 'What the result depends on' });
+    expect(within(card).getAllByText(/above 65%/).length).toBeGreaterThan(0);
+    expect(within(card).getByText(/no positive first year at any value tried/)).toBeTruthy();
+    expect(within(card).getByRole('heading', { name: 'Annual net benefit by cases it gets right' })).toBeTruthy();
+    await userEvent.click(within(card).getByLabelText(/Technology costs/));
+    expect(within(card).getByRole('heading', { name: 'Annual net benefit by technology costs' })).toBeTruthy();
+    await userEvent.click(within(card).getByRole('button', { name: 'View as table' }));
+    const table = within(card).getByRole('table');
+    expect(within(table).getByText('100% (your input)')).toBeTruthy();
+    expect(within(table).getByText('-$16,000')).toBeTruthy();
+  });
+
+  it('still opens runs saved before these checks and working hours existed', async () => {
+    const { sensitivity: _s, ...older } = results!;
+    const legacy = { ...older, validation: { ...results!.validation, holdout: undefined, holdoutUnavailable: undefined } };
+    const config = { ...setup.defaults, operations: { ...setup.defaults.operations, schedule: undefined } };
+    respond({ getSimulationSetup: setup, listSimulations: [run('completed')], getSimulation: run('completed', { results: legacy, config, aiEstimatedFields: undefined } as never) });
+    draw();
+    await userEvent.click(await screen.findByRole('button', { name: 'Triage pilot' }));
+    expect(await screen.findByText(/saved before the check against later history existed/)).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'What the result depends on' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Change inputs and run again' }));
+    expect((screen.getByLabelText('People work only during working hours') as HTMLInputElement).checked).toBe(false);
+  });
+});
+
+describe('drafts from the agent', () => {
+  it('opens a draft with its AI estimates tagged until changed, and runs it as a draft', async () => {
+    respond({ getSimulationSetup: setup, listSimulations: [], listDrafts: [draft], startSimulation: run('queued'), getSimulation: run('running') });
+    draw();
+    const card = await screen.findByRole('region', { name: 'Drafts from Plaudit Analyst' });
+    expect(within(card).getByText('Topic sorter')).toBeTruthy();
+    expect(within(card).getByText('Waiting for support')).toBeTruthy();
+    await userEvent.click(within(card).getByRole('button', { name: 'Review and run' }));
+    expect(screen.getByText('Drafted by Plaudit Analyst')).toBeTruthy();
+    expect(screen.getByText(/Sorts new requests by topic/)).toBeTruthy();
+    expect(screen.getByText(/3 figures are AI estimates/)).toBeTruthy();
+    expect(screen.getAllByText('AI estimate')).toHaveLength(3);
+
+    const right = screen.getByLabelText('Cases it gets right');
+    await userEvent.clear(right);
+    await userEvent.type(right, '85');
+    expect(screen.getByText(/2 figures are AI estimates/)).toBeTruthy();
+    expect(screen.getAllByText('AI estimate')).toHaveLength(2);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Review inputs' }));
+    expect(screen.getAllByText('AI estimate').length).toBeGreaterThan(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Run simulation' }));
+    const [sent] = calls('startSimulation') as { draftId?: string; config: { technology: { successRate: number; adoptionRate: number } } }[];
+    expect(sent).toMatchObject({ draftId: 'draft-1', config: { technology: { successRate: 0.85, adoptionRate: 0.5 } } });
+  });
+
+  it('deletes a draft', async () => {
+    let drafts = [draft];
+    respond({ getSimulationSetup: setup, listSimulations: [], listDrafts: () => drafts, deleteDraft: () => ((drafts = []), { deleted: true }) });
+    draw();
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete draft Topic sorter' }));
+    expect(calls('deleteDraft')).toEqual([{ projectId: '10042', draftId: 'draft-1' }]);
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Drafts from Plaudit Analyst' })).toBeNull());
+  });
+
+  it('warns when a result rests on unchanged AI estimates, and keeps them labelled when run again', async () => {
+    const estimated = run('completed', { results, aiEstimatedFields: ['adoptionRate'] });
+    respond({ getSimulationSetup: setup, listSimulations: [run('completed')], getSimulation: estimated, startSimulation: run('queued') });
+    draw();
+    await userEvent.click(await screen.findByRole('button', { name: 'Triage pilot' }));
+    expect(await screen.findByText('Some inputs are AI estimates')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Change inputs and run again' }));
+    expect(screen.getAllByText('AI estimate')).toHaveLength(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Review inputs' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Run simulation' }));
+    expect(calls('startSimulation')[0]).toMatchObject({ fromRunId: 'run-1' });
+  });
+});
+
+describe('comparing simulations', () => {
+  it('sets two finished runs side by side and marks what changed', async () => {
+    const first = run('completed', { id: 'run-a', name: 'Cautious', results });
+    const second = run('completed', {
+      id: 'run-b', name: 'Bold', results: { ...results!, financial: { ...results!.financial, annualNetBenefit: s(4_000, 1_000, 7_000) } },
+      config: { ...first.config, technology: { ...first.config.technology, adoptionRate: 0.9 } },
+    });
+    respond({
+      getSimulationSetup: setup,
+      listSimulations: [{ ...second, results: undefined }, { ...first, results: undefined }],
+      getSimulation: (p: Record<string, unknown>) => (p.runId === 'run-a' ? first : second),
+    });
+    draw();
+    await userEvent.click(await screen.findByRole('button', { name: 'Compare' }));
+    const inputs = await screen.findByRole('table', { name: 'Inputs of Cautious and Bold' });
+    const handles = within(inputs).getByText('Cases it handles').closest('tr')!;
+    expect(within(handles).getByText('60%')).toBeTruthy();
+    expect(within(handles).getByText('90%')).toBeTruthy();
+    expect(within(handles).getByText('Changed')).toBeTruthy();
+    expect(within(within(inputs).getByText('Technology').closest('tr')!).getByText('Same')).toBeTruthy();
+    expect(screen.getByText('1 input differs, marked Changed.')).toBeTruthy();
+    const outcomes = screen.getByRole('table', { name: 'Outcomes of Cautious and Bold' });
+    const net = within(outcomes).getByText('Annual net benefit').closest('tr')!;
+    expect(within(net).getByText('+$25,240')).toBeTruthy();
+  });
+
+  it('is offered only with two finished runs', async () => {
+    respond({ getSimulationSetup: setup, listSimulations: [run('completed'), { ...run('failed'), id: 'run-2' }] });
+    draw();
+    await screen.findByRole('button', { name: 'New simulation' });
+    expect(screen.queryByRole('button', { name: 'Compare' })).toBeNull();
   });
 });
