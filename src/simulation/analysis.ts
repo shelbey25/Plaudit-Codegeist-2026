@@ -4,6 +4,8 @@ import type {
   HoldoutValidation,
   SensitivityResult,
   ScenarioResult,
+  SideEffect,
+  SideEffectResult,
   SimulationConfig,
   SimulationResults,
   Spread,
@@ -42,6 +44,7 @@ export function analyze(
 
   const money = financePerRun(pairs, config);
   const financial = finance(money, config);
+  const sideEffects = sideEffectResults(config, technology, perMonth);
   const { probability, used } = successProbability(pairs, money, config);
   const validation = validate(model, config, baseline, extras);
   const results: SimulationResults = {
@@ -54,6 +57,7 @@ export function analyze(
     validation,
     recommendation: { verdict: 'gather_evidence', reasons: [] },
     sensitivity: extras.sensitivity ?? null,
+    sideEffects,
     assumptions: assumptions(model, config, workSource, extras.aiFields ?? []),
   };
   results.recommendation = recommend(results);
@@ -67,6 +71,26 @@ export function pairUp(config: SimulationConfig, baseline: readonly ReplicationM
   return baseline.map((b, i) => ({ b: values(b, config, perMonth, false), t: values(technology[i]!, config, perMonth, true) }));
 }
 
+/** Training hours for the whole team. */
+export function trainingHours(config: SimulationConfig): number {
+  const perPerson = (config.technology.sideEffects ?? []).reduce((sum, e) => sum + (e.kind === 'training' ? e.hoursPerPerson : 0), 0);
+  return perPerson * config.operations.peopleAvailable;
+}
+
+/** Paid once in the first year: implementation, and the hours spent training. */
+export function oneTimeCost(config: SimulationConfig): number {
+  return config.technology.implementationCost + trainingHours(config) * config.operations.hourlyCost;
+}
+
+function sideEffectResults(config: SimulationConfig, technology: readonly ReplicationMetrics[], perMonth: number): SideEffectResult[] {
+  return (config.technology.sideEffects ?? []).map((effect, i) => ({
+    label: effect.label,
+    kind: effect.kind,
+    hoursPerMonth: effect.kind === 'training' ? null : spread(technology.map((r) => (r.sideEffectHours?.[i] ?? 0) * perMonth)),
+    casesPerMonth: effect.kind === 'new_step' ? spread(technology.map((r) => (r.sideEffectCases?.[i] ?? 0) * perMonth)) : null,
+  }));
+}
+
 export function financePerRun(pairs: readonly { b: ScenarioValues; t: ScenarioValues }[], config: SimulationConfig): MonthlyFinance[] {
   return pairs.map(({ b, t }) =>
     monthlyFinance({
@@ -77,7 +101,7 @@ export function financePerRun(pairs: readonly { b: ScenarioValues; t: ScenarioVa
       savingsRealization: config.operations.savingsRealization,
       monthlyCost: config.technology.monthlyCost,
       costPerCase: config.technology.costPerCase,
-      implementationCost: config.technology.implementationCost,
+      implementationCost: oneTimeCost(config),
     }),
   );
 }
@@ -136,9 +160,11 @@ function finance(money: readonly MonthlyFinance[], config: SimulationConfig): Fi
     monthlyNetBenefit: pick((m) => m.monthlyNetBenefit),
     annualNetBenefit: pick((m) => m.annualNetBenefit),
     firstYearRoi: rois.every((r) => r === null) ? null : spread(rois.map((r) => r ?? Number.NaN)),
-    paybackMonths: meanNet > 0 ? config.technology.implementationCost / meanNet : null,
-    breakEvenRealization: breakEvenRealization(releasedValue.mean, techCost.mean, config.technology.implementationCost),
+    paybackMonths: meanNet > 0 ? oneTimeCost(config) / meanNet : null,
+    breakEvenRealization: breakEvenRealization(releasedValue.mean, techCost.mean, oneTimeCost(config)),
     probabilityPositive: money.filter((m) => m.annualNetBenefit > 0).length / Math.max(money.length, 1),
+    trainingHours: trainingHours(config),
+    trainingCost: trainingHours(config) * config.operations.hourlyCost,
   };
 }
 
@@ -216,6 +242,10 @@ function recommend(r: SimulationResults): SimulationResults['recommendation'] {
   } else if (holdoutMedian !== undefined && holdoutMedian !== null) {
     reasons.push(`Built from earlier history, the baseline predicted the median resolution time of a later period within ${pct(Math.abs(holdoutMedian))}.`);
   }
+  const added = (r.sideEffects ?? []).reduce((sum, e) => sum + (e.hoursPerMonth?.mean ?? 0), 0);
+  if (added > 0) {
+    reasons.push(`The new time it brings, such as slower work or new steps, adds about ${Math.round(added)} hands-on hours a month, which these results already include.`);
+  }
   reasons.push('Technology performance figures are assumptions until they are measured in a controlled pilot.');
 
   let verdict: SimulationResults['recommendation']['verdict'] = 'gather_evidence';
@@ -226,6 +256,7 @@ function recommend(r: SimulationResults): SimulationResults['recommendation'] {
 
 function assumptions(model: WorkflowModel, config: SimulationConfig, workSource: ValueSource, aiFields: readonly string[]): SimulationResults['assumptions'] {
   const ai = (...fields: string[]): ValueSource => (fields.some((f) => aiFields.includes(f)) ? 'ai_estimate' : 'assumed');
+  const peopleSource: ValueSource = config.operations.peopleFrom === 'teams' ? 'atlassian' : 'assumed';
   const t = config.technology;
   const o = config.operations;
   const target = model.states.find((s) => s.id === t.targetStateId)?.name ?? 'Unknown';
@@ -238,8 +269,8 @@ function assumptions(model: WorkflowModel, config: SimulationConfig, workSource:
     { label: 'Routes between statuses and time per visit', value: `From ${model.window.from.slice(0, 10)} to ${model.window.to.slice(0, 10)}`, source: 'measured' },
     { label: 'Hands-on human time per visit', value: hands || 'None', source: workSource },
     o.schedule?.enabled
-      ? { label: 'People working during working hours', value: `${o.peopleAvailable}, ${scheduleText(o.schedule)}`, source: 'assumed' }
-      : { label: 'People available at any moment', value: `${o.peopleAvailable}, around the clock`, source: 'assumed' },
+      ? { label: 'People working during working hours', value: `${o.peopleAvailable}, ${scheduleText(o.schedule)}${o.peopleFrom === 'teams' ? ', the size of the linked teams' : ''}`, source: peopleSource }
+      : { label: 'People available at any moment', value: `${o.peopleAvailable}, around the clock${o.peopleFrom === 'teams' ? ', the size of the linked teams' : ''}`, source: peopleSource },
     { label: 'Technology', value: `${t.name}, ${t.mode.replace('_', ' ')} on "${target}"`, source: ai('mode', 'targetStateId', 'category') },
     { label: 'Cases it handles, and succeeds on', value: `${Math.round(t.adoptionRate * 100)}% handled, ${Math.round(t.successRate * 100)}% succeed, ${t.techMinutes} min each`, source: ai('adoptionRate', 'successRate', 'techMinutes') },
     {
@@ -252,6 +283,7 @@ function assumptions(model: WorkflowModel, config: SimulationConfig, workSource:
     { label: 'Cost of an hour of work', value: usd(o.hourlyCost), source: 'assumed' },
     { label: 'Released time that becomes savings', value: `${Math.round(o.savingsRealization * 100)}%`, source: 'assumed' },
     { label: 'Simulation', value: `${config.run.days} days after a ${14}-day warm-up, ${config.run.replications} runs, seed ${config.run.seed}`, source: 'assumed' },
+    ...(t.sideEffects ?? []).map((effect, i) => ({ label: `New time: ${effect.label}`, value: describeEffect(effect, model, o.peopleAvailable), source: ai(`sideEffects.${i}`) })),
   ];
 }
 
@@ -259,6 +291,24 @@ const round = (n: number) => Math.round(n * 10) / 10;
 
 export const HOLDOUT_MEDIAN = 'Median resolution time';
 const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+/** One new time cost in words, for the assumptions list and the agent. */
+export function describeEffect(effect: SideEffect, model: WorkflowModel, people: number): string {
+  const name = (id: string | null) => (id === null ? 'every activity' : `"${model.states.find((s) => s.id === id)?.name ?? 'Unknown'}"`);
+  const pctOf = (share: number) => `${Math.round(share * 100)}%`;
+  switch (effect.kind) {
+    case 'slower_work':
+      return effect.learningDays > 0
+        ? `Hands-on work at ${name(effect.stateId)} takes ${pctOf(effect.extraShare)} longer at first, falling to ${pctOf(effect.lastingShare)} over ${effect.learningDays} days`
+        : `Hands-on work at ${name(effect.stateId)} takes ${pctOf(effect.lastingShare)} longer`;
+    case 'new_step': {
+      const which = effect.appliesTo === 'all' ? 'cases' : effect.appliesTo === 'handled' ? 'cases it handles' : 'cases where it fails';
+      return `After ${name(effect.afterStateId)}, ${pctOf(effect.chance)} of ${which} need ${effect.workMinutes} min of extra work, after waiting ${effect.waitHours} h on average`;
+    }
+    case 'training':
+      return `${effect.hoursPerPerson} hours per person, ${Math.round(effect.hoursPerPerson * people)} hours for ${people} people, once`;
+  }
+}
+
 /** Same wording as the form, so the review and the results read alike. */
 export function scheduleText(s: SimulationConfig['operations']['schedule']): string {
   const weekdays = s.workingDays.slice(0, 5).every(Boolean) && !s.workingDays[5] && !s.workingDays[6];

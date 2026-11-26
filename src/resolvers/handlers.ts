@@ -1,4 +1,6 @@
+import { collectOrganizationContext, contextInsights, type GraphTransport } from '../integrations/graph/teamworkGraph';
 import { z } from 'zod';
+import type { OrganizationContextResponse } from '../../shared/schemas/api';
 import type {
   GroupDetail,
   ImportProgress,
@@ -17,7 +19,8 @@ import { ALL_CASES } from '../services/groups';
 import { isActive, isStalled, toProgress } from '../services/importJob';
 import { startImport, type ImportDeps } from '../services/importService';
 import { toLifecycle } from '../services/lifecycle';
-import { simulationConfigSchema, type SimulationRunView, type SimulationSetup, type SimulationSummary, type TechnologyConfig, type TechnologyDraft } from '../../shared/schemas/simulation';
+import { aiLabels } from '../../shared/aiLabels';
+import { simulationConfigSchema, type SimulationRunView, type SimulationSetup, type SimulationSummary, type TechnologyDraft } from '../../shared/schemas/simulation';
 import { cancelRun, deleteRun, startRun, toView, type SimulationMessage } from '../simulation/runService';
 import { toSetup } from '../simulation/setup';
 
@@ -31,12 +34,19 @@ export interface HandlerDeps extends ImportDeps {
   /** Acts as the person in the browser. */
   userClient: JiraClient;
   enqueueSimulation: (message: SimulationMessage) => Promise<void>;
+  /** Teamwork Graph, as the person in the browser. Absent where it is not available. */
+  graph?: GraphTransport;
 }
 
 export interface RequestContext {
   /** From the Forge resolver context, which the browser cannot change. */
   contextProjectId: string | null;
+  /** The site, from the same context. Needed to name Jira objects in Teamwork Graph. */
+  cloudId?: string | null;
 }
+
+/** Most of a resolver's 25 seconds, leaving room for the permission check and response. */
+const CONTEXT_BUDGET_MS = 15_000;
 
 const projectId = z.string().regex(/^\d{1,19}$/, 'must be a numeric project ID');
 const projectInput = z.object({ projectId: projectId.optional() });
@@ -196,8 +206,8 @@ export const startSimulation: Handler<SimulationRunView> = async (deps, payload,
   const drafts = input.draftId ? await deps.store.listDrafts(id) : [];
   const draft = drafts.find((d) => d.id === input.draftId);
   const earlier = !draft && input.fromRunId ? await deps.store.getRun(id, input.fromRunId) : undefined;
-  const origin = draft ?? (earlier ? { technology: earlier.config.technology, aiFields: (earlier.aiEstimatedFields ?? []) as (keyof TechnologyConfig)[] } : undefined);
-  const aiFields = origin ? origin.aiFields.filter((field) => input.config.technology[field] === origin.technology[field]) : [];
+  const origin = draft ?? (earlier ? { technology: earlier.config.technology, aiFields: earlier.aiEstimatedFields ?? [] } : undefined);
+  const aiFields = origin ? aiLabels(origin, input.config.technology) : [];
   const run = await startRun(runDeps(deps), id, input.name, input.config, aiFields);
   // A draft that has been run lives on as the run, which keeps its labels.
   if (draft) await deps.store.putDrafts(id, drafts.filter((d) => d.id !== draft.id));
@@ -249,6 +259,27 @@ export const deleteDraft: Handler<{ deleted: boolean }> = async (deps, payload, 
   return { deleted: drafts.some((d) => d.id === input.draftId) };
 };
 
+/**
+ * Teams, goals, and engineering work around the project, from Teamwork Graph,
+ * read live as the viewer and never stored, so nobody sees another person's view.
+ */
+export const getOrganizationContext: Handler<OrganizationContextResponse> = async (deps, payload, ctx) => {
+  const id = resolveProjectId(parse(projectInput, payload).projectId, ctx);
+  await requireView(deps.userClient, id);
+  if (!deps.graph || !ctx.cloudId || !/^[0-9a-f-]{36}$/.test(ctx.cloudId)) {
+    throw new AppError('NOT_FOUND', 'Teamwork Graph is not available here.');
+  }
+  const [all, snapshot, model] = await Promise.all([deps.store.getGroup(id, ALL_CASES), deps.store.getSnapshot(id), deps.store.getModel(id)]);
+  const context = await collectOrganizationContext(deps.graph, {
+    cloudId: ctx.cloudId,
+    projectId: id,
+    workItemIds: (all?.caseIds ?? []).filter((caseId) => /^\d+$/.test(caseId)),
+    budgetMs: CONTEXT_BUDGET_MS,
+    now: deps.now,
+  });
+  return { context, insights: contextInsights(context, { activePeople: snapshot?.totals.distinctActors ?? null, modelPeople: model?.defaults.peopleAvailable ?? null }) };
+};
+
 function runDeps(deps: HandlerDeps) {
   return { store: deps.store, enqueue: deps.enqueueSimulation, now: deps.now, newId: deps.newId };
 }
@@ -282,6 +313,7 @@ export const handlers = {
   deleteSimulation,
   listDrafts,
   deleteDraft,
+  getOrganizationContext,
   deleteProjectData,
 } as const;
 export type HandlerName = keyof typeof handlers;

@@ -1,3 +1,4 @@
+import type { ServiceFieldIds } from '../integrations/jira/client';
 import type { ApiError, ImportPhase, ImportProgress, ImportStatus, TimeWindow } from '../../shared/schemas/api';
 import type { StateRef } from '../../shared/schemas/workflow';
 
@@ -20,6 +21,8 @@ export interface ImportJob {
   /** What to do after lastCompletedStep. Kept so a lost message can be re-sent. */
   nextStep: ImportStep | null;
   states: StateRef[];
+  /** Site-specific Service Management field IDs, found on the first page. Absent on older jobs. */
+  serviceFields?: ServiceFieldIds;
   startedAt: string;
   heartbeatAt: string;
   completedAt: string | null;

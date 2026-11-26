@@ -16,6 +16,8 @@ export function TagFilter({ index, selected, onChange }: { index: GroupIndex | n
   }
   const tags = index.groups.filter((group) => group.kind === 'tag');
   const types = index.groups.filter((group) => group.kind === 'type');
+  const components = index.groups.filter((group) => group.kind === 'component');
+  const requestTypes = index.groups.filter((group) => group.kind === 'request_type');
   return (
     <div className="tag-filter">
       <label htmlFor="tag-filter">Show tasks with</label>
@@ -26,6 +28,8 @@ export function TagFilter({ index, selected, onChange }: { index: GroupIndex | n
             { label: '', options: [ALL] },
             ...(tags.length > 0 ? [{ label: 'Tags (Jira labels)', options: tags.map(toOption) }] : []),
             ...(types.length > 0 ? [{ label: 'Work types', options: types.map(toOption) }] : []),
+            ...(requestTypes.length > 0 ? [{ label: 'Request types', options: requestTypes.map(toOption) }] : []),
+            ...(components.length > 0 ? [{ label: 'Components', options: components.map(toOption) }] : []),
           ]}
           value={selected ? toOption(selected) : ALL}
           onChange={(option) => onChange(option?.value ?? null)}

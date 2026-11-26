@@ -1,4 +1,4 @@
-import type { SimulationConfig } from '../../shared/schemas/simulation';
+import type { SideEffect, SimulationConfig } from '../../shared/schemas/simulation';
 import type { WorkflowModel } from './model';
 import { fromQuantiles, poisson, stream, STREAM, type Rng } from './random';
 import { calendarFor, type Calendar } from './schedule';
@@ -30,10 +30,22 @@ export interface ReplicationMetrics {
   escalationRate: number | null;
   techCases: number;
   resolvedInPeriod: number;
+  /** Hands-on hours each new time cost added in the measured period, in config order. Zero for the baseline and for training. */
+  sideEffectHours: number[];
+  /** Cases that took each new step in the measured period. */
+  sideEffectCases: number[];
+}
+
+/** Extra share of hands-on time at a moment: full before the first measured day, then falling evenly to what lasts. */
+export function slowdownAt(effect: Extract<SideEffect, { kind: 'slower_work' }>, now: number, start: number): number {
+  if (effect.learningDays <= 0) return effect.lastingShare;
+  if (now < start) return effect.extraShare;
+  const progress = Math.min(1, (now - start) / (effect.learningDays * DAY));
+  return effect.extraShare + (effect.lastingShare - effect.extraShare) * progress;
 }
 
 export const WARMUP_DAYS = 14;
-const DAY = 86_400;
+export const DAY = 86_400;
 /** A case that has not reached a done status by now counts as unresolved, whatever its route. */
 const MAX_VISITS = 200;
 
@@ -53,6 +65,14 @@ export function simulateReplication(
   const target = model.states.findIndex((s) => s.id === technology.targetStateId);
   const work = model.states.map((s) => (operations.workMinutes[s.id] ?? 0) * 60);
   const useTechnology = scenario === 'technology' && target !== -1;
+
+  // New time costs exist only with the technology.
+  const effects = useTechnology ? (technology.sideEffects ?? []) : [];
+  const slower = effects.flatMap((effect, i) => (effect.kind === 'slower_work' ? [{ effect, i }] : []));
+  const steps = effects.flatMap((effect, i) => (effect.kind === 'new_step' ? [{ effect, i }] : []));
+  const sideSeconds = (technology.sideEffects ?? []).map(() => 0);
+  const sideCases = (technology.sideEffects ?? []).map(() => 0);
+  const measuring = () => clock.now >= start && clock.now <= end;
 
   const clock = new Clock(end);
   const calendar = calendarFor(operations.schedule);
@@ -84,8 +104,12 @@ export function simulateReplication(
     const route = stream(run.seed, replication, index, STREAM.route);
     const duration = stream(run.seed, replication, index, STREAM.duration);
     const tech = stream(run.seed, replication, index, STREAM.technology);
+    // Its own stream, so adding a new time cost leaves every other draw unchanged.
+    const side = stream(run.seed, replication, index, STREAM.sideEffect);
     const record = cases[index]!;
     let visits = 0;
+    let handledByTech = false;
+    let failedByTech = false;
 
     const visit = (s: number): void => {
       visits += 1;
@@ -117,6 +141,8 @@ export function simulateReplication(
         const reviewed = tech() < technology.reviewRate;
         observe?.({ caseIndex: index, handled, succeeded });
         if (handled) {
+          handledByTech = true;
+          if (!succeeded) failedByTech = true;
           if (clock.now >= start) techCases += 1;
           techSeconds = technology.techMinutes * 60;
           const review = reviewed ? technology.reviewMinutes * 60 : 0;
@@ -136,9 +162,39 @@ export function simulateReplication(
         }
       }
 
-      clock.after(techSeconds + waiting, () =>
-        team.work(humanSeconds, () => (resolveNow ? visit(model.doneState!) : leave(s))),
-      );
+      // Slower work applies to all hands-on time here, whoever or whatever handled the case.
+      const base = humanSeconds;
+      for (const { effect, i } of slower) {
+        if (effect.stateId !== null && effect.stateId !== state.id) continue;
+        const extra = base * slowdownAt(effect, clock.now, start);
+        humanSeconds += extra;
+        if (measuring()) sideSeconds[i]! += extra;
+      }
+
+      const next = () => (resolveNow ? visit(model.doneState!) : leave(s));
+      clock.after(techSeconds + waiting, () => team.work(humanSeconds, () => newSteps(s, 0, next)));
+    };
+
+    /** New steps that follow this activity, in order, before the case moves on. */
+    const newSteps = (s: number, from: number, then: () => void): void => {
+      for (let j = from; j < steps.length; j += 1) {
+        const { effect, i } = steps[j]!;
+        if (effect.afterStateId !== model.states[s]!.id) continue;
+        // Always draw both, so later draws stay aligned whichever cases take the step.
+        const u = side();
+        const w = side();
+        const applies = effect.appliesTo === 'all' || (effect.appliesTo === 'handled' && handledByTech) || (effect.appliesTo === 'failed' && failedByTech);
+        if (!applies || u >= effect.chance) continue;
+        const wait = effect.waitHours > 0 ? -Math.log(1 - w) * effect.waitHours * 3600 : 0;
+        const work = effect.workMinutes * 60;
+        if (measuring()) {
+          sideCases[i]! += 1;
+          sideSeconds[i]! += work;
+        }
+        clock.after(wait, () => team.work(work, () => newSteps(s, j + 1, then)));
+        return;
+      }
+      then();
     };
 
     const leave = (s: number): void => {
@@ -180,6 +236,8 @@ export function simulateReplication(
     escalationRate: techCases > 0 ? escalations / techCases : null,
     techCases,
     resolvedInPeriod,
+    sideEffectHours: sideSeconds.map((seconds) => seconds / 3600),
+    sideEffectCases: sideCases,
   };
 
   function sample(points: number[] | null, rng: Rng): number {

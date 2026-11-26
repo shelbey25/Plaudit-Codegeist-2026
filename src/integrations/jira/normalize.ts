@@ -1,4 +1,5 @@
 import {
+  MAX_ENTRIES_PER_CASE,
   WORKFLOW_SCHEMA_VERSION,
   canonicalizeEvents,
   workflowCaseSchema,
@@ -6,13 +7,16 @@ import {
   type ActorType,
   type CaseBundle,
   type CaseQualityFlag,
+  type Interaction,
+  type ServiceTarget,
   type StateRef,
+  type WorkEntry,
   type WorkflowEvent,
   type WorkflowEventType,
 } from '../../../shared/schemas/workflow';
 import type { Pseudonymizer } from '../../security/pseudonymize';
 import { toCategory } from './client';
-import type { JiraChangeHistory, JiraChangeItem, JiraIssue } from './schemas';
+import { commentSchema, worklogSchema, type JiraChangeHistory, type JiraChangeItem, type JiraIssue } from './schemas';
 import { parseJiraTimestamp } from './timestamps';
 
 export const JIRA_SOURCE = 'jira';
@@ -24,6 +28,16 @@ export interface NormalizeContext {
   syncedAt: string;
   states: ReadonlyMap<string, StateRef>;
   pseudonymize: Pseudonymizer;
+}
+
+/**
+ * Complete lists fetched separately, when search results held only part of
+ * them. They replace the embedded lists. truncated says some could not be read.
+ */
+export interface IssueExtras {
+  worklogs?: unknown[];
+  comments?: unknown[];
+  truncated?: boolean;
 }
 
 export type NormalizeResult =
@@ -48,6 +62,7 @@ export function normalizeIssue(
   issue: JiraIssue,
   histories: readonly JiraChangeHistory[],
   ctx: NormalizeContext,
+  extras: IssueExtras = {},
 ): NormalizeResult {
   const createdAt = parseJiraTimestamp(issue.fields.created);
   if (!createdAt) return { ok: false, reason: 'missing_created' };
@@ -181,6 +196,7 @@ export function normalizeIssue(
       currentState,
       assigneeId: ctx.pseudonymize(issue.fields.assignee?.accountId),
       recordedEffortSeconds: issue.fields.timespent ?? null,
+      ...activityOf(issue, extras),
       qualityFlags: [...flags].sort(),
       syncedAt: ctx.syncedAt,
       importJobId: ctx.importJobId,
@@ -188,6 +204,77 @@ export function normalizeIssue(
     events: canonicalizeEvents(events).map((event) => workflowEventSchema.parse(event)),
   };
   return { ok: true, bundle, droppedChanges: dropped };
+}
+
+/** Work, conversation, links, and service targets, with no text and no authors. */
+function activityOf(issue: JiraIssue, extras: IssueExtras) {
+  const f = issue.fields;
+  const embeddedWork = f.worklog?.worklogs ?? [];
+  const embeddedComments = f.comment?.comments ?? [];
+  // Search results may hold only the first part of each list.
+  let truncated =
+    extras.truncated === true ||
+    (!extras.worklogs && (f.worklog?.total ?? 0) > embeddedWork.length) ||
+    (!extras.comments && (f.comment?.total ?? 0) > embeddedComments.length);
+
+  const work: WorkEntry[] = [];
+  const seenWork = new Set<string>();
+  for (const raw of extras.worklogs ?? embeddedWork) {
+    const parsed = worklogSchema.safeParse(raw);
+    if (!parsed.success) continue;
+    const at = parseJiraTimestamp(parsed.data.started);
+    const seconds = parsed.data.timeSpentSeconds;
+    if (!at || typeof seconds !== 'number') continue;
+    if (parsed.data.id) {
+      if (seenWork.has(parsed.data.id)) continue;
+      seenWork.add(parsed.data.id);
+    }
+    work.push({ at, seconds });
+  }
+
+  const requester = f.reporter?.accountId ?? null;
+  const interactions: Interaction[] = [];
+  const seenComments = new Set<string>();
+  for (const raw of extras.comments ?? embeddedComments) {
+    const parsed = commentSchema.safeParse(raw);
+    if (!parsed.success) continue;
+    const at = parseJiraTimestamp(parsed.data.created);
+    if (!at) continue;
+    if (parsed.data.id) {
+      if (seenComments.has(parsed.data.id)) continue;
+      seenComments.add(parsed.data.id);
+    }
+    const author = parsed.data.author?.accountId ?? null;
+    interactions.push({
+      at,
+      actorType: toActorType(parsed.data.author?.accountType),
+      byRequester: requester !== null && author === requester,
+      visibleToRequester: parsed.data.jsdPublic ?? null,
+    });
+  }
+
+  const links = (f.issuelinks ?? []).flatMap((link) => {
+    const label = link?.outwardIssue ? link.type?.outward : link?.inwardIssue ? link.type?.inward : null;
+    return label ? [{ label: label.trim().slice(0, 120) }] : [];
+  });
+
+  const serviceTargets: ServiceTarget[] = (issue.service?.slas ?? []).flatMap((sla) => sla.cycles.map((cycle) => ({ name: sla.name, ...cycle })));
+
+  const capped = <T>(list: T[], limit = MAX_ENTRIES_PER_CASE): T[] => {
+    if (list.length > limit) truncated = true;
+    return list.slice(0, limit);
+  };
+  const byTime = (a: { at: string }, b: { at: string }) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0);
+  return {
+    resolution: f.resolution?.name?.trim().slice(0, 120) || null,
+    requestType: issue.service?.requestType?.trim().slice(0, 255) || null,
+    components: [...new Set((f.components ?? []).map((c) => c.name.trim().slice(0, 255)).filter(Boolean))].sort(),
+    work: capped(work.sort(byTime)),
+    interactions: capped(interactions.sort(byTime)),
+    links: capped(links),
+    serviceTargets: capped(serviceTargets, 20),
+    entriesTruncated: truncated,
+  };
 }
 
 interface OrderedChange {

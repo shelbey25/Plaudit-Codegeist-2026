@@ -74,6 +74,40 @@ export type CaseQualityFlag = (typeof caseQualityFlags)[number];
 
 const namedRef = z.object({ id: z.string().min(1), name: z.string().min(1) });
 
+/** Time someone recorded working on the case. No author and no comment text. */
+export const workEntrySchema = z.object({ at: isoUtc, seconds: z.number().nonnegative() });
+export type WorkEntry = z.infer<typeof workEntrySchema>;
+
+/**
+ * A message on the case, without its text or author. byRequester is true when
+ * the person who raised the case wrote it; visibleToRequester is null when the
+ * source does not say.
+ */
+export const interactionSchema = z.object({
+  at: isoUtc,
+  actorType: z.enum(actorTypes),
+  byRequester: z.boolean(),
+  visibleToRequester: z.boolean().nullable(),
+});
+export type Interaction = z.infer<typeof interactionSchema>;
+
+/** A relation to another case, by its type name only, such as "blocks" or "is duplicated by". */
+export const caseLinkSchema = z.object({ label: z.string().min(1).max(120) });
+
+/** A service target the source system tracked, such as time to first response. */
+export const serviceTargetSchema = z.object({
+  name: z.string().min(1).max(120),
+  goalSeconds: z.number().nonnegative().nullable(),
+  elapsedSeconds: z.number().nonnegative().nullable(),
+  breached: z.boolean().nullable(),
+  /** False while the clock is still running. */
+  completed: z.boolean(),
+});
+export type ServiceTarget = z.infer<typeof serviceTargetSchema>;
+
+/** Most entries kept per case, so one busy case cannot exceed a storage record. */
+export const MAX_ENTRIES_PER_CASE = 400;
+
 export const workflowCaseSchema = z.object({
   schemaVersion: z.literal(WORKFLOW_SCHEMA_VERSION),
   installationId: z.string().min(1),
@@ -92,6 +126,19 @@ export const workflowCaseSchema = z.object({
   assigneeId: actorIdSchema,
   /** Explicitly recorded effort. Null means not measured, never zero. */
   recordedEffortSeconds: z.number().nonnegative().nullable(),
+  // The fields below were added later. Records imported before then lack them,
+  // and stored records are not parsed again on load, so readers must allow for that.
+  /** How the case ended, such as Done, Duplicate, or Won't do. */
+  resolution: z.string().min(1).max(120).nullable().optional(),
+  /** The kind of request the requester chose, where the source has one. */
+  requestType: z.string().min(1).max(255).nullable().optional(),
+  components: z.array(z.string().min(1).max(255)).optional(),
+  work: z.array(workEntrySchema).max(MAX_ENTRIES_PER_CASE).optional(),
+  interactions: z.array(interactionSchema).max(MAX_ENTRIES_PER_CASE).optional(),
+  links: z.array(caseLinkSchema).max(MAX_ENTRIES_PER_CASE).optional(),
+  serviceTargets: z.array(serviceTargetSchema).max(20).optional(),
+  /** True when entries beyond MAX_ENTRIES_PER_CASE, or beyond what the source returned, were left out. */
+  entriesTruncated: z.boolean().optional(),
   qualityFlags: z.array(z.enum(caseQualityFlags)),
   sourceSystem: z.string().min(1),
   syncedAt: isoUtc,

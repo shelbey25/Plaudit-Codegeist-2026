@@ -24,13 +24,51 @@ export interface AgentEnvelope {
 export function envelope(snapshot: ObservationSnapshot, group: GroupSummary | null): AgentEnvelope {
   return {
     project: `${plain(snapshot.projectName)} (${plain(snapshot.projectKey)})`,
-    scope: group ? `Only tasks with the ${group.kind === 'tag' ? 'tag' : 'work type'} "${plain(group.name)}"` : 'All tasks in the project',
+    scope: group ? `Only tasks with the ${KIND[group.kind]} "${plain(group.name)}"` : 'All tasks in the project',
     period: `${snapshot.window.from.slice(0, 10)} to ${snapshot.window.to.slice(0, 10)}`,
     lastSynchronized: snapshot.generatedAt,
     dataWarnings: snapshot.quality.warnings
       .filter((warning) => warning.severity !== 'info')
       .map((warning) => `${warning.severity}: ${warning.message}${affected(warning.affected, warning.total)}`),
     rules: [ELAPSED_NOTE, NO_SIMULATION_NOTE],
+  };
+}
+
+const KIND = { tag: 'tag', type: 'work type', component: 'component', request_type: 'request type' } as const;
+
+/** Logged work, conversations, links, endings, and service targets, where the project has them. */
+export function activityView(snapshot: ObservationSnapshot) {
+  const a = snapshot.activity;
+  if (!a) return 'Not imported. Import again to include logged work, comments, links, and service targets.';
+  const share = (n: number) => (a.cases > 0 ? formatPercent(n / a.cases) : 'Unknown');
+  return {
+    coversIssuesCreatedInPeriod: formatCount(a.cases),
+    loggedWork: a.available.work
+      ? {
+          issuesWithLoggedWork: `${formatCount(a.work.casesWithWork)} (${share(a.work.casesWithWork)})`,
+          hoursLogged: formatCount(Math.round(a.work.hours)),
+          loggedHoursPerFinishedIssue: a.work.hoursPerCase ? `median ${formatDuration(a.work.hoursPerCase.median * 3600)}` : 'Unknown',
+          byStatus: a.work.byState.slice(0, 8).map((s) => ({ status: plain(s.state.name), hours: formatCount(Math.round(s.hours)), minutesPerVisit: s.minutesPerVisit === null ? 'Unknown' : String(Math.round(s.minutesPerVisit)) })),
+        }
+      : 'No logged work found',
+    conversation: a.available.conversation
+      ? {
+          commentsPerIssue: a.conversation.messagesPerCase ? `median ${a.conversation.messagesPerCase.median}, mean ${Math.round(a.conversation.messagesPerCase.mean * 10) / 10}` : 'Unknown',
+          issuesWhereTheRequesterReplied: `${formatCount(a.conversation.casesWithRequesterReply)} (${share(a.conversation.casesWithRequesterReply)})`,
+          timeToFirstResponse: distribution(a.conversation.firstResponseSeconds),
+          internalComments: a.conversation.hiddenFromRequester === null ? 'Not recorded' : formatCount(a.conversation.hiddenFromRequester),
+        }
+      : 'No comments found',
+    links: a.available.links ? a.links.map((l) => ({ link: plain(l.name), issues: formatCount(l.count) })) : 'No links found',
+    howIssuesEnded: a.resolutions.map((r) => ({ resolution: plain(r.name), issues: formatCount(r.count) })),
+    serviceTargets: a.serviceTargets.map((t) => ({
+      name: plain(t.name),
+      met: t.met === null ? 'None completed' : formatPercent(t.met),
+      completed: formatCount(t.completed),
+      stillRunning: formatCount(t.running),
+      goal: t.goalSeconds === null ? 'Unknown' : formatDuration(t.goalSeconds),
+    })),
+    ...(a.truncatedCases > 0 ? { note: `${formatCount(a.truncatedCases)} issues had more worklogs or comments than were read, so those counts are lower bounds.` } : {}),
   };
 }
 
@@ -47,6 +85,7 @@ export function summaryView(snapshot: ObservationSnapshot) {
     daysWithActivity: `${snapshot.coverage.activeDays} of ${snapshot.coverage.windowDays}`,
     cycleTimeOfCompletedIssues: distribution(snapshot.cycleTimeSeconds),
     issueTypes: snapshot.caseTypes.slice(0, 10).map((c) => ({ name: plain(c.name), issues: formatCount(c.count) })),
+    workAndConversation: activityView(snapshot),
   };
 }
 

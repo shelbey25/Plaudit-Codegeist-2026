@@ -1,4 +1,15 @@
-import { technologyCategories, interventionModes, technologySchema, type TechnologyConfig, type TechnologyDraft } from '../../shared/schemas/simulation';
+import {
+  appliesToOptions,
+  interventionModes,
+  MAX_SIDE_EFFECTS,
+  sideEffectKinds,
+  sideEffectSchema,
+  technologyCategories,
+  technologySchema,
+  type SideEffect,
+  type TechnologyConfig,
+  type TechnologyDraft,
+} from '../../shared/schemas/simulation';
 import { AppError } from '../services/errors';
 import type { WorkflowModel } from './model';
 import { toSetup } from './setup';
@@ -81,7 +92,7 @@ export function draftFromInput(model: WorkflowModel, given: DraftInput, id: stri
   const input: DraftInput = { ...parseOtherEstimates(given.otherEstimates), ...direct };
   const defaults = toSetup(model).defaults.technology;
   const text = (value: unknown, max: number) => (typeof value === 'string' ? value.replace(/[\p{Cc}]+/gu, ' ').trim().slice(0, max) : '');
-  const aiFields: (keyof TechnologyConfig)[] = [];
+  const aiFields: string[] = [];
   const technology: Record<string, unknown> = { ...defaults };
 
   const name = text(input.name, 80);
@@ -134,4 +145,124 @@ export async function saveDraft(store: DraftStore, projectId: string, draft: Tec
   const drafts = await store.listDrafts(projectId);
   if (drafts.length >= MAX_DRAFTS) throw new AppError('INVALID_INPUT', `There are already ${MAX_DRAFTS} drafts. Ask the person to delete some in the Simulate tab first.`);
   await store.putDrafts(projectId, [draft, ...drafts]);
+}
+
+/** What the agent may send to add a new time cost to a draft. Percentages are 0 to 100. */
+export interface SideEffectInput {
+  kind?: unknown;
+  label?: unknown;
+  activity?: unknown;
+  appliesTo?: unknown;
+  percent?: unknown;
+  minutes?: unknown;
+  /** "name=value" pairs: lastingPercent, learningDays, waitHours, hoursPerPerson. */
+  otherFigures?: unknown;
+  reason?: unknown;
+}
+
+const EFFECT_FIGURES = ['lastingPercent', 'learningDays', 'waitHours', 'hoursPerPerson'] as const;
+const EVERY_ACTIVITY = new Set(['all', 'every activity', 'all activities', 'everywhere', 'any']);
+
+/**
+ * Builds one new time cost from the agent's figures and adds it to the draft.
+ * Returns the defaults it had to use, so the agent can say so.
+ */
+export function addSideEffect(model: WorkflowModel, draft: TechnologyDraft, input: SideEffectInput): { draft: TechnologyDraft; effect: SideEffect; defaults: string[] } {
+  const existing = draft.technology.sideEffects ?? [];
+  if (existing.length >= MAX_SIDE_EFFECTS) throw new AppError('INVALID_INPUT', `This draft already has ${MAX_SIDE_EFFECTS} new time costs, the most allowed.`);
+  const text = (value: unknown, max: number) => (typeof value === 'string' ? value.replace(/[\p{Cc}]+/gu, ' ').trim().slice(0, max) : '');
+  const kind = text(input.kind, 20);
+  if (!(sideEffectKinds as readonly string[]).includes(kind)) throw new AppError('INVALID_INPUT', `kind must be one of: ${sideEffectKinds.join(', ')}.`);
+  const label = text(input.label, 80);
+  if (!label) throw new AppError('INVALID_INPUT', 'Give the new time cost a short label, for example "Handling complaints".');
+  const reason = text(input.reason, 500);
+  const figures = parseFigures(input.otherFigures);
+  const defaults: string[] = [];
+  const number = (value: unknown, name: string, max: number): number | undefined => {
+    if (value === undefined || value === null || value === '') return undefined;
+    const n = Number(value);
+    if (!Number.isFinite(n) || n < 0 || n > max) throw new AppError('INVALID_INPUT', `${name} must be a number from 0 to ${max}.`);
+    return n;
+  };
+  const activities = model.states.filter((s) => s.category !== 'done' && s.exitChance > 0);
+  const activity = (required: boolean, allowEvery: boolean): string | null => {
+    const wanted = text(input.activity, 120).toLowerCase();
+    if (allowEvery && (!wanted || EVERY_ACTIVITY.has(wanted))) {
+      if (!wanted) defaults.push('every activity');
+      return null;
+    }
+    const match = activities.find((s) => s.name.toLowerCase() === wanted);
+    if (!match) throw new AppError('INVALID_INPUT', `${required && !wanted ? 'Say which activity.' : 'No activity is called that.'} Choose one of: ${activities.map((s) => s.name).join(', ')}.`);
+    return match.id;
+  };
+
+  let effect: SideEffect;
+  if (kind === 'slower_work') {
+    const extra = number(input.percent, 'percent', 500);
+    if (extra === undefined) throw new AppError('INVALID_INPUT', 'Give percent: how much longer hands-on work takes at first, for example 40.');
+    let lasting = number(figures.lastingPercent, 'lastingPercent', 500);
+    let days = number(figures.learningDays, 'learningDays', 365);
+    if (lasting === undefined) {
+      lasting = 0;
+      defaults.push('no lasting slowdown once learned');
+    }
+    if (days === undefined) {
+      days = 30;
+      defaults.push('30 days to learn');
+    }
+    if (lasting > extra) throw new AppError('INVALID_INPUT', 'lastingPercent cannot be more than percent, the slowdown at first.');
+    effect = { kind, label, reason, stateId: activity(false, true), extraShare: extra / 100, lastingShare: lasting / 100, learningDays: days };
+  } else if (kind === 'new_step') {
+    const chance = number(input.percent, 'percent', 100);
+    const work = number(input.minutes, 'minutes', 10_000);
+    if (chance === undefined || work === undefined) throw new AppError('INVALID_INPUT', 'Give percent, the share of cases that need the new step, and minutes, the hands-on time it takes.');
+    const appliesRaw = text(input.appliesTo, 20) || 'handled';
+    if (!input.appliesTo) defaults.push('follows cases the technology handled');
+    if (!(appliesToOptions as readonly string[]).includes(appliesRaw)) throw new AppError('INVALID_INPUT', `appliesTo must be one of: ${appliesToOptions.join(', ')}.`);
+    let wait = number(figures.waitHours, 'waitHours', 2000);
+    if (wait === undefined) {
+      wait = 0;
+      defaults.push('no waiting before the new step');
+    }
+    effect = { kind, label, reason, afterStateId: activity(true, false)!, appliesTo: appliesRaw as (typeof appliesToOptions)[number], chance: chance / 100, workMinutes: work, waitHours: wait };
+  } else {
+    let hours = number(figures.hoursPerPerson, 'hoursPerPerson', 500);
+    if (hours === undefined) {
+      const minutes = number(input.minutes, 'minutes', 30_000);
+      if (minutes === undefined) throw new AppError('INVALID_INPUT', 'Give hoursPerPerson in otherFigures, for example "hoursPerPerson=4".');
+      hours = minutes / 60;
+    }
+    effect = { kind: 'training', label, reason, hoursPerPerson: hours };
+  }
+  const parsed = sideEffectSchema.safeParse(effect);
+  if (!parsed.success) throw new AppError('INVALID_INPUT', `The new time cost is outside the allowed ranges: ${parsed.error.issues[0]?.message}.`);
+  const index = existing.length;
+  return {
+    draft: { ...draft, technology: { ...draft.technology, sideEffects: [...existing, parsed.data] }, aiFields: [...draft.aiFields, `sideEffects.${index}`] },
+    effect: parsed.data,
+    defaults,
+  };
+}
+
+function parseFigures(value: unknown): Record<string, unknown> {
+  if (value === undefined || value === null || value === '') return {};
+  if (typeof value !== 'string') throw new AppError('INVALID_INPUT', 'otherFigures must be text such as "learningDays=30; lastingPercent=10".');
+  const out: Record<string, unknown> = {};
+  for (const part of value.split(/[;\n]+|,(?=\s*[A-Za-z]+\s*[=:])/)) {
+    const pair = part.trim();
+    if (!pair) continue;
+    const match = /^([A-Za-z]+)\s*[=:]\s*(.+)$/.exec(pair);
+    if (!match) throw new AppError('INVALID_INPUT', `Could not read "${pair.slice(0, 40)}". Use name=value pairs separated by semicolons.`);
+    const name = match[1]!;
+    if (!(EFFECT_FIGURES as readonly string[]).includes(name)) throw new AppError('INVALID_INPUT', `Unknown figure ${name.slice(0, 40)}. Use one of: ${EFFECT_FIGURES.join(', ')}.`);
+    const text = match[2]!.trim().replace(/[$,%h]/g, '');
+    out[name] = text === '' ? NaN : Number(text);
+  }
+  return out;
+}
+
+/** The named draft, or the newest. */
+export function findDraft(drafts: readonly TechnologyDraft[], name: unknown): TechnologyDraft | undefined {
+  const wanted = typeof name === 'string' ? name.trim().toLowerCase() : '';
+  return wanted ? drafts.find((d) => d.technology.name.toLowerCase() === wanted) : drafts[0];
 }

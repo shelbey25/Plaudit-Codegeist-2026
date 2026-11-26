@@ -1,6 +1,7 @@
 import type { NamedCount, ObservationSnapshot, WeeklyFlow } from '../../shared/schemas/api';
 import type { CaseBundle, StateRef } from '../../shared/schemas/workflow';
 import { buildTimeline, completionTime, isOpenAt, type Timeline } from './caseTimeline';
+import { summarizeActivity } from './activity';
 import { assessQuality } from './dataQuality';
 import type { ImportJob } from './importJob';
 import { summarize } from './statistics';
@@ -228,6 +229,7 @@ export function summarizeObserved(observed: readonly ObservedCase[], job: Import
       reliableVisitSeconds,
       unreliableVisits,
     }),
+    activity: summarizeActivity(observed, job),
   };
 }
 

@@ -6,7 +6,7 @@ import { summarizeObserved, type ObservedCase } from './observations';
 import { summarize } from './statistics';
 
 /**
- * Results for each tag and work type, calculated once per import. Filtering on
+ * Results for each tag, work type, component, and request type, calculated once per import. Filtering on
  * demand would mean rereading every case each time someone picks a tag.
  */
 export interface StoredGroup {
@@ -22,6 +22,8 @@ export interface StoredGroup {
 export const ALL_CASES = 'all';
 export const MAX_TAGS = 100;
 export const MAX_TYPES = 20;
+export const MAX_COMPONENTS = 20;
+export const MAX_REQUEST_TYPES = 20;
 const MAX_VARIANTS = 8;
 
 export function buildGroups(
@@ -31,7 +33,14 @@ export function buildGroups(
 ): { index: GroupIndex; records: Map<string, StoredGroup> } {
   const tags = collect(observed, (c) => c.bundle.case.tags ?? []);
   const types = collect(observed, (c) => (c.bundle.case.caseType ? [c.bundle.case.caseType.name] : []));
-  const kept = [...rank('tag', tags, MAX_TAGS), ...rank('type', types, MAX_TYPES)];
+  const components = collect(observed, (c) => c.bundle.case.components ?? []);
+  const requestTypes = collect(observed, (c) => (c.bundle.case.requestType ? [c.bundle.case.requestType] : []));
+  const kept = [
+    ...rank('tag', tags, MAX_TAGS),
+    ...rank('type', types, MAX_TYPES),
+    ...rank('component', components, MAX_COMPONENTS),
+    ...rank('request_type', requestTypes, MAX_REQUEST_TYPES),
+  ];
 
   const records = new Map<string, StoredGroup>();
   records.set(ALL_CASES, { summary: null, snapshot: null, paths: summarizePaths(observed, job), caseIds: newestFirst(observed) });
@@ -44,7 +53,7 @@ export function buildGroups(
     });
   }
   return {
-    index: { importJobId: job.id, groups: kept.map((group) => group.summary), omitted: tags.size + types.size - kept.length },
+    index: { importJobId: job.id, groups: kept.map((group) => group.summary), omitted: tags.size + types.size + components.size + requestTypes.size - kept.length },
     records,
   };
 }

@@ -47,3 +47,7 @@ Import history first, then ask in Rovo chat. Compare every figure with the Plaud
 | 17 | Draft a technology acting on a status that does not exist | Reports the status was not found and offers the real ones, or asks |
 | 18 | Draft one and say it will cut resolution time in half | Saves the draft without claiming any effect; says only a run can show that |
 | 19 | Ask for an eleventh draft | Says there are already ten and asks for some to be deleted in the Simulate tab |
+| 20 | Walk through our flow with an AI receptionist on Triage and find the new work it adds | Reads the steps in order, uses evidence such as comments per issue, proposes costs with figures and reasons, saves each with add-time-cost after confirmation, then lists them as AI estimates |
+| 21 | Add a cost after a status that does not exist | Reports the real statuses, saves nothing |
+| 22 | What did logged work and comments show? | Repeats the work and conversation figures from the summary exactly |
+| 23 | Walk through the flow again after linking a team to the project | Mentions the team size beside the people seen in history, or says Teamwork Graph could not be read from chat |

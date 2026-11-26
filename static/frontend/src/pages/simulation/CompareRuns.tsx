@@ -8,7 +8,7 @@ import { Card } from '../../components/Card';
 import { DataTable } from '../../components/DataTable';
 import { api, type ApiRequestError } from '../../services/api';
 import { formatDateTime, formatHours, formatMoney, formatPercent } from '../../utils/format';
-import { describeSchedule, scheduleOf } from './inputs';
+import { describeEffect, describeSchedule, scheduleOf } from './inputs';
 
 const VERDICT = { proceed_to_pilot: 'Proceed to a controlled pilot', revise_technology: 'Revise the technology', gather_evidence: 'Gather more evidence' } as const;
 const MODE = { automate: 'Does the work', assist: 'Speeds people up', auto_resolve: 'Resolves cases outright' } as const;
@@ -70,6 +70,7 @@ export function compareRows(a: SimulationRunView, b: SimulationRunView, setup: S
     input('Resolution target', (r) => `${o(r).resolutionTargetHours} hours`),
     input('Cost of an hour of work', (r) => formatMoney(o(r).hourlyCost)),
     input('Released time that becomes savings', (r) => pct(o(r).savingsRealization)),
+    input('New time it adds', (r) => (t(r).sideEffects ?? []).map((e) => `${e.label}: ${describeEffect(e, (id) => (id === null ? 'every activity' : `"${state(id)}"`), o(r).peopleAvailable)}`).join('; ') || 'None'),
     input('AI estimates left unchanged', (r) => String((r.aiEstimatedFields ?? []).length)),
     input('Run settings', (r) => `${r.config.run.days} days, ${r.config.run.replications} runs, seed ${r.config.run.seed}`),
     outcome('Recommendation', (r) => VERDICT[res(r).recommendation.verdict]),
@@ -77,6 +78,7 @@ export function compareRows(a: SimulationRunView, b: SimulationRunView, setup: S
     outcome('Median resolution, change from its baseline', (r) => signedPct(medianChange(r)), medianChange, signedPoints),
     outcome('Hands-on hours a month, with technology', (r) => String(Math.round(res(r).technology.humanHoursPerMonth.mean)), (r) => res(r).technology.humanHoursPerMonth.mean, (d) => `${d > 0 ? '+' : ''}${Math.round(d)}`),
     outcome('Resolved within target, with technology', (r) => formatPercent(res(r).technology.targetCompliance.mean), (r) => res(r).technology.targetCompliance.mean, signedPoints),
+    outcome('Hands-on hours a month added by new time', (r) => String(Math.round((res(r).sideEffects ?? []).reduce((sum, e) => sum + (e.hoursPerMonth?.mean ?? 0), 0)))),
     outcome('Annual net benefit', (r) => formatMoney(res(r).financial.annualNetBenefit.mean), (r) => res(r).financial.annualNetBenefit.mean, signedMoney),
     outcome('Annual net benefit, 90% of runs', (r) => `${formatMoney(res(r).financial.annualNetBenefit.p5)} to ${formatMoney(res(r).financial.annualNetBenefit.p95)}`),
     outcome('Payback', (r) => (res(r).financial.paybackMonths === null ? 'Does not pay back' : `${Math.round(res(r).financial.paybackMonths! * 10) / 10} months`)),

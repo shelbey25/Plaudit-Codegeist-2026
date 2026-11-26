@@ -1,8 +1,10 @@
 import type { ProjectSummary, TimeWindow } from '../../shared/schemas/api';
 import type { CaseBundle, StateRef } from '../../shared/schemas/workflow';
-import type { JiraClient } from '../integrations/jira/client';
+import { NO_SERVICE_FIELDS, type EntryPage, type JiraClient } from '../integrations/jira/client';
+import type { JiraIssue } from '../integrations/jira/schemas';
+import { MAX_ENTRIES_PER_CASE } from '../../shared/schemas/workflow';
 import { buildWindowJql, IMPORT_ORDER } from '../integrations/jira/jql';
-import { normalizeIssue } from '../integrations/jira/normalize';
+import { normalizeIssue, type IssueExtras } from '../integrations/jira/normalize';
 import { loadPseudonymizer } from '../security/pseudonymize';
 import type { WorkflowStore } from '../storage/workflowStore';
 import { AppError, toApiError } from './errors';
@@ -16,6 +18,8 @@ import { latestTransitions } from './recentTransitions';
 export const PAGE_SIZE = 100;
 export const MAX_CASES_PER_IMPORT = 5000;
 export const MAX_RETRIES = 5;
+/** Further worklog and comment requests allowed per page of 100 issues, so a page stays well inside its time limit. */
+export const MAX_EXTRA_CALLS_PER_PAGE = 40;
 
 export interface ImportDeps {
   store: WorkflowStore;
@@ -117,27 +121,27 @@ async function importPage(
   installationId: string,
 ): Promise<void> {
   const statesList = step.step === 0 ? [...(await deps.appClient.projectStatuses(job.projectId)).values()] : job.states;
+  const serviceFields = step.step === 0 ? await deps.appClient.serviceFieldIds() : (job.serviceFields ?? NO_SERVICE_FIELDS);
   const states = new Map<string, StateRef>(statesList.map((state) => [state.id, state]));
 
   const jql = buildWindowJql(job.projectId, job.window) + IMPORT_ORDER;
   const retrievedSoFar = job.importedCases + job.skippedCases;
   const pageSize = Math.min(PAGE_SIZE, MAX_CASES_PER_IMPORT - retrievedSoFar);
-  const page = await deps.appClient.searchIssues(jql, step.pageToken, pageSize);
+  const page = await deps.appClient.searchIssues(jql, step.pageToken, pageSize, serviceFields);
   const changelogs = await deps.appClient.changelogs(page.issues.map((issue) => issue.id));
+  const extras = await completeLists(deps.appClient, page.issues);
   const pseudonymize = await loadPseudonymizer(deps.store);
 
   const bundles: CaseBundle[] = [];
   let skipped = page.invalid;
   let dropped = 0;
   for (const issue of page.issues) {
-    const result = normalizeIssue(issue, changelogs.get(issue.id) ?? [], {
-      installationId,
-      projectId: job.projectId,
-      importJobId: job.id,
-      syncedAt: iso(deps.now()),
-      states,
-      pseudonymize,
-    });
+    const result = normalizeIssue(
+      issue,
+      changelogs.get(issue.id) ?? [],
+      { installationId, projectId: job.projectId, importJobId: job.id, syncedAt: iso(deps.now()), states, pseudonymize },
+      extras.get(issue.id),
+    );
     if (result.ok) {
       bundles.push(result.bundle);
       dropped += result.droppedChanges;
@@ -166,6 +170,7 @@ async function importPage(
     droppedChanges: job.droppedChanges + dropped,
     truncated: hasMore && reachedLimit,
     states: statesList,
+    serviceFields,
     lastCompletedStep: step.step,
     nextStep,
     heartbeatAt: iso(deps.now()),
@@ -173,6 +178,44 @@ async function importPage(
   };
   await saveIfCurrent(deps, updated);
   await send(deps, updated, nextStep);
+}
+
+/**
+ * Search results hold only the first part of long worklog and comment lists.
+ * Fetches the rest, within a budget per page. Lists that cannot be completed
+ * are marked truncated rather than guessed at.
+ */
+export async function completeLists(client: JiraClient, issues: readonly JiraIssue[]): Promise<Map<string, IssueExtras>> {
+  const result = new Map<string, IssueExtras>();
+  let budget = MAX_EXTRA_CALLS_PER_PAGE;
+  const readAll = async (fetchPage: (startAt: number) => Promise<EntryPage | null>): Promise<{ entries: unknown[] | null; complete: boolean }> => {
+    const entries: unknown[] = [];
+    while (budget > 0 && entries.length < MAX_ENTRIES_PER_CASE) {
+      budget -= 1;
+      const page = await fetchPage(entries.length);
+      if (!page) return { entries: null, complete: false };
+      entries.push(...page.entries);
+      if (page.entries.length === 0 || (page.total !== null && entries.length >= page.total)) return { entries, complete: true };
+    }
+    return { entries: entries.length > 0 ? entries : null, complete: false };
+  };
+  for (const issue of issues) {
+    const extra: IssueExtras = {};
+    const worklog = issue.fields.worklog;
+    if (worklog && (worklog.total ?? 0) > worklog.worklogs.length) {
+      const all = await readAll((startAt) => client.issueWorklogs(issue.id, startAt));
+      if (all.entries) extra.worklogs = all.entries;
+      if (!all.complete) extra.truncated = true;
+    }
+    const comment = issue.fields.comment;
+    if (comment && (comment.total ?? 0) > comment.comments.length) {
+      const all = await readAll((startAt) => client.issueComments(issue.id, startAt));
+      if (all.entries) extra.comments = all.entries;
+      if (!all.complete) extra.truncated = true;
+    }
+    if (Object.keys(extra).length > 0) result.set(issue.id, extra);
+  }
+  return result;
 }
 
 async function finalize(deps: ImportDeps, job: ImportJob, step: ImportStep): Promise<void> {

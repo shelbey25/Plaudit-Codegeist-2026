@@ -7,6 +7,8 @@ import { consumeSimulationMessage } from './events/simulationConsumer';
 import type { SimulationMessage } from './simulation/runService';
 import { JiraClient } from './integrations/jira/client';
 import { ForgeJiraTransport } from './integrations/jira/forgeTransport';
+import { ForgeGraphTransport } from './integrations/graph/forgeGraph';
+import { cloudIdFromInstallContext } from './integrations/graph/teamworkGraph';
 import { dispatch } from './resolvers/dispatch';
 import { handlers, type HandlerDeps, type HandlerName } from './resolvers/handlers';
 import { runAction, type ActionName, type ActionPayload } from './rovo/actions';
@@ -41,10 +43,13 @@ for (const name of Object.keys(handlers) as HandlerName[]) {
       ...importDeps(2),
       userClient: new JiraClient(new ForgeJiraTransport('user'), { maxInlineWaitSeconds: 2 }),
       enqueueSimulation,
+      graph: new ForgeGraphTransport(),
     };
     const contextProjectId: unknown = context.extension?.project?.id;
+    const cloudId: unknown = context.cloudId;
     return dispatch(name, deps, payload, {
       contextProjectId: contextProjectId === undefined ? null : String(contextProjectId),
+      cloudId: typeof cloudId === 'string' ? cloudId : cloudIdFromInstallContext(context.installContext),
     });
   });
 }
@@ -72,14 +77,27 @@ export async function importWorker(
 }
 
 /** Rovo agent tools. Each one runs as the person chatting. */
-const action = (name: ActionName) => (payload: ActionPayload) =>
-  runAction(name, { store, userClient: new JiraClient(new ForgeJiraTransport('user'), { maxInlineWaitSeconds: 5 }), newId: randomUUID, now: Date.now }, payload ?? {});
+const action = (name: ActionName) => (payload: ActionPayload, context?: { installContext?: string }) =>
+  runAction(
+    name,
+    {
+      store,
+      userClient: new JiraClient(new ForgeJiraTransport('user'), { maxInlineWaitSeconds: 5 }),
+      newId: randomUUID,
+      now: Date.now,
+      graph: new ForgeGraphTransport(),
+      cloudId: cloudIdFromInstallContext(context?.installContext),
+    },
+    payload ?? {},
+  );
 export const getWorkflowSummary = action('summary');
 export const getTimeByStatus = action('timeByStatus');
 export const getTransitions = action('transitions');
 export const getWeeklyFlow = action('weeklyFlow');
 export const getSimulationResults = action('simulation');
 export const draftTechnologyProfile = action('draft');
+export const getWorkflowWalkthrough = action('walkthrough');
+export const addTimeCost = action('addTimeCost');
 
 export async function simulationWorker(event: AsyncEvent<SimulationMessage>): Promise<InvocationError | void> {
   const outcome = await consumeSimulationMessage(

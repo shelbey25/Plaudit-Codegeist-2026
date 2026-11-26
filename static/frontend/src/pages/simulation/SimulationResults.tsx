@@ -12,6 +12,8 @@ const VERDICT = {
   gather_evidence: { title: 'Recommendation: gather more evidence before proceeding', appearance: 'information' },
 } as const;
 
+const KIND = { slower_work: 'Slower work', new_step: 'New step', training: 'Training' } as const;
+
 type Format = (n: number) => string;
 /** One decimal, and never "-0". */
 const count: Format = (n) => (Number.isFinite(n) ? (Math.round(n * 10) / 10 || 0).toLocaleString('en-US') : 'Unknown');
@@ -121,7 +123,10 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
                 const d = r.difference[row.key];
                 const better = row.lowerIsBetter ? d.mean < 0 : d.mean > 0;
                 const format = row.diff ?? signed(row.format);
-                return <span className={Math.abs(d.mean) < 1e-9 || !Number.isFinite(d.mean) ? undefined : better ? 'better' : 'worse'}>{format(d.mean)}</span>;
+                const text = format(d.mean);
+                // A change that rounds to nothing is shown without colour.
+                const none = !Number.isFinite(d.mean) || text === format(0);
+                return <span className={none ? undefined : better ? 'better' : 'worse'}>{text}</span>;
               },
             },
             { key: 'range', label: 'Change, 90% of runs', numeric: true, cell: (row) => range(r.difference[row.key], row.diff ?? signed(row.format)) },
@@ -136,8 +141,12 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
             <Row term="Value of that time" value={formatMoney(f.releasedValuePerMonth.mean)} />
             <Row term="Counted as savings" value={`${formatMoney(f.releasedValuePerMonth.mean * run.config.operations.savingsRealization)} (${formatPercent(run.config.operations.savingsRealization)})`} />
             <Row term="Technology cost" value={formatMoney(f.techCostPerMonth.mean)} />
+            {(f.trainingHours ?? 0) > 0 && <Row term="Training, once" value={`${count(f.trainingHours!)} hours, ${formatMoney(f.trainingCost ?? 0)}`} />}
             <Row term="Net benefit a month" value={formatMoney(f.monthlyNetBenefit.mean)} />
-            <Row term={`First year, after ${formatMoney(run.config.technology.implementationCost)} to implement`} value={formatMoney(f.annualNetBenefit.mean)} />
+            <Row
+              term={`First year, after ${formatMoney(run.config.technology.implementationCost)} to implement${(f.trainingCost ?? 0) > 0 ? ' and training' : ''}`}
+              value={formatMoney(f.annualNetBenefit.mean)}
+            />
             <Row term="First-year return" value={f.firstYearRoi ? formatPercent(f.firstYearRoi.mean) : 'Not defined, no technology cost'} />
             <Row term="Payback" value={f.paybackMonths === null ? 'Does not pay back' : `${Math.round(f.paybackMonths * 10) / 10} months`} />
             <Row term="Runs with a positive first year" value={formatPercent(f.probabilityPositive)} />
@@ -162,6 +171,24 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
           {holdout ? <Holdout holdout={holdout} /> : <p className="muted">{holdoutUnavailable}</p>}
         </Card>
       </div>
+
+      {r.sideEffects && r.sideEffects.length > 0 && (
+        <Card title="New time it adds" subtitle="Already included in every figure above. Hours a month are hands-on time in the technology scenario; ranges hold the middle 90% of runs.">
+          <DataTable
+            label="New time it adds"
+            rows={r.sideEffects}
+            rowKey={(e) => e.label}
+            stack="medium"
+            pageSize={10}
+            columns={[
+              { key: 'label', label: 'New time', heading: true, cell: (e) => e.label },
+              { key: 'kind', label: 'Kind', cell: (e) => KIND[e.kind] },
+              { key: 'hours', label: 'Hands-on hours a month', numeric: true, cell: (e) => (e.hoursPerMonth ? `${count(e.hoursPerMonth.mean)} (${range(e.hoursPerMonth, count)})` : 'One-off') },
+              { key: 'cases', label: 'Cases a month', numeric: true, cell: (e) => (e.casesPerMonth ? count(e.casesPerMonth.mean) : '') },
+            ]}
+          />
+        </Card>
+      )}
 
       {r.sensitivity && r.sensitivity.parameters.length > 0 && <SensitivityCard sensitivity={r.sensitivity} savingsRealization={run.config.operations.savingsRealization} />}
 

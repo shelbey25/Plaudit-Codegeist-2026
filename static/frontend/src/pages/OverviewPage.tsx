@@ -1,4 +1,6 @@
 import type { ImportProgress, ObservationSnapshot, OverviewResponse } from '../../../../shared/schemas/api';
+import { ActivityPanel } from '../components/ActivityPanel';
+import { OrganizationPanel } from '../components/OrganizationPanel';
 import { BacklogCard, WeeklyFlowCard } from '../components/FlowCharts';
 import { QualityPanel } from '../components/QualityPanel';
 import { StateDurationsCard } from '../components/StateDurations';
@@ -39,6 +41,8 @@ export function OverviewPage({ snapshot, job, monitoring, scope }: { snapshot: O
         <StateDurationsCard states={snapshot.states} />
         <QualityPanel quality={snapshot.quality} />
       </div>
+      <OrganizationPanel projectId={snapshot.projectId} />
+      <ActivityPanel activity={snapshot.activity} />
     </div>
   );
 }

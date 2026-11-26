@@ -7,7 +7,11 @@ import { isActive } from '../services/importJob';
 import type { WorkflowStore } from '../storage/workflowStore';
 import { envelope, plain, summaryView, timeByStatusView, transitionsView, weeklyFlowView } from './present';
 import { randomUUID } from 'node:crypto';
-import { draftFromInput, saveDraft, type DraftInput } from '../simulation/drafts';
+import { addSideEffect, draftFromInput, findDraft, saveDraft, type DraftInput, type SideEffectInput } from '../simulation/drafts';
+import { describeEffect } from '../simulation/analysis';
+import { WALKTHROUGH_RULE, walkthroughView } from './walkthrough';
+import { collectOrganizationContext, contextInsights, type GraphTransport } from '../integrations/graph/teamworkGraph';
+import { ALL_CASES } from '../services/groups';
 import { SIMULATION_RULE, simulationView } from './simulationView';
 
 /**
@@ -20,6 +24,9 @@ export interface ActionDeps {
   userClient: JiraClient;
   newId?: () => string;
   now?: () => number;
+  /** Teamwork Graph as the person chatting, and the site it belongs to. Optional: the agent works without them. */
+  graph?: GraphTransport;
+  cloudId?: string | null;
 }
 
 export interface ActionPayload {
@@ -43,7 +50,7 @@ const views = {
     transitionsView(snapshot, typeof payload.fromStatus === 'string' ? payload.fromStatus.slice(0, 200) : undefined),
   weeklyFlow: weeklyFlowView,
 } satisfies Record<string, View>;
-export type ActionName = keyof typeof views | 'simulation' | 'draft';
+export type ActionName = keyof typeof views | 'simulation' | 'draft' | 'walkthrough' | 'addTimeCost';
 
 export async function runAction(name: ActionName, deps: ActionDeps, payload: ActionPayload): Promise<object> {
   try {
@@ -60,6 +67,8 @@ export async function runAction(name: ActionName, deps: ActionDeps, payload: Act
 
     if (name === 'simulation') return await simulationResult(deps, project.id, payload);
     if (name === 'draft') return await draftProfile(deps, project.id, payload);
+    if (name === 'walkthrough') return await walkthrough(deps, project.id, payload);
+    if (name === 'addTimeCost') return await addTimeCost(deps, project.id, payload);
     const [snapshot, job] = await Promise.all([deps.store.getSnapshot(project.id), deps.store.getJob(project.id)]);
     if (!snapshot) {
       return {
@@ -102,6 +111,62 @@ async function draftProfile(deps: ActionDeps, projectId: string, payload: Action
   };
 }
 
+/** The workflow step by step, with evidence, for the agent to reason through. */
+async function walkthrough(deps: ActionDeps, projectId: string, payload: ActionPayload): Promise<object> {
+  const [model, snapshot, drafts] = await Promise.all([deps.store.getModel(projectId), deps.store.getSnapshot(projectId), deps.store.listDrafts(projectId)]);
+  if (!model) return { status: 'NO_DATA', message: 'History must be imported again before the workflow can be walked through.' };
+  const draft = findDraft(drafts, (payload as { draftName?: unknown }).draftName);
+  const view = walkthroughView(model, snapshot ?? null, draft);
+  return { status: 'OK', rules: [WALKTHROUGH_RULE], result: { ...view, organization: await organizationFor(deps, projectId, model.defaults.peopleAvailable, snapshot?.totals.distinctActors ?? null) } };
+}
+
+/** Teams and goals from Teamwork Graph, if it can be read as this person in chat. Small, so the action answers quickly. */
+async function organizationFor(deps: ActionDeps, projectId: string, modelPeople: number, activePeople: number | null): Promise<object | string> {
+  if (!deps.graph || !deps.cloudId) return 'Not available in chat. The Overview on the Plaudit page shows teams and goals from Teamwork Graph.';
+  try {
+    const all = await deps.store.getGroup(projectId, ALL_CASES);
+    const context = await collectOrganizationContext(deps.graph, {
+      cloudId: deps.cloudId,
+      projectId,
+      workItemIds: (all?.caseIds ?? []).filter((id) => /^\d+$/.test(id)),
+      sampleSize: 10,
+      budgetMs: 8_000,
+      now: deps.now,
+    });
+    return {
+      insights: contextInsights(context, { activePeople, modelPeople }),
+      teams: context.teams.map((t) => ({ team: plain(t.name), members: t.members === null ? 'Unknown' : String(t.members) })),
+      goals: context.goals.map((g) => ({ goal: plain(g.name), due: g.due ?? 'No due date', recentWorkItemsLinked: String(g.workItems) })),
+      notes: context.notes,
+    };
+  } catch {
+    return 'Teamwork Graph could not be read from chat. The Overview on the Plaudit page may show it.';
+  }
+}
+
+/** Adds one new time cost to a draft. Never runs anything. */
+async function addTimeCost(deps: ActionDeps, projectId: string, payload: ActionPayload): Promise<object> {
+  const [model, drafts] = await Promise.all([deps.store.getModel(projectId), deps.store.listDrafts(projectId)]);
+  if (!model) return { status: 'NO_DATA', message: 'History must be imported again before new time costs can be added.' };
+  const draft = findDraft(drafts, (payload as { draftName?: unknown }).draftName);
+  if (!draft) {
+    return {
+      status: 'NO_DRAFT',
+      message: 'There is no draft with that name. Draft the technology first with draft-technology-profile.',
+      drafts: drafts.map((d) => plain(d.technology.name)),
+    };
+  }
+  const { draft: updated, effect, defaults } = addSideEffect(model, draft, payload as SideEffectInput);
+  await deps.store.putDrafts(projectId, drafts.map((d) => (d.id === updated.id ? updated : d)));
+  return {
+    status: 'DRAFT_UPDATED',
+    message: 'Saved to the draft, not run. Tell the person this is an AI estimate they should check in the Simulate tab before running.',
+    draft: plain(updated.technology.name),
+    added: `${plain(effect.label)}: ${describeEffect(effect, model, model.defaults.peopleAvailable)}`,
+    ...(defaults.length > 0 ? { defaultsUsed: defaults } : {}),
+  };
+}
+
 /** The named simulation, or the newest finished one. */
 async function simulationResult(deps: ActionDeps, projectId: string, payload: ActionPayload): Promise<object> {
   const finished = (await deps.store.listRuns(projectId)).filter((run) => run.status === 'completed');
@@ -140,7 +205,7 @@ async function resolveScope(
   if (stored?.summary && stored.snapshot) return { snapshot: stored.snapshot, group: stored.summary };
   return {
     status: 'TAG_NOT_FOUND',
-    message: 'No imported task has that tag or work type. Offer the known ones. Do not give figures for the whole project instead.',
+    message: 'No imported task has that tag, work type, request type, or component. Offer the known ones. Do not give figures for the whole project instead.',
     knownTags: groups.slice(0, 20).map((group) => plain(group.name)),
   };
 }

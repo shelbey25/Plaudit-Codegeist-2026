@@ -29,7 +29,26 @@ export interface GroundTruth {
   openIssues: number;
   /** Issues carrying each label. */
   labels: Record<string, number>;
+  /** Present when activity was generated. */
+  activity?: ActivityTruth;
 }
+export interface ActivityTruth {
+  /** Logged seconds by the status the issue was in when the work started. */
+  workSecondsByStatus: Record<string, number>;
+  worklogs: number;
+  issuesWithWork: number;
+  comments: number;
+  /** Comments by the person who raised the issue. */
+  requesterComments: number;
+  links: Record<string, number>;
+  resolutions: Record<string, number>;
+  /** Hours from creation to the first comment by someone other than the requester, per issue that has one. */
+  firstResponseHours: number[];
+  slaBreached: number;
+  slaCompleted: number;
+}
+/** Site-specific IDs, as Jira Service Management would create them. */
+export const SERVICE_FIELDS = { requestType: 'customfield_10010', timeToResolution: 'customfield_10020', timeToFirstResponse: 'customfield_10021' } as const;
 export interface SyntheticProject {
   project: { id: string; key: string; name: string; projectTypeKey: string };
   statuses: { id: string; name: string; statusCategory: { key: string } }[];
@@ -87,7 +106,14 @@ export interface GenerateOptions {
   count: number;
   from: string;
   to: string;
+  /** Adds worklogs, comments, links, components, resolutions, request types, and SLAs. Off by default, so older tests keep their data. */
+  activity?: boolean;
 }
+
+/** Hands-on minutes per visit, by status, for generated worklogs. */
+export const LOGGED_MINUTES: Record<string, number> = { '10': 10, '3': 35, '12': 45, '13': 15 };
+const COMPONENTS: Record<string, string> = { '101': 'Accounts', '102': 'Accounts', '103': 'Laptops', '104': 'Software', '105': 'Network', '106': 'Security' };
+const REQUEST_TYPES: Record<string, string> = { '101': 'Reset my password', '102': 'Get access', '103': 'Report a broken device', '104': 'Request software', '105': 'Report a network problem', '106': 'Report a security concern' };
 
 export function generateProject(options: GenerateOptions): SyntheticProject {
   const random = mulberry32(options.seed);
@@ -96,6 +122,13 @@ export function generateProject(options: GenerateOptions): SyntheticProject {
   const truth: GroundTruth = { issues: 0, statusChanges: 0, assignmentChanges: 0, reopenedIssues: 0, doneIssues: 0, openIssues: 0, labels: {} };
   // A separate stream, so adding labels does not change the histories for a seed.
   const labelRandom = mulberry32(options.seed ^ 0x5f3759df);
+  // Likewise for activity.
+  const activityRandom = mulberry32(options.seed ^ 0x2545f491);
+  if (options.activity) {
+    truth.activity = { workSecondsByStatus: {}, worklogs: 0, issuesWithWork: 0, comments: 0, requesterComments: 0, links: {}, resolutions: {}, firstResponseHours: [], slaBreached: 0, slaCompleted: 0 };
+  }
+  let worklogId = 900_000;
+  let commentId = 700_000;
   let historyId = 50_000;
 
   const exponential = (meanHours: number) => -Math.log(1 - random()) * meanHours * HOUR;
@@ -191,11 +224,14 @@ export function generateProject(options: GenerateOptions): SyntheticProject {
     if ((status as StatusKey) === 'resolved') truth.doneIssues += 1;
     else truth.openIssues += 1;
 
+    const extra = options.activity ? activityFor(n, created, at, resolvedAt, histories, category.id, priority.name) : {};
+
     issues.push({
       issue: {
         id: String(20_000 + n),
         key: `DEMO-${n}`,
         fields: {
+          ...extra,
           summary: 'SYNTHETIC: this text must never be stored',
           created: jiraDate(created),
           updated: jiraDate(at),
@@ -205,12 +241,129 @@ export function generateProject(options: GenerateOptions): SyntheticProject {
           priority: { id: priority.id, name: priority.name },
           resolution: resolvedAt === null ? null : { name: 'Done' },
           assignee: assignee === null ? null : { accountId: assignee, accountType: 'atlassian', displayName: 'Synthetic Person', emailAddress: 'synthetic@example.invalid' },
-          timespent: null,
+          timespent: (extra as { timespent?: number }).timespent ?? null,
           labels,
+          ...(options.activity ? { resolution: (extra as { resolution?: unknown }).resolution } : {}),
         },
       },
       histories,
     });
+  }
+
+  /** Worklogs, comments, and the rest, derived from an issue's generated history. */
+  function activityFor(n: number, created: number, last: number, resolvedAt: number | null, histories: RawHistory[], categoryId: string, priority: string): Record<string, unknown> {
+    const t = truth.activity!;
+    const r = activityRandom;
+    const requester = `customer-${n % 60}`;
+    const person = { accountId: requester, accountType: 'customer', displayName: 'Synthetic Customer', emailAddress: 'customer@example.invalid' };
+    // Status intervals from the history.
+    const intervals: { status: string; from: number; to: number }[] = [];
+    let current = { status: STATUS.open.id as string, from: created };
+    for (const h of histories) {
+      const item = h.items.find((i) => i.fieldId === 'status');
+      if (!item) continue;
+      const at = typeof h.created === 'number' ? h.created : Date.parse(h.created);
+      intervals.push({ ...current, to: at });
+      current = { status: String(item.to), from: at };
+    }
+    intervals.push({ ...current, to: last });
+
+    // Two in three people log their work.
+    const logs = r() < 0.66;
+    const worklogs: Record<string, unknown>[] = [];
+    if (logs) {
+      for (const interval of intervals) {
+        const minutes = LOGGED_MINUTES[interval.status];
+        if (!minutes || interval.to <= interval.from) continue;
+        const seconds = Math.max(60, Math.round(minutes * 60 * (0.5 + r())));
+        const started = interval.from + Math.floor(r() * (interval.to - interval.from));
+        worklogs.push({ id: String((worklogId += 1)), started: jiraDate(started), timeSpentSeconds: seconds, author: { accountId: 'agent-1', displayName: 'Synthetic Person' }, comment: 'SYNTHETIC: never stored' });
+        t.workSecondsByStatus[interval.status] = (t.workSecondsByStatus[interval.status] ?? 0) + seconds;
+      }
+      if (worklogs.length > 0) t.issuesWithWork += 1;
+      t.worklogs += worklogs.length;
+    }
+
+    // An agent replies when work starts; customers answer requests for information.
+    const comments: Record<string, unknown>[] = [];
+    const comment = (at: number, byRequester: boolean, visible = true) => {
+      comments.push({
+        id: String((commentId += 1)),
+        created: jiraDate(at),
+        author: byRequester ? person : { accountId: `agent-${n % 9}`, accountType: 'atlassian', displayName: 'Synthetic Person' },
+        body: 'SYNTHETIC: this text must never be stored',
+        jsdPublic: visible,
+      });
+      t.comments += 1;
+      if (byRequester) t.requesterComments += 1;
+    };
+    let firstResponse: number | null = null;
+    for (const interval of intervals) {
+      if (interval.status === STATUS.triage.id && firstResponse === null) {
+        firstResponse = interval.from + Math.floor(r() * Math.min(interval.to - interval.from, 2 * HOUR));
+        comment(firstResponse, false);
+      }
+      if (interval.status === STATUS.customer.id) {
+        comment(interval.from, false);
+        if (interval.to < last || r() < 0.5) comment(Math.max(interval.from, interval.to - 60_000), true);
+      }
+      if (interval.status === STATUS.escalated.id) comment(interval.from + 60_000, false, false);
+    }
+    if (r() < 0.25) comment(created + 30 * 60_000, true);
+    comments.sort((a, b) => Date.parse(String(a.created)) - Date.parse(String(b.created)));
+    const firstOther = comments.find((c) => (c.author as { accountId: string }).accountId !== requester);
+    if (firstOther) t.firstResponseHours.push((Date.parse(String(firstOther.created)) - created) / HOUR);
+
+    const links: Record<string, unknown>[] = [];
+    const roll = r();
+    const link = (inward: boolean, type: { inward: string; outward: string }) => {
+      links.push({ id: String(n), type: { name: 'Synthetic', ...type }, ...(inward ? { inwardIssue: { id: String(20_000 + ((n % 50) + 1)), key: 'DEMO-1' } } : { outwardIssue: { id: String(20_000 + ((n % 50) + 2)), key: 'DEMO-2' } }) });
+      const label = inward ? type.inward : type.outward;
+      t.links[label] = (t.links[label] ?? 0) + 1;
+    };
+    if (roll < 0.08) link(false, { inward: 'relates to', outward: 'relates to' });
+    else if (roll < 0.11) link(false, { inward: 'is duplicated by', outward: 'duplicates' });
+    else if (roll < 0.15) link(true, { inward: 'is blocked by', outward: 'blocks' });
+
+    let resolution: { name: string } | null = null;
+    if (resolvedAt !== null) {
+      const end = r();
+      resolution = { name: end < 0.03 ? 'Duplicate' : end < 0.07 ? "Won't Do" : 'Done' };
+      t.resolutions[resolution.name] = (t.resolutions[resolution.name] ?? 0) + 1;
+    }
+
+    const goal = (priority === 'High' ? 8 : 24) * HOUR;
+    const cycle = (elapsed: number, goalMs: number, done: boolean) => ({
+      breached: elapsed > goalMs,
+      goalDuration: { millis: goalMs, friendly: 'synthetic' },
+      elapsedTime: { millis: elapsed, friendly: 'synthetic' },
+      ...(done ? { stopTime: { epochMillis: created + elapsed } } : { paused: false }),
+    });
+    const resolutionSla =
+      resolvedAt !== null
+        ? { id: '1', name: 'Time to resolution', completedCycles: [cycle(resolvedAt - created, goal, true)] }
+        : { id: '1', name: 'Time to resolution', completedCycles: [], ongoingCycle: cycle(last - created, goal, false) };
+    if (resolvedAt !== null) {
+      t.slaCompleted += 1;
+      if (resolvedAt - created > goal) t.slaBreached += 1;
+    }
+    const responseSla =
+      firstOther !== undefined
+        ? { id: '2', name: 'Time to first response', completedCycles: [cycle(Date.parse(String(firstOther.created)) - created, 4 * HOUR, true)] }
+        : { id: '2', name: 'Time to first response', completedCycles: [], ongoingCycle: cycle(last - created, 4 * HOUR, false) };
+
+    return {
+      reporter: person,
+      worklog: { startAt: 0, maxResults: worklogs.length, total: worklogs.length, worklogs },
+      comment: { startAt: 0, maxResults: comments.length, total: comments.length, comments },
+      issuelinks: links,
+      components: [{ id: categoryId, name: COMPONENTS[categoryId] }],
+      timespent: worklogs.length > 0 ? worklogs.reduce((sum, w) => sum + Number(w.timeSpentSeconds), 0) : null,
+      resolution,
+      [SERVICE_FIELDS.requestType]: { requestType: { id: categoryId, name: REQUEST_TYPES[categoryId] }, currentStatus: { status: 'synthetic' } },
+      [SERVICE_FIELDS.timeToResolution]: resolutionSla,
+      [SERVICE_FIELDS.timeToFirstResponse]: responseSla,
+    };
   }
 
   return {

@@ -6,6 +6,7 @@ import type { ScenarioResult, SensitivityResult, SimulationRunView, SimulationSe
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock('@forge/bridge', () => ({ invoke, router: { open: vi.fn() }, view: { theme: { enable: vi.fn() } }, rovo: { isEnabled: vi.fn(async () => false), open: vi.fn() } }));
 const { SimulatePage } = await import('./SimulatePage');
+const { clearOrganizationCache } = await import('../services/organization');
 
 const s = (mean: number, p5 = mean, p95 = mean): Spread => ({ mean, p5, p50: mean, p95 });
 const scenario = (over: Partial<Record<keyof ScenarioResult, Spread>> = {}): ScenarioResult => ({
@@ -86,7 +87,10 @@ function respond(responders: Record<string, Responder>) {
 const calls = (name: string) => invoke.mock.calls.filter(([n]) => n === name).map(([, p]) => p);
 const draw = () => render(<SimulatePage projectId="10042" importJobId="job-1" canAdminister filtered={false} />);
 
-beforeEach(() => invoke.mockReset());
+beforeEach(() => {
+  invoke.mockReset();
+  clearOrganizationCache();
+});
 
 describe('Simulate tab', () => {
   it('fills the form with labelled defaults and runs exactly what was reviewed', async () => {
@@ -124,6 +128,11 @@ describe('Simulate tab', () => {
     const median = within(table).getByText('Median resolution time').closest('tr')!;
     expect(within(median).getByText('-2.2 h')).toBeTruthy();
     expect(within(table).queryByText(/-0\b|-\$0|\d s$/)).toBeNull();
+    // Rounds to nothing, so it is not coloured as worse.
+    const queue = within(table).getByText('Average cases waiting for a person').closest('tr')!;
+    const change = within(queue).getAllByRole('cell')[3]!;
+    expect(change.textContent).toBe('0');
+    expect(change.querySelector('.better, .worse')).toBeNull();
     expect(screen.getByText('80%')).toBeTruthy();
     expect(screen.getByText(/not a calibrated probability/)).toBeTruthy();
     expect(screen.getByText('Does not pay back')).toBeTruthy();
@@ -343,5 +352,110 @@ describe('sensitivity with no savings counted', () => {
     const card = await screen.findByRole('region', { name: 'What the result depends on' });
     expect(within(card).getByText(/counts as \$0 of savings/)).toBeTruthy();
     expect(within(card).getByRole('heading', { name: 'Median resolution time by cases it gets right' })).toBeTruthy();
+  });
+});
+
+describe('new time it adds', () => {
+  it('adds, edits, and removes new time costs, and runs with them', async () => {
+    respond({ getSimulationSetup: setup, listSimulations: [], startSimulation: run('queued'), getSimulation: run('running') });
+    draw();
+    await userEvent.click(await screen.findByRole('button', { name: 'New simulation' }));
+    const card = screen.getByRole('region', { name: '2. New time it adds' });
+    await userEvent.click(within(card).getByRole('button', { name: 'Add a new step' }));
+    await userEvent.click(within(card).getByRole('button', { name: 'Add training' }));
+    await userEvent.click(within(card).getByRole('button', { name: 'Add slower work' }));
+    const chance = within(card).getByLabelText('Cases that need it');
+    await userEvent.clear(chance);
+    await userEvent.type(chance, '35');
+    await userEvent.click(within(card).getByRole('button', { name: 'Remove Learning the new tool' }));
+    expect(within(card).getByText('8 hours for 2 people, paid once in the first year')).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Review inputs' }));
+    expect(screen.getByText('New time: Handling complaints')).toBeTruthy();
+    expect(screen.getByText(/After "Waiting for support", 35% of cases where it fails need 15 min/)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Run simulation' }));
+    const [sent] = calls('startSimulation') as { config: { technology: { sideEffects: unknown[] } } }[];
+    expect(sent!.config.technology.sideEffects).toEqual([
+      { kind: 'new_step', label: 'Handling complaints', afterStateId: '1', appliesTo: 'failed', chance: 0.35, workMinutes: 15, waitHours: 4 },
+      { kind: 'training', label: 'Training', hoursPerPerson: 4 },
+    ]);
+  });
+
+  it('tags costs the agent drafted until their figures change', async () => {
+    const drafted: TechnologyDraft = {
+      ...draft,
+      technology: { ...draft.technology, sideEffects: [{ kind: 'new_step', label: 'Complaints', reason: 'Wrong answers annoy customers.', afterStateId: '3', appliesTo: 'failed', chance: 0.4, workMinutes: 20, waitHours: 4 }] },
+      aiFields: ['sideEffects.0'],
+    };
+    respond({ getSimulationSetup: setup, listSimulations: [], listDrafts: [drafted] });
+    draw();
+    await userEvent.click(await screen.findByRole('button', { name: 'Review and run' }));
+    const card = screen.getByRole('region', { name: '2. New time it adds' });
+    expect(within(card).getByText('Wrong answers annoy customers.')).toBeTruthy();
+    expect(within(card).getAllByText('AI estimate')).toHaveLength(1);
+    const label = within(card).getByLabelText('Label');
+    await userEvent.type(label, ' about the bot');
+    expect(within(card).getAllByText('AI estimate')).toHaveLength(1);
+    const minutes = within(card).getByLabelText('Hands-on time');
+    await userEvent.clear(minutes);
+    await userEvent.type(minutes, '25');
+    expect(within(card).queryByText('AI estimate')).toBeNull();
+  });
+
+  it('shows what each cost added, and training in the money', async () => {
+    const withEffects = {
+      ...results!,
+      sideEffects: [
+        { label: 'Complaints', kind: 'new_step' as const, hoursPerMonth: s(12.4, 10, 15), casesPerMonth: s(37) },
+        { label: 'Onboarding course', kind: 'training' as const, hoursPerMonth: null, casesPerMonth: null },
+      ],
+      financial: { ...results!.financial, trainingHours: 8, trainingCost: 360 },
+    };
+    respond({ getSimulationSetup: setup, listSimulations: [run('completed')], getSimulation: run('completed', { results: withEffects }) });
+    draw();
+    await userEvent.click(await screen.findByRole('button', { name: 'Triage pilot' }));
+    const table = await screen.findByRole('table', { name: 'New time it adds' });
+    expect(within(within(table).getByText('Complaints').closest('tr')!).getByText('12.4 (10 to 15)')).toBeTruthy();
+    expect(within(within(table).getByText('Onboarding course').closest('tr')!).getByText('One-off')).toBeTruthy();
+    expect(screen.getByText('8 hours, $360')).toBeTruthy();
+  });
+});
+
+const organization = {
+  context: {
+    fetchedAt: '2026-11-25T12:00:00.000Z', reachable: true, teams: [{ name: 'Service desk', members: 8, membersComplete: true }], people: 8, sampledWorkItems: 20,
+    workItemsWithGoals: 6, goals: [{ name: 'Halve resolution time', due: '2027-03-31', workItems: 6 }], workItemsWithPullRequests: 0,
+    pullRequests: { open: 0, merged: 0, declined: 0, other: 0 }, workItemsWithDeployments: 0, deployments: { total: 0, production: 0, failed: 0 }, notes: [],
+  },
+  insights: ['The team Service desk is linked to this project, with 8 members.'],
+};
+
+describe('team size and goals from Atlassian', () => {
+  it('offers the linked team size, labels it, and says where it came from in the run', async () => {
+    respond({ getSimulationSetup: setup, listSimulations: [], getOrganizationContext: organization, startSimulation: run('queued'), getSimulation: run('running') });
+    draw();
+    await userEvent.click(await screen.findByRole('button', { name: 'New simulation' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Check the team size in Atlassian' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Use 8' }));
+    expect((screen.getByLabelText('People available at any moment') as HTMLInputElement).value).toBe('8');
+    expect(screen.getByText(/Using the 8 members of the linked teams/)).toBeTruthy();
+    expect(screen.getAllByText('From Atlassian').length).toBeGreaterThan(0);
+    expect(screen.getByText(/contributes to Halve resolution time \(due 2027-03-31\)/)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Review inputs' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Run simulation' }));
+    expect(calls('startSimulation')[0]).toMatchObject({ config: { operations: { peopleAvailable: 8, peopleFrom: 'teams' } } });
+  });
+
+  it('stops calling it the team size once the person changes the number', async () => {
+    respond({ getSimulationSetup: setup, listSimulations: [], getOrganizationContext: organization });
+    draw();
+    await userEvent.click(await screen.findByRole('button', { name: 'New simulation' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Check the team size in Atlassian' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Use 8' }));
+    const people = screen.getByLabelText('People available at any moment');
+    await userEvent.clear(people);
+    await userEvent.type(people, '5');
+    expect(screen.getByRole('button', { name: 'Use 8' })).toBeTruthy();
+    expect(screen.queryByText(/Using the 8 members/)).toBeNull();
   });
 });

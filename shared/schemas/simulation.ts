@@ -25,6 +25,55 @@ const share = z.number().min(0).max(1);
 const money = z.number().min(0).max(1e9);
 const minutes = z.number().min(0).max(10_000);
 
+/**
+ * New time a technology brings with it, often missed in vendor estimates:
+ *  - slower_work: people work more slowly at an activity, for example with a
+ *    harder interface, until they learn it;
+ *  - new_step: a new piece of work after an activity for some cases, for
+ *    example handling complaints about an AI receptionist;
+ *  - training: one-off hours per person.
+ */
+export const sideEffectKinds = ['slower_work', 'new_step', 'training'] as const;
+export type SideEffectKind = (typeof sideEffectKinds)[number];
+/** Which cases a new step follows: those the technology handled, those where it failed, or every case. */
+export const appliesToOptions = ['handled', 'failed', 'all'] as const;
+const effectLabel = z.string().trim().min(1).max(80);
+const effectReason = z.string().max(500).optional();
+export const sideEffectSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('slower_work'),
+    label: effectLabel,
+    reason: effectReason,
+    /** Null means every activity. */
+    stateId: z.string().min(1).max(64).nullable(),
+    /** Extra hands-on time at go-live, as a share: 0.4 is 40% slower. */
+    extraShare: z.number().min(0).max(5),
+    /** Extra hands-on time that remains once people have learned. */
+    lastingShare: z.number().min(0).max(5),
+    /** Days for the extra time to fall from extraShare to lastingShare, starting on the first measured day. */
+    learningDays: z.number().min(0).max(365),
+  }),
+  z.object({
+    kind: z.literal('new_step'),
+    label: effectLabel,
+    reason: effectReason,
+    afterStateId: z.string().min(1).max(64),
+    appliesTo: z.enum(appliesToOptions),
+    chance: share,
+    workMinutes: minutes,
+    /** Mean waiting before someone picks it up. */
+    waitHours: z.number().min(0).max(2000),
+  }),
+  z.object({
+    kind: z.literal('training'),
+    label: effectLabel,
+    reason: effectReason,
+    hoursPerPerson: z.number().min(0).max(500),
+  }),
+]);
+export type SideEffect = z.infer<typeof sideEffectSchema>;
+export const MAX_SIDE_EFFECTS = 8;
+
 export const technologySchema = z.object({
   name: z.string().trim().min(1).max(80),
   category: z.enum(technologyCategories),
@@ -48,6 +97,8 @@ export const technologySchema = z.object({
   implementationCost: money,
   monthlyCost: money,
   costPerCase: z.number().min(0).max(10_000),
+  /** Absent in runs saved before new time costs existed. */
+  sideEffects: z.array(sideEffectSchema).max(MAX_SIDE_EFFECTS).optional(),
 });
 export type TechnologyConfig = z.infer<typeof technologySchema>;
 
@@ -78,6 +129,8 @@ export const operationsSchema = z.object({
   savingsRealization: share,
   /** Runs saved before working hours existed have none, and keep their original behavior. */
   schedule: scheduleSchema.default(DEFAULT_SCHEDULE),
+  /** Set when the people figure was taken from the size of the linked Atlassian teams. */
+  peopleFrom: z.enum(['teams']).optional(),
 });
 export type OperationsConfig = z.infer<typeof operationsSchema>;
 
@@ -108,7 +161,8 @@ export const simulationConfigSchema = z.object({
 export type SimulationConfig = z.infer<typeof simulationConfigSchema>;
 
 /** Where a value came from, shown beside every input and assumption. */
-export type ValueSource = 'measured' | 'assumed' | 'ai_estimate';
+/** atlassian: from Atlassian records, such as team membership in Teamwork Graph. */
+export type ValueSource = 'measured' | 'assumed' | 'ai_estimate' | 'atlassian';
 
 export interface ModelStateView {
   id: string;
@@ -118,6 +172,8 @@ export interface ModelStateView {
   visitsPerDay: number;
   medianSojournSeconds: number | null;
   defaultWorkMinutes: number;
+  /** Whether the default was measured from logged work. Absent for older models. */
+  workSource?: ValueSource;
 }
 
 export interface SimulationSetup {
@@ -169,6 +225,19 @@ export interface FinancialResult {
   /** Share of released time that must become savings to break even. Null when no time is released. */
   breakEvenRealization: number | null;
   probabilityPositive: number;
+  /** One-off training, counted in the first year with implementation. Absent in older runs. */
+  trainingHours?: number;
+  trainingCost?: number;
+}
+
+/** What one new time cost added, in the technology scenario. */
+export interface SideEffectResult {
+  label: string;
+  kind: SideEffectKind;
+  /** Hands-on hours a month it added. Training is one-off and has none. */
+  hoursPerMonth: Spread | null;
+  /** Cases a month that took the new step. New steps only. */
+  casesPerMonth: Spread | null;
 }
 
 export interface HoldoutMeasure {
@@ -239,6 +308,8 @@ export interface SimulationResults {
   recommendation: { verdict: Recommendation; reasons: string[] };
   /** Null for runs saved before it existed. */
   sensitivity: SensitivityResult | null;
+  /** Absent for runs saved before new time costs existed. */
+  sideEffects?: SideEffectResult[];
   assumptions: { label: string; value: string; source: ValueSource }[];
 }
 
@@ -269,8 +340,8 @@ export interface TechnologyDraft {
   technology: TechnologyConfig;
   /** What the person asked for, in their words. */
   description: string;
-  /** Fields whose values the AI estimated. The rest are Plaudit defaults. */
-  aiFields: (keyof TechnologyConfig)[];
+  /** Fields whose values the AI estimated, and "sideEffects.<index>" for new time costs it drafted. The rest are Plaudit defaults. */
+  aiFields: string[];
 }
 
 export type { DistributionSummary };

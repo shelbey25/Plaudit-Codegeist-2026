@@ -77,13 +77,15 @@ describe('JiraClient pagination', () => {
     expect(page.invalid).toBe(1);
   });
 
-  it('requests no free-text or identity fields', async () => {
+  it('requests no summary, description, or other free-text fields', async () => {
     const { transport, calls } = scripted([{ status: 200, body: { issues: [] } }]);
     await new JiraClient(transport).searchIssues(JQL, null, 10);
     const fields = (calls[0] as Extract<JiraCall, { op: 'searchIssues' }>).body.fields as string[];
-    for (const forbidden of ['summary', 'description', 'comment', 'reporter', 'creator', '*all']) {
+    for (const forbidden of ['summary', 'description', 'environment', 'creator', '*all', '*navigable']) {
       expect(fields).not.toContain(forbidden);
     }
+    // Comments and the reporter are read to count conversations. Their text and IDs are never stored: see the import tests.
+    expect(fields).toEqual(expect.arrayContaining(['comment', 'reporter', 'worklog']));
   });
 
   it('asks for at most ten changelog fields, the documented maximum', async () => {

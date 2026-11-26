@@ -17,6 +17,9 @@ import { OverviewPage } from './pages/OverviewPage';
 import { WorkflowPage } from './pages/WorkflowPage';
 import { api, ApiRequestError } from './services/api';
 
+/** How the scope reads after "tasks". */
+const SCOPE = { tag: 'tagged', type: 'of type', component: 'in component', request_type: 'of request type' } as const;
+
 export function App() {
   const [projectId, setProjectId] = useState<string>();
   const { data, error, loading, refresh, setImportJob } = useOverview(projectId);
@@ -42,7 +45,7 @@ export function App() {
   // Until a tag's results arrive, nothing is shown in their place.
   const snapshot = groupId ? (detail?.snapshot ?? null) : projectSnapshot;
   const selected = data?.groups?.groups.find((group) => group.id === groupId) ?? null;
-  const scope = selected ? `${selected.kind === 'tag' ? 'tagged' : 'of type'} "${selected.name}"` : 'all tasks';
+  const scope = selected ? `${SCOPE[selected.kind]} "${selected.name}"` : 'all tasks';
 
   return (
     <main className="app">

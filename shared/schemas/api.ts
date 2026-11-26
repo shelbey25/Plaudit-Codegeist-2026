@@ -172,6 +172,68 @@ export interface ObservationSnapshot {
     warnings: QualityWarning[];
     missing: MissingField[];
   };
+  /** Work, conversations, links, and service targets. Absent on snapshots made before they were imported. */
+  activity?: ActivitySummary;
+}
+
+/** Logged work attributed to the status the case was in when the work started. */
+export interface LoggedWorkByState {
+  state: NamedState;
+  hours: number;
+  /** Visits to this status, by cases that log work, in which some work was logged. */
+  visitsWithWork: number;
+  /** Visits to this status by cases that log work. */
+  visits: number;
+  /** Logged minutes per visit, over visits by cases that log work. */
+  minutesPerVisit: number | null;
+}
+
+export interface ServiceTargetSummary {
+  name: string;
+  completed: number;
+  breached: number;
+  /** Share of completed cycles that met the goal. Null when none completed. */
+  met: number | null;
+  /** Still running at the time of import. */
+  running: number;
+  elapsedSeconds: DistributionSummary | null;
+  /** Median goal of completed cycles. */
+  goalSeconds: number | null;
+}
+
+/**
+ * Covers cases created in the window, so every figure describes the same
+ * group of cases. Logged work by status counts only work started in the window.
+ */
+export interface ActivitySummary {
+  cases: number;
+  available: { work: boolean; conversation: boolean; links: boolean; serviceTargets: boolean; requestTypes: boolean; components: boolean; resolutions: boolean };
+  work: {
+    casesWithWork: number;
+    hours: number;
+    /** Logged hours per finished case that logged any. */
+    hoursPerCase: DistributionSummary | null;
+    byState: LoggedWorkByState[];
+  };
+  conversation: {
+    messages: number;
+    casesWithMessages: number;
+    messagesPerCase: DistributionSummary | null;
+    requesterMessages: number;
+    casesWithRequesterReply: number;
+    /** From creation to the first message by someone other than the requester or an automation. */
+    firstResponseSeconds: DistributionSummary | null;
+    /** Messages the requester could not see. Null when the source does not say. */
+    hiddenFromRequester: number | null;
+  };
+  casesWithLinks: number;
+  links: NamedCount[];
+  resolutions: NamedCount[];
+  components: NamedCount[];
+  requestTypes: NamedCount[];
+  serviceTargets: ServiceTargetSummary[];
+  /** Cases with more worklogs or comments than were read, so their counts are lower bounds. */
+  truncatedCases: number;
 }
 
 export interface RecentTransition {
@@ -183,7 +245,7 @@ export interface RecentTransition {
   actorType: string;
 }
 
-export type GroupKind = 'tag' | 'type';
+export type GroupKind = 'tag' | 'type' | 'component' | 'request_type';
 
 /** A set of cases that can be viewed on its own. */
 export interface GroupSummary {
@@ -272,3 +334,34 @@ export interface StartImportInput {
   from?: string;
   to?: string;
 }
+
+/**
+ * Context from Atlassian's Teamwork Graph: the teams linked to the project, the
+ * goals its recent work contributes to, and engineering work linked to it.
+ * Read live as the person viewing, so each person sees only what they may see.
+ * People are counted, never named.
+ */
+export interface OrganizationContext {
+  fetchedAt: string;
+  /** False when Teamwork Graph could not be queried at all. */
+  reachable: boolean;
+  teams: { name: string; members: number | null; membersComplete: boolean }[];
+  /** Distinct members across linked teams. Null when unknown. */
+  people: number | null;
+  /** Most recent work items checked for goals and engineering links. */
+  sampledWorkItems: number;
+  workItemsWithGoals: number;
+  goals: { name: string; due: string | null; workItems: number }[];
+  workItemsWithPullRequests: number;
+  pullRequests: { open: number; merged: number; declined: number; other: number };
+  workItemsWithDeployments: number;
+  deployments: { total: number; production: number; failed: number };
+  notes: string[];
+}
+
+export interface OrganizationContextResponse {
+  context: OrganizationContext;
+  /** Plain sentences relating the context to the observed baseline. */
+  insights: string[];
+}
+

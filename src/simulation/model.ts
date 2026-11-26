@@ -1,5 +1,6 @@
 import { SIMULATION_MODEL_VERSION, type ValueSource } from '../../shared/schemas/simulation';
 import type { StateCategory } from '../../shared/schemas/workflow';
+import { visitAt } from '../services/activity';
 import { completionTime } from '../services/caseTimeline';
 import type { ImportJob } from '../services/importJob';
 import type { ObservedCase } from '../services/observations';
@@ -38,7 +39,13 @@ export interface WorkflowModel {
   /** Where an auto-resolved case goes: the most common done status. */
   doneState: number | null;
   observed: { medianCycleSeconds: number | null; completionsPerDay: number; arrivalsPerDay: number; humanActors: number };
-  defaults: { peopleAvailable: number; workMinutes: Record<string, number>; workSource: ValueSource };
+  defaults: {
+    peopleAvailable: number;
+    workMinutes: Record<string, number>;
+    workSource: ValueSource;
+    /** Per status, when some statuses are measured from logged work and others are not. Absent in older models. */
+    workSourceByState?: Record<string, ValueSource>;
+  };
   /** Hands-on minutes a day the observed workload needs, at the default minutes per visit. */
   workMinutesPerDay: number;
   /** For testing on a period the model never saw. Absent in models built before it existed. */
@@ -59,6 +66,8 @@ export const ASSUMED_AVAILABILITY = (6 / 24) * (5 / 7);
 export const MAX_CALIBRATION_UTILIZATION = 0.85;
 /** Recorded effort counts as measured when at least this share of completed cases has it. */
 const MEASURED_EFFORT_SHARE = 0.3;
+/** Visits by cases that log work, needed before a status's logged minutes are used. */
+export const MIN_LOGGED_VISITS = 10;
 
 export function buildModel(observed: readonly ObservedCase[], job: ImportJob): WorkflowModel {
   const from = Date.parse(job.window.from);
@@ -89,8 +98,29 @@ export function buildModel(observed: readonly ObservedCase[], job: ImportJob): W
   let effortSeconds = 0;
   let effortVisits = 0;
   let completedCases = 0;
+  // Logged work per status, from cases created in the window that log any work.
+  const logged = new Map<number, { seconds: number; visits: number }>();
+  let cohort = 0;
+  let loggingCases = 0;
 
   for (const { bundle, timeline } of observed) {
+    const work = bundle.case.work ?? [];
+    if (inWindow(timeline.createdAt)) {
+      cohort += 1;
+      if (work.length > 0) {
+        loggingCases += 1;
+        const entry = (i: number) => {
+          let found = logged.get(i);
+          if (!found) logged.set(i, (found = { seconds: 0, visits: 0 }));
+          return found;
+        };
+        for (const visit of timeline.visits) entry(stateIndex(visit.state)).visits += 1;
+        for (const item of work) {
+          const visit = visitAt(timeline.visits, Date.parse(item.at));
+          if (visit && inWindow(Date.parse(item.at))) entry(stateIndex(visit.state)).seconds += item.seconds;
+        }
+      }
+    }
     if (inWindow(timeline.createdAt)) {
       arrivals += 1;
       weekdayCounts[(new Date(timeline.createdAt).getUTCDay() + 6) % 7]! += 1;
@@ -156,11 +186,27 @@ export function buildModel(observed: readonly ObservedCase[], job: ImportJob): W
   for (const s of states) for (const { to: target, p } of s.next) if (states[target]!.category === 'done') doneEntries.set(target, (doneEntries.get(target) ?? 0) + p * s.exits);
   const doneState = [...doneEntries].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0] ?? states.findIndex((s) => s.category === 'done');
 
+  // Best evidence first: work logged in each status, then total recorded effort spread over working visits, then assumptions.
+  const byWorklog = cohort > 0 && loggingCases / cohort >= MEASURED_EFFORT_SHARE;
   const measured = completedCases > 0 && effortCases / completedCases >= MEASURED_EFFORT_SHARE && effortVisits > 0;
   const perVisit = measured ? effortSeconds / effortVisits / 60 : null;
+  const workSourceByState: Record<string, ValueSource> = {};
   const workMinutes = Object.fromEntries(
-    states.map((s) => [s.id, s.category === 'in_progress' && perVisit !== null ? round1(perVisit) : ASSUMED_WORK_MINUTES[s.category]]),
+    states.map((s, i) => {
+      const log = logged.get(i);
+      let minutes: number;
+      if (s.category === 'done') minutes = 0;
+      else if (byWorklog && log && log.visits >= MIN_LOGGED_VISITS) minutes = round1(log.seconds / 60 / log.visits);
+      else if (s.category === 'in_progress' && perVisit !== null) minutes = round1(perVisit);
+      else minutes = ASSUMED_WORK_MINUTES[s.category];
+      workSourceByState[s.id] = s.category !== 'done' && ((byWorklog && log && log.visits >= MIN_LOGGED_VISITS) || (s.category === 'in_progress' && perVisit !== null)) ? 'measured' : 'assumed';
+      return [s.id, minutes];
+    }),
   );
+  if (byWorklog) {
+    const share = Math.round((loggingCases / cohort) * 100);
+    warnings.push(`Hands-on minutes come from work logged on ${share}% of cases created in the period. Cases nobody logged may differ.`);
+  }
 
   const workMinutesPerDay = states.reduce((sum, s) => sum + s.visitsPerDay * (workMinutes[s.id] ?? 0), 0);
   // History shows the team kept up, so it was at least large enough for the work it did.
@@ -186,7 +232,8 @@ export function buildModel(observed: readonly ObservedCase[], job: ImportJob): W
     defaults: {
       peopleAvailable,
       workMinutes,
-      workSource: measured ? 'measured' : 'assumed',
+      workSource: Object.values(workSourceByState).includes('measured') ? 'measured' : 'assumed',
+      workSourceByState,
     },
     workMinutesPerDay,
     warnings,

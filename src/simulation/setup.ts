@@ -17,6 +17,7 @@ export function toSetup(model: WorkflowModel): SimulationSetup {
       visitsPerDay: s.visitsPerDay,
       medianSojournSeconds: s.quantiles ? s.quantiles[50]! : null,
       defaultWorkMinutes: model.defaults.workMinutes[s.id] ?? 0,
+      workSource: model.defaults.workSourceByState?.[s.id] ?? model.defaults.workSource,
     })),
     defaults: {
       technology: {

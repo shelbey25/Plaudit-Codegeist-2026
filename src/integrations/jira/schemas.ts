@@ -20,6 +20,30 @@ const userSchema = z.object({
 
 const namedSchema = z.object({ id: text, name: text });
 
+/** Worklog without its comment or author. */
+export const worklogSchema = z.object({
+  /** Used only to remove repeats across pages. */
+  id: z.union([z.string(), z.number()]).transform(String).nullish(),
+  started: z.unknown().optional(),
+  timeSpentSeconds: z.number().nonnegative().nullish(),
+});
+/** Comment without its body. jsdPublic is set by Jira Service Management. */
+export const commentSchema = z.object({
+  id: z.union([z.string(), z.number()]).transform(String).nullish(),
+  created: z.unknown().optional(),
+  author: userSchema.nullish(),
+  jsdPublic: z.boolean().nullish(),
+});
+/** Embedded lists arrive as pages. Entries are checked one by one later, so one odd entry is dropped, not the issue. */
+export const worklogPageSchema = z.object({ worklogs: z.array(z.unknown()).default([]), total: z.number().int().nonnegative().nullish() });
+export const commentPageSchema = z.object({ comments: z.array(z.unknown()).default([]), total: z.number().int().nonnegative().nullish() });
+
+const linkSchema = z.object({
+  type: z.object({ inward: z.string().nullish(), outward: z.string().nullish() }).nullish(),
+  inwardIssue: z.object({ id: z.string() }).nullish(),
+  outwardIssue: z.object({ id: z.string() }).nullish(),
+});
+
 export const jiraIssueSchema = z.object({
   id: text,
   key: text,
@@ -34,9 +58,47 @@ export const jiraIssueSchema = z.object({
     assignee: userSchema.nullish(),
     timespent: z.number().nullish(),
     labels: z.array(z.string()).nullish(),
+    /** Read only to tell whether a comment came from the person who raised the issue. Never stored. */
+    reporter: userSchema.nullish(),
+    components: z.array(z.object({ name: z.string() })).nullish(),
+    issuelinks: z.array(linkSchema.nullable().catch(null)).nullish(),
+    worklog: worklogPageSchema.nullish(),
+    comment: commentPageSchema.nullish(),
   }),
 });
-export type JiraIssue = z.infer<typeof jiraIssueSchema>;
+/** Values from Jira Service Management fields, whose IDs differ on every site. */
+export interface ServiceFields {
+  requestType: string | null;
+  slas: { name: string; cycles: SlaCycle[] }[];
+}
+export interface SlaCycle {
+  goalSeconds: number | null;
+  elapsedSeconds: number | null;
+  breached: boolean | null;
+  completed: boolean;
+}
+export type JiraIssue = z.infer<typeof jiraIssueSchema> & { service?: ServiceFields };
+
+/** Field catalog entries. Only the schema says which fields are Service Management ones. */
+export const fieldListSchema = z.array(
+  z.object({
+    id: text,
+    name: z.string().nullish(),
+    schema: z.object({ custom: z.string().nullish() }).nullish(),
+  }),
+);
+
+const millis = z.object({ millis: z.number().nullish() }).nullish();
+const slaCycleSchema = z.object({
+  breached: z.boolean().nullish(),
+  goalDuration: millis,
+  elapsedTime: millis,
+});
+export const slaValueSchema = z.object({
+  completedCycles: z.array(slaCycleSchema.nullable().catch(null)).nullish(),
+  ongoingCycle: slaCycleSchema.nullish(),
+});
+export const requestTypeValueSchema = z.object({ requestType: z.object({ name: z.string().min(1) }).nullish() });
 
 export const searchResponseSchema = z.object({
   issues: z.array(z.unknown()).default([]),

@@ -123,6 +123,7 @@ export function SimulatePage({ projectId, importJobId, canAdminister, filtered }
 
       {view.kind === 'form' && setup && (
         <SimulationForm
+          projectId={projectId}
           setup={setup}
           initial={view.config}
           initialName={view.name}

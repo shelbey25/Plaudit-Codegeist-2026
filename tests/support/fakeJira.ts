@@ -1,4 +1,4 @@
-import type { SyntheticProject } from '../../fixtures/syntheticJira';
+import { SERVICE_FIELDS, type SyntheticProject } from '../../fixtures/syntheticJira';
 import type { JiraCall, JiraHttpResponse, JiraTransport } from '../../src/integrations/jira/client';
 import { parseJiraTimestamp } from '../../src/integrations/jira/timestamps';
 
@@ -10,6 +10,12 @@ export interface FakeJiraOptions {
   duplicateChangelogs?: boolean;
   /** Issues hidden from this identity. */
   hiddenIssueIds?: Set<string>;
+  /** Worklogs and comments embedded per issue in search results. Jira embeds a limited number. */
+  embeddedLimit?: number;
+  /** Status returned for worklog requests, for example 404 when time tracking is off. */
+  worklogStatus?: number;
+  /** Status returned for the field catalog. */
+  fieldsStatus?: number;
 }
 
 /** Stands in for Jira's HTTP API. For tests and local preview only. */
@@ -44,7 +50,7 @@ export class FakeJira implements JiraTransport {
         return respond(200, {
           issues: page.map(({ issue }) => ({
             ...issue,
-            fields: Object.fromEntries(Object.entries(issue.fields).filter(([key]) => fields.includes(key))),
+            fields: Object.fromEntries(Object.entries(issue.fields).filter(([key]) => fields.includes(key)).map(([key, value]) => [key, this.embed(key, value)])),
           })),
           isLast,
           ...(isLast ? {} : { nextPageToken: `t${next}` }),
@@ -83,12 +89,43 @@ export class FakeJira implements JiraTransport {
           permissions: Object.fromEntries(call.permissions.split(',').map((key) => [key, { key, havePermission: held.includes(key) }])),
         });
       }
+      case 'listFields':
+        if (this.options.fieldsStatus) return respond(this.options.fieldsStatus, {});
+        return respond(200, [
+          { id: 'status', name: 'Status', custom: false, schema: { type: 'status', system: 'status' } },
+          { id: 'labels', name: 'Labels', custom: false, schema: { type: 'array', system: 'labels' } },
+          ...(this.project.truth.activity
+            ? [
+                { id: SERVICE_FIELDS.requestType, name: 'Request Type', custom: true, schema: { type: 'sd-customerrequesttype', custom: 'com.atlassian.servicedesk:vp-origin' } },
+                { id: SERVICE_FIELDS.timeToResolution, name: 'Time to resolution', custom: true, schema: { type: 'sd-servicelevelagreement', custom: 'com.atlassian.servicedesk:sla-field' } },
+                { id: SERVICE_FIELDS.timeToFirstResponse, name: 'Time to first response', custom: true, schema: { type: 'sd-servicelevelagreement', custom: 'com.atlassian.servicedesk:sla-field' } },
+              ]
+            : []),
+        ]);
+      case 'issueWorklogs':
+      case 'issueComments': {
+        if (call.op === 'issueWorklogs' && this.options.worklogStatus) return respond(this.options.worklogStatus, {});
+        const found = this.project.issues.find(({ issue }) => issue.id === call.issueId);
+        if (!found) return respond(404, {});
+        const key = call.op === 'issueWorklogs' ? 'worklogs' : 'comments';
+        const list = ((found.issue.fields[call.op === 'issueWorklogs' ? 'worklog' : 'comment'] as Record<string, unknown[]> | undefined)?.[key] ?? []) as unknown[];
+        return respond(200, { startAt: call.startAt, maxResults: call.maxResults, total: list.length, [key]: list.slice(call.startAt, call.startAt + call.maxResults) });
+      }
       case 'checkPermissions': {
         const request = call.body as { projectPermissions: { issues: number[] }[] };
         const issues = (request.projectPermissions[0]?.issues ?? []).filter((id) => !this.options.hiddenIssueIds?.has(String(id)));
         return respond(200, { globalPermissions: [], projectPermissions: [{ permission: 'BROWSE_PROJECTS', issues, projects: [] }] });
       }
     }
+  }
+
+  /** Jira embeds only the first worklogs and comments, with the total. */
+  private embed(key: string, value: unknown): unknown {
+    if ((key !== 'worklog' && key !== 'comment') || !value) return value;
+    const listKey = key === 'worklog' ? 'worklogs' : 'comments';
+    const list = (value as Record<string, unknown[]>)[listKey] ?? [];
+    const limit = this.options.embeddedLimit ?? 20;
+    return { startAt: 0, maxResults: limit, total: list.length, [listKey]: list.slice(0, limit) };
   }
 
   private match(jql: string) {

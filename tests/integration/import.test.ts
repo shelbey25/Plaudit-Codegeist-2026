@@ -210,6 +210,14 @@ describe('importing a project end to end', () => {
     expect([...h.kv.data.values()].join()).not.toMatch(/Synthetic Person|example\.invalid|must never be stored|"agent-\d|app-router/);
   });
 
+  it('stores no comment text, worklog comments, or requester IDs, even when it reads them', async () => {
+    const h = createHarness(generateProject({ seed: 5, count: 80, activity: true, ...RANGE }));
+    await importAll(h, RANGE);
+    const stored = [...h.kv.data.values()].join();
+    expect(stored).toMatch(/"interactions":\[\{/);
+    expect(stored).not.toMatch(/Synthetic (Person|Customer)|example\.invalid|never stored|"(agent|customer)-\d|app-router/);
+  });
+
   it('deletes everything on request, but not underneath a running import', async () => {
     const h = createHarness(smallProject(30));
     await beginImport(h.deps, { days: 90 }, h.ctx);

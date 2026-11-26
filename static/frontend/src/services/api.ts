@@ -1,4 +1,5 @@
 import { invoke } from '@forge/bridge';
+import type { OrganizationContextResponse } from '../../../../shared/schemas/api';
 import type {
   ApiError,
   ApiResult,
@@ -50,6 +51,7 @@ export const api = {
   /** origin keeps AI estimates labelled when the inputs came from a draft or an earlier run. */
   startSimulation: (projectId: string, name: string, config: SimulationConfig, origin: { draftId?: string; fromRunId?: string } = {}) =>
     call<SimulationRunView>('startSimulation', { projectId, name, config, ...origin }),
+  organization: (projectId: string) => call<OrganizationContextResponse>('getOrganizationContext', { projectId }),
   drafts: (projectId: string) => call<TechnologyDraft[]>('listDrafts', { projectId }),
   deleteDraft: (projectId: string, draftId: string) => call<{ deleted: boolean }>('deleteDraft', { projectId, draftId }),
   cancelSimulation: (projectId: string, runId: string) => call<{ cancelled: boolean }>('cancelSimulation', { projectId, runId }),

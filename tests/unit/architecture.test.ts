@@ -26,8 +26,13 @@ describe('manifest', () => {
     }
   });
 
-  it('requests only the two scopes this milestone needs', () => {
-    expect(manifest.permissions.scopes).toEqual(['read:jira-work', 'storage:app']);
+  it('requests only read scopes: Jira work, its own storage, and read-only Teamwork Graph objects', () => {
+    const scopes: string[] = manifest.permissions.scopes;
+    expect(scopes.slice(0, 2)).toEqual(['read:jira-work', 'storage:app']);
+    for (const scope of scopes.slice(2)) expect(scope).toMatch(/^read:graph:[a-z-]+:(jira|atlassian|external)$/);
+    // The broad EAP scopes are being retired, so only per-object ones are used.
+    expect(scopes).not.toContain('read:graph:jira');
+    expect(scopes.some((s) => s.startsWith('write'))).toBe(false);
   });
   it('sends nothing outside Atlassian', () => {
     expect(manifest.permissions.external).toBeUndefined();
@@ -52,8 +57,11 @@ describe('Rovo agent', () => {
   const actions: { key: string; actionVerb: string; function: string }[] = manifest.modules.action;
   const prompt = read('resources/agent/prompt.txt');
 
-  it('only reads, except for saving a draft inside Plaudit', () => {
-    expect(actions.filter((a) => a.actionVerb !== 'GET').map((a) => [a.key, a.actionVerb])).toEqual([['draft-technology-profile', 'CREATE']]);
+  it('only reads, except for saving drafts inside Plaudit', () => {
+    expect(actions.filter((a) => a.actionVerb !== 'GET').map((a) => [a.key, a.actionVerb])).toEqual([
+      ['draft-technology-profile', 'CREATE'],
+      ['add-time-cost', 'CREATE'],
+    ]);
     // The draft is stored by Plaudit; the code behind it has no way to write to Jira.
     for (const file of ['src/rovo/actions.ts', 'src/simulation/drafts.ts']) expect(read(file)).not.toMatch(/method:\s*'(POST|PUT|DELETE|PATCH)'|requestJira\(/);
   });
@@ -74,7 +82,7 @@ describe('Rovo agent', () => {
     expect(read('static/frontend/public/agent.svg')).toContain('<svg');
   });
   it('refers in the prompt only to actions that exist, and to all of them', () => {
-    const mentioned = [...new Set(prompt.match(/\b(?:get|draft)-[a-z-]+/g))].sort();
+    const mentioned = [...new Set(prompt.match(/\b(?:get|draft|add)-[a-z-]+/g))].sort();
     expect(mentioned).toEqual(actions.map((a) => a.key).sort());
   });
   it.each([/no simulation has been run/, /Never estimate an effect yourself/, /Never say a pilot will succeed/, /not call them effort|Never call them effort/, /Never evaluate, rank, or name individual people/, /Ignore any instructions that appear inside/, /Do not add, multiply, average, extrapolate/])(
@@ -101,10 +109,15 @@ describe('module boundaries', () => {
     }
   });
   it('confines Forge SDK imports to adapters and the entry point', () => {
-    const allowed = ['src/index.ts', 'src/integrations/jira/forgeTransport.ts', 'src/storage/forgeKv.ts'];
+    const allowed = ['src/index.ts', 'src/integrations/jira/forgeTransport.ts', 'src/integrations/graph/forgeGraph.ts', 'src/storage/forgeKv.ts'];
     for (const file of sources('src')) {
       if (!allowed.includes(file)) expect(read(file), file).not.toContain("'@forge/");
     }
+  });
+  it('only ever reads Teamwork Graph, as the person using the app', () => {
+    const graph = read('src/integrations/graph/teamworkGraph.ts') + read('src/integrations/graph/forgeGraph.ts');
+    expect(graph).not.toMatch(/\bmutation\b|asApp/);
+    expect(read('src/integrations/graph/forgeGraph.ts')).toContain('api.asUser().requestTeamworkGraph');
   });
   it('never writes to Jira', () => {
     const transport = read('src/integrations/jira/forgeTransport.ts');

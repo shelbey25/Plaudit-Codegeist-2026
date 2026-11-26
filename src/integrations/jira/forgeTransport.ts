@@ -49,6 +49,12 @@ function toRequest(call: JiraCall): { path: Route; body?: Record<string, unknown
       return {
         path: route`/rest/api/3/project/search?query=${call.query}&startAt=${call.startAt}&maxResults=${call.maxResults}&orderBy=name`,
       };
+    case 'listFields':
+      return { path: route`/rest/api/3/field` };
+    case 'issueWorklogs':
+      return { path: route`/rest/api/3/issue/${call.issueId}/worklog?startAt=${call.startAt}&maxResults=${call.maxResults}` };
+    case 'issueComments':
+      return { path: route`/rest/api/3/issue/${call.issueId}/comment?startAt=${call.startAt}&maxResults=${call.maxResults}&orderBy=created` };
     case 'myPermissions':
       return {
         path: route`/rest/api/3/mypermissions?projectId=${call.projectId}&permissions=${call.permissions}`,

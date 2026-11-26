@@ -1,4 +1,4 @@
-import type { Schedule, SensitivityParameter, SimulationConfig } from '../../../../../shared/schemas/simulation';
+import type { Schedule, SensitivityParameter, SideEffect, SimulationConfig } from '../../../../../shared/schemas/simulation';
 
 /** Same as the backend default. Copied so the page does not bundle the schema library. */
 export const DEFAULT_SCHEDULE: Schedule = { enabled: false, workingDays: [true, true, true, true, true, false, false], startHour: 9, endHour: 17, utcOffsetHours: 0 };
@@ -42,4 +42,21 @@ export function formatSensitivityValue(unit: SensitivityParameter['unit'], value
   if (unit === 'minutes') return `${Math.round(value * 10) / 10} min`;
   if (unit === 'multiplier') return `${Math.round(value * 100)}%`;
   return String(Math.round(value * 10) / 10);
+}
+
+/** One new time cost in words, matching the server's assumptions list. */
+export function describeEffect(effect: SideEffect, stateName: (id: string | null) => string, people: number): string {
+  const pct = (share: number) => `${Math.round(share * 100)}%`;
+  switch (effect.kind) {
+    case 'slower_work':
+      return effect.learningDays > 0
+        ? `Hands-on work at ${stateName(effect.stateId)} takes ${pct(effect.extraShare)} longer at first, falling to ${pct(effect.lastingShare)} over ${effect.learningDays} days`
+        : `Hands-on work at ${stateName(effect.stateId)} takes ${pct(effect.lastingShare)} longer`;
+    case 'new_step': {
+      const which = effect.appliesTo === 'all' ? 'cases' : effect.appliesTo === 'handled' ? 'cases it handles' : 'cases where it fails';
+      return `After ${stateName(effect.afterStateId)}, ${pct(effect.chance)} of ${which} need ${effect.workMinutes} min of extra work, after waiting ${effect.waitHours} h on average`;
+    }
+    case 'training':
+      return `${effect.hoursPerPerson} hours per person, ${Math.round(effect.hoursPerPerson * people)} hours for ${people} people, once`;
+  }
 }

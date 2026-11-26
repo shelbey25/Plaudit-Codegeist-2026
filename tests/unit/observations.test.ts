@@ -217,3 +217,54 @@ describe('data quality', () => {
     expect(missing.find((m) => m.field === 'Priority')).toMatchObject({ missing: 4, total: 4 });
   });
 });
+
+describe('work and conversations', () => {
+  const work = (when: string, seconds: number) => ({ at: when, seconds });
+  const message = (when: string, actorType: 'human' | 'automation', byRequester = false) => ({ at: when, actorType, byRequester, visibleToRequester: null });
+
+  it('covers only cases created in the period', () => {
+    const old = makeCase('old', at(1, -48), OPEN, [[at(2), WORK]], { work: [work(at(2, 2), 3600)], interactions: [message(at(2, 1), 'human')] });
+    const recent = makeCase('new', at(3), OPEN, [[at(4), WORK]], { work: [work(at(4, 1), 1800)] });
+    const a = observe([old, recent]).activity!;
+    expect(a.cases).toBe(1);
+    expect(a.work.hours).toBe(0.5);
+    expect(a.conversation.messages).toBe(0);
+  });
+
+  it('counts work in the status entered at that very moment', () => {
+    const c = makeCase('a', at(3), OPEN, [[at(4), WORK]], { work: [work(at(4), 600)] });
+    expect(observe([c]).activity!.work.byState).toEqual([{ state: { name: 'In progress', category: 'in_progress' }, hours: 600 / 3600, visitsWithWork: 1, visits: 1, minutesPerVisit: 10 }]);
+  });
+
+  it('leaves work logged before the period out of the per-status figures', () => {
+    // Worklogs can be backdated to before the case existed.
+    const c = makeCase('a', at(3), WORK, [], { work: [work(at(1, -24), 7200), work(at(3, 1), 600)] });
+    const a = observe([c]).activity!;
+    expect(a.work.hours).toBeCloseTo(7800 / 3600, 12);
+    expect(a.work.byState[0]!.hours).toBeCloseTo(600 / 3600, 12);
+  });
+
+  it('times the first response from the first person who is not the requester, never an automation', () => {
+    const c = makeCase('a', at(3), OPEN, [], { interactions: [message(at(3, 0.5), 'automation'), message(at(3, 1), 'human', true), message(at(3, 2), 'human')] });
+    const quiet = makeCase('b', at(3), OPEN, [], { interactions: [message(at(3, 1), 'automation')] });
+    const a = observe([c, quiet]).activity!;
+    expect(a.conversation.firstResponseSeconds).toMatchObject({ n: 1, median: 2 * HOUR });
+    expect(a.conversation.casesWithRequesterReply).toBe(1);
+    expect(a.conversation.requesterMessages).toBe(1);
+    expect(a.conversation.messagesPerCase).toMatchObject({ n: 2, mean: 2 });
+  });
+});
+
+describe('hands-on minutes from logged work in the model', () => {
+  it('uses only work logged inside the period', async () => {
+    const { buildModel } = await import('../../src/simulation/model');
+    const { selectObserved } = await import('../../src/services/observations');
+    const cases = Array.from({ length: 12 }, (_, i) =>
+      makeCase(String(i), at(3 + i), WORK, [[at(3 + i, 1), DONE]], { work: [{ at: at(3 + i, 0.5), seconds: 600 }, { at: at(1, -24), seconds: 6000 }] }),
+    );
+    const window = job(at(1), at(31));
+    const model = buildModel(selectObserved(cases, window), window);
+    expect(model.defaults.workMinutes['3']).toBe(10);
+    expect(model.defaults.workSourceByState!['3']).toBe('measured');
+  });
+});

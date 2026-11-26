@@ -3,15 +3,22 @@ import type { StateCategory, StateRef } from '../../../shared/schemas/workflow';
 import {
   bulkChangelogResponseSchema,
   bulkPermissionsSchema,
+  commentPageSchema,
   countSchema,
+  fieldListSchema,
   jiraIssueSchema,
   myPermissionsSchema,
   projectSchema,
   projectSearchSchema,
   projectStatusesSchema,
+  requestTypeValueSchema,
   searchResponseSchema,
+  slaValueSchema,
+  worklogPageSchema,
   type JiraChangeHistory,
   type JiraIssue,
+  type ServiceFields,
+  type SlaCycle,
 } from './schemas';
 import type { z } from 'zod';
 
@@ -28,7 +35,10 @@ export type JiraCall =
   | { op: 'searchProjects'; query: string; startAt: number; maxResults: number }
   | { op: 'projectStatuses'; projectId: string }
   | { op: 'myPermissions'; projectId: string; permissions: string }
-  | { op: 'checkPermissions'; body: Record<string, unknown> };
+  | { op: 'checkPermissions'; body: Record<string, unknown> }
+  | { op: 'listFields' }
+  | { op: 'issueWorklogs'; issueId: string; startAt: number; maxResults: number }
+  | { op: 'issueComments'; issueId: string; startAt: number; maxResults: number };
 
 export interface JiraHttpResponse {
   status: number;
@@ -87,7 +97,26 @@ export const ISSUE_FIELDS = [
   'assignee',
   'timespent',
   'labels',
+  'reporter',
+  'components',
+  'issuelinks',
+  'worklog',
+  'comment',
 ] as const;
+
+/** Site-specific IDs of Jira Service Management fields, found once per import. */
+export interface ServiceFieldIds {
+  requestType: string | null;
+  slas: { id: string; name: string }[];
+}
+export const NO_SERVICE_FIELDS: ServiceFieldIds = { requestType: null, slas: [] };
+const MAX_SLA_FIELDS = 6;
+
+/** A further page of an issue's worklogs or comments. */
+export interface EntryPage {
+  entries: unknown[];
+  total: number | null;
+}
 
 /** The API accepts at most 10 field IDs. */
 export const CHANGELOG_FIELDS = [
@@ -123,13 +152,14 @@ export class JiraClient {
     this.maxAttempts = options.maxAttempts ?? 3;
   }
 
-  async searchIssues(jql: string, pageToken: string | null, pageSize: number): Promise<IssuePage> {
+  async searchIssues(jql: string, pageToken: string | null, pageSize: number, service: ServiceFieldIds = NO_SERVICE_FIELDS): Promise<IssuePage> {
+    const serviceIds = [...(service.requestType ? [service.requestType] : []), ...service.slas.map((sla) => sla.id)];
     const response = await this.call(
       {
         op: 'searchIssues',
         body: {
           jql,
-          fields: [...ISSUE_FIELDS],
+          fields: [...ISSUE_FIELDS, ...serviceIds],
           maxResults: pageSize,
           ...(pageToken ? { nextPageToken: pageToken } : {}),
         },
@@ -140,11 +170,61 @@ export class JiraClient {
     let invalid = 0;
     for (const raw of response.issues) {
       const parsed = jiraIssueSchema.safeParse(raw);
-      if (parsed.success) issues.push(parsed.data);
-      else invalid += 1;
+      if (!parsed.success) {
+        invalid += 1;
+        continue;
+      }
+      const issue: JiraIssue = parsed.data;
+      if (serviceIds.length > 0) issue.service = readServiceFields(raw, service);
+      issues.push(issue);
     }
     const nextPageToken = response.isLast === true ? null : (response.nextPageToken ?? null);
     return { issues, invalid, nextPageToken };
+  }
+
+  /** Finds the request type and SLA fields. Sites without Jira Service Management have none. */
+  async serviceFieldIds(): Promise<ServiceFieldIds> {
+    let fields: z.infer<typeof fieldListSchema>;
+    try {
+      fields = await this.call({ op: 'listFields' }, fieldListSchema);
+    } catch (error) {
+      // Missing permission or an unusual response only means these optional fields are skipped.
+      if ((error instanceof JiraApiError && !error.retryable) || error instanceof JiraResponseError) return NO_SERVICE_FIELDS;
+      throw error;
+    }
+    const custom = (key: string) => fields.filter((f) => f.schema?.custom === key);
+    return {
+      requestType: custom('com.atlassian.servicedesk:vp-origin')[0]?.id ?? null,
+      slas: custom('com.atlassian.servicedesk:sla-field')
+        .slice(0, MAX_SLA_FIELDS)
+        .map((f) => ({ id: f.id, name: (f.name ?? f.id).slice(0, 120) })),
+    };
+  }
+
+  /** Worklogs beyond those embedded in search results. Null when time tracking is off or hidden. */
+  async issueWorklogs(issueId: string, startAt: number, maxResults = 1000): Promise<EntryPage | null> {
+    return this.optional(async () => {
+      const page = await this.call({ op: 'issueWorklogs', issueId, startAt, maxResults }, worklogPageSchema);
+      return { entries: page.worklogs, total: page.total ?? null };
+    });
+  }
+
+  /** Comments beyond those embedded in search results. Null when they cannot be read. */
+  async issueComments(issueId: string, startAt: number, maxResults = 100): Promise<EntryPage | null> {
+    return this.optional(async () => {
+      const page = await this.call({ op: 'issueComments', issueId, startAt, maxResults }, commentPageSchema);
+      return { entries: page.comments, total: page.total ?? null };
+    });
+  }
+
+  /** Optional extras never fail an import: a refusal or odd response just leaves them out. */
+  private async optional<T>(read: () => Promise<T>): Promise<T | null> {
+    try {
+      return await read();
+    } catch (error) {
+      if ((error instanceof JiraApiError && !error.retryable) || error instanceof JiraResponseError) return null;
+      throw error;
+    }
   }
 
   async countIssues(jql: string): Promise<number> {
@@ -265,6 +345,28 @@ export class JiraClient {
       await this.sleep(250 * 2 ** (attempt - 1));
     }
   }
+}
+
+/** Reads Service Management values by their site-specific field IDs. Anything unexpected is left out. */
+export function readServiceFields(raw: unknown, ids: ServiceFieldIds): ServiceFields {
+  const fields = (raw as { fields?: Record<string, unknown> }).fields ?? {};
+  const own = (id: string) => (Object.hasOwn(fields, id) ? fields[id] : undefined);
+  const requestType = ids.requestType ? requestTypeValueSchema.safeParse(own(ids.requestType)) : null;
+  const seconds = (value: { millis?: number | null } | null | undefined) =>
+    typeof value?.millis === 'number' && value.millis >= 0 ? value.millis / 1000 : null;
+  const slas: ServiceFields['slas'] = [];
+  for (const sla of ids.slas) {
+    const parsed = slaValueSchema.safeParse(own(sla.id));
+    if (!parsed.success) continue;
+    const cycles: SlaCycle[] = [];
+    for (const cycle of parsed.data.completedCycles ?? []) {
+      if (cycle) cycles.push({ goalSeconds: seconds(cycle.goalDuration), elapsedSeconds: seconds(cycle.elapsedTime), breached: cycle.breached ?? null, completed: true });
+    }
+    const ongoing = parsed.data.ongoingCycle;
+    if (ongoing) cycles.push({ goalSeconds: seconds(ongoing.goalDuration), elapsedSeconds: seconds(ongoing.elapsedTime), breached: ongoing.breached ?? null, completed: false });
+    if (cycles.length > 0) slas.push({ name: sla.name, cycles });
+  }
+  return { requestType: requestType?.success ? (requestType.data.requestType?.name ?? null) : null, slas };
 }
 
 export function toCategory(key: string | null | undefined): StateCategory {

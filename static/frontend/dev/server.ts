@@ -15,16 +15,30 @@ export function previewBackend(): Plugin {
       const { generateProject } = await load('fixtures/syntheticJira.ts');
       const { dispatch } = await load('src/resolvers/dispatch.ts');
       const { runAction } = await load('src/rovo/actions.ts');
+      const { FakeGraph } = await load('tests/support/fakeGraph.ts');
 
       const now = Date.now();
       const project = generateProject({
         seed: 2026,
         count: 720,
+        activity: true,
         from: new Date(now - 100 * 86_400_000).toISOString(),
         to: new Date(now).toISOString(),
       });
       const harness = createHarness(project);
       harness.deps.now = Date.now;
+      // A stand-in for Teamwork Graph, so the panel can be previewed. Names are invented.
+      const cloudId = '0b6c2b8e-3f0a-4d6e-9a51-2d3c4e5f6a7b';
+      const goal = { id: 'goal-1', name: 'Resolve support requests within one working day', dueDateEndedAt: '2027-06-30T00:00:00.000Z' };
+      const items = Object.fromEntries(
+        project.issues.map(({ issue }: { issue: { id: string } }, i: number) => [
+          `ari:cloud:jira:${cloudId}:issue/${issue.id}`,
+          { goals: i % 3 === 0 ? [goal] : [], pullRequests: i % 5 === 0 ? [{ status: 'MERGED' }] : [] },
+        ]),
+      );
+      const graph = new FakeGraph({ teams: [{ id: 'team-1', displayName: 'Service desk (synthetic)', members: Array.from({ length: 9 }, (_, i) => `user-${i}`) }], items });
+      const deps = { ...harness.deps, graph };
+      const ctx = { ...harness.ctx, cloudId };
       harness.runDeps.now = Date.now;
 
       // One message at a time with a pause, so import progress is visible.
@@ -56,7 +70,7 @@ export function previewBackend(): Plugin {
         req.on('end', async () => {
           res.setHeader('Content-Type', 'application/json');
           const { name, payload } = JSON.parse(body);
-          res.end(JSON.stringify(await runAction(name, harness.deps, { ...payload, context: { jira: { projectKey: 'DEMO', projectId: 10042 } } })));
+          res.end(JSON.stringify(await runAction(name, { ...deps, cloudId }, { ...payload, context: { jira: { projectKey: 'DEMO', projectId: 10042 } } })));
         });
       });
 
@@ -67,7 +81,7 @@ export function previewBackend(): Plugin {
           res.setHeader('Content-Type', 'application/json');
           try {
             const { name, payload } = JSON.parse(body);
-            res.end(JSON.stringify(await dispatch(name, harness.deps, payload, harness.ctx)));
+            res.end(JSON.stringify(await dispatch(name, deps, payload, ctx)));
           } catch (error) {
             res.statusCode = 500;
             res.end(JSON.stringify({ ok: false, error: { code: 'INTERNAL', message: String(error) } }));

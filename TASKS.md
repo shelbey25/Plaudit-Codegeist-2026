@@ -86,7 +86,7 @@ Depends on: M1. Spec: FR-004 to FR-007, Page 2.
 |---|---|---|---|
 | 3.1 | Process discovery: directed graph with frequencies and probabilities | Outgoing probabilities sum to 1. Cycles, branches, and terminals handled | [ ] |
 | 3.2 | Time modelling: waiting vs processing with explicit assumptions | Elapsed time never labelled labour. Unknown parameters are configurable | [ ] |
-| 3.3 | JSM enrichment: request type, SLA cycles, worklogs, issue links, comment timestamps | Works when each field is absent. Comment bodies are never stored | [ ] |
+| 3.3 | JSM enrichment: request type, SLA cycles, worklogs, issue links, comment timestamps | Works when each field is absent. Comment bodies are never stored | [x] plus components and resolutions; checked on synthetic data shaped like the documented responses, not yet on a real service project |
 | 3.4 | Baseline model: arrivals, task categories, duration distributions, pools, calendars | Versioned `WorkflowModel`. Empirical first, parametric fallback is flagged | [~] model built from history; no working calendars |
 | 3.5 | Bottleneck ranking by measurable effect | Ranking reproduces on fixtures. Each rank cites its evidence | [ ] |
 | 3.6 | React Flow Explorer with node detail panel | Keyboard reachable. Legible at 30 nodes | [ ] |
@@ -110,7 +110,7 @@ Depends on: M4. Spec: FR-008, FR-010, FR-015, FR-016.
 | ID | Task | Acceptance criteria | Status |
 |---|---|---|---|
 | 5.1 | `TechnologyProfile` schema, editor, persistence | Every parameter tagged measured, assumed, or AI-estimated | [~] in the simulation form; AI-drafted profiles from the Rovo agent, labelled AI estimate while unchanged; no separate profile library |
-| 5.2 | Interventions: replace, accelerate, insert, reroute, auto-resolve, capacity, review | Zero adoption reproduces the baseline. No-op intervention is equivalent | [~] replace, accelerate, auto-resolve, human review; not insert, reroute, or several at once |
+| 5.2 | Interventions: replace, accelerate, insert, reroute, auto-resolve, capacity, review | Zero adoption reproduces the baseline. No-op intervention is equivalent | [~] replace, accelerate, auto-resolve, human review, and new time it adds (slower work, inserted steps, training); not reroute or several technologies at once |
 | 5.3 | Failure, recovery, escalation, oversight delay | Failures cost latency, labour, and money | [x] |
 | 5.4 | Before and after graph preview | Shows exactly which edges and nodes change | [ ] |
 
@@ -135,6 +135,7 @@ Depends on: M5. Spec: FR-018 to FR-021, Pages 4 to 6.
 | 7c | Chronological backtest and data confidence (FR-023, FR-024) | M4 | [~] held-out check on the last third of history; no data confidence score yet |
 | 7d | Historical task replay with measured latency (FR-011, FR-012) | M5, G2 | [ ] |
 | 7e | Rovo agent "Plaudit Analyst", read-only actions (§5). Built over observations and deployed (development 2.1.0). Still to do: test in Rovo chat with imported data; add simulation-result actions after M6, and update the prompt rule that says no simulation exists | M6 | [~] reads observations and saved simulations, drafts technology profiles; test in Rovo chat, including the confirmation for the draft action |
+| 7f | Organizational context from Teamwork Graph: linked teams and size, goals, linked pull requests and deployments | M4 | [x] live per viewer, nothing stored; deployed in 3.0.0; to verify on the demo site with a linked team and goals |
 
 ## M8: Hardening and submission (P0)
 

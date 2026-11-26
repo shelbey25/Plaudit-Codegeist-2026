@@ -23,6 +23,7 @@ modules:
         - How far can I trust this data?
         - What did the last simulation find?
         - Draft an AI triage agent for me to simulate
+        - Walk through our flow with an AI receptionist and find the new work it adds
       actions:
         - get-workflow-summary
         - get-time-by-status
@@ -30,8 +31,10 @@ modules:
         - get-weekly-flow
         - get-simulation-results
         - draft-technology-profile
+        - get-workflow-walkthrough
+        - add-time-cost
   action:
-    # Every action but one is GET. draft-technology-profile saves a draft inside Plaudit and nothing else.
+    # Every action is GET except draft-technology-profile and add-time-cost, which save drafts inside Plaudit and nothing else.
     - key: get-workflow-summary
       name: Get workflow summary
       function: rovo-summary
@@ -50,7 +53,7 @@ modules:
           title: Tag or work type
           type: string
           required: false
-          description: Only cover tasks with this Jira label or work type, for example booking-client. Leave empty for all tasks.
+          description: Only cover tasks with this Jira label, work type, request type, or component, for example booking-client. Leave empty for all.
     - key: get-time-by-status
       name: Get time by status
       function: rovo-time
@@ -68,7 +71,7 @@ modules:
           title: Tag or work type
           type: string
           required: false
-          description: Only cover tasks with this Jira label or work type, for example booking-client. Leave empty for all tasks.
+          description: Only cover tasks with this Jira label, work type, request type, or component, for example booking-client. Leave empty for all.
     - key: get-transitions
       name: Get status transitions
       function: rovo-transitions
@@ -86,7 +89,7 @@ modules:
           title: Tag or work type
           type: string
           required: false
-          description: Only cover tasks with this Jira label or work type, for example booking-client. Leave empty for all tasks.
+          description: Only cover tasks with this Jira label, work type, request type, or component, for example booking-client. Leave empty for all.
         fromStatus:
           title: From status
           type: string
@@ -109,7 +112,7 @@ modules:
           title: Tag or work type
           type: string
           required: false
-          description: Only cover tasks with this Jira label or work type, for example booking-client. Leave empty for all tasks.
+          description: Only cover tasks with this Jira label, work type, request type, or component, for example booking-client. Leave empty for all.
     - key: get-simulation-results
       name: Get simulation results
       function: rovo-simulation
@@ -190,6 +193,83 @@ modules:
           description: >-
             name=value pairs separated by semicolons. Names: minutesPerCase, humanTimeSavedPercent,
             waitingRemovedPercent, reviewedPercent, reviewMinutes, failureMinutes, costPerCase, category.
+    - key: get-workflow-walkthrough
+      name: Get workflow walkthrough
+      function: rovo-walkthrough
+      actionVerb: GET
+      description: |
+        Returns the workflow as ordered steps with share of cases, time, hands-on minutes, routes, and logged
+        work and comments, plus a draft technology if one exists. Use to walk through a flow and find new work.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: The Jira project key, for example SUP. Leave empty to use the project being viewed.
+        draftName:
+          title: Draft name
+          type: string
+          required: false
+          description: The name of a draft technology. Leave empty for the newest draft.
+    - key: add-time-cost
+      name: Add a new time cost to a draft
+      function: rovo-time-cost
+      # Writes only to a draft inside Plaudit. It never changes Jira and never runs a simulation.
+      actionVerb: CREATE
+      description: |
+        Adds new work a technology brings to a draft: slower work while people learn it, a new step such as
+        complaints, or training. Every figure is saved as an AI estimate for the person to check.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: The Jira project key, for example SUP. Leave empty to use the project being viewed.
+        draftName:
+          title: Draft name
+          type: string
+          required: false
+          description: The draft to add to. Leave empty for the newest draft.
+        kind:
+          title: Kind
+          type: string
+          required: true
+          description: slower_work, new_step, or training.
+        label:
+          title: Label
+          type: string
+          required: true
+          description: A short name, for example Handling complaints or Learning the new interface.
+        activity:
+          title: Activity
+          type: string
+          required: false
+          description: Exact status name. slower_work - where work slows, or all. new_step - the status it follows.
+        appliesTo:
+          title: Applies to
+          type: string
+          required: false
+          description: new_step only - handled (cases the technology handled), failed (cases where it failed), or all.
+        percent:
+          title: Percent
+          type: number
+          required: false
+          description: slower_work - extra hands-on time at first, for example 40. new_step - share of cases, 0 to 100.
+        minutes:
+          title: Minutes
+          type: number
+          required: false
+          description: new_step only - hands-on minutes the new step takes.
+        otherFigures:
+          title: Other figures
+          type: string
+          required: false
+          description: name=value pairs separated by semicolons - lastingPercent, learningDays, waitHours, hoursPerPerson.
+        reason:
+          title: Reason
+          type: string
+          required: false
+          description: One sentence on why you expect this, from the walkthrough.
   consumer:
     - key: import-consumer
       queue: plaudit-import
@@ -218,6 +298,10 @@ modules:
       handler: index.getSimulationResults
     - key: rovo-draft
       handler: index.draftTechnologyProfile
+    - key: rovo-walkthrough
+      handler: index.getWorkflowWalkthrough
+    - key: rovo-time-cost
+      handler: index.addTimeCost
 resources:
   - key: agent-resource
     path: resources/agent
@@ -229,6 +313,16 @@ permissions:
     - read:jira-work
     # Forge hosted key-value storage.
     - storage:app
+    # Teamwork Graph (Preview), read as the person viewing: teams linked to the project and
+    # how many people are in them, goals the work contributes to, and linked engineering work.
+    # Results are never stored. Without these scopes the context is simply empty.
+    - read:graph:issue:jira
+    - read:graph:project:jira
+    - read:graph:team:atlassian
+    - read:graph:user:atlassian
+    - read:graph:goal:atlassian
+    - read:graph:pull-request:external
+    - read:graph:deployment:external
   content:
     styles:
       # Atlassian Design System components and charts set inline styles.

@@ -15,6 +15,9 @@ Plaudit runs your observed workflow twice, once as it is and once with a propose
 9. **Drafts from the agent:** Plaudit Analyst can turn a description of a technology into a draft. Every figure it chose is tagged AI estimate on the form. Changing a figure removes its tag; figures left unchanged stay tagged in the results, including when a run is changed and run again. A draft runs only when a person runs it, then moves to Simulations.
 10. **Compare:** any two finished simulations can be set side by side, with every input marked Same or Changed and the outcomes' differences shown as second minus first.
 
+11. **New time it adds:** slower work while people learn a new tool, new steps such as handling complaints about an AI receptionist, and training. Each is included in every result, and the results list how many hands-on hours a month each added. Plaudit Analyst can propose them by walking through the workflow step by step.
+12. **Measured hands-on time:** when at least 30% of cases log work in Jira, minutes per visit for each status come from the worklogs and are tagged Measured on the form.
+
 ## How to test it on the demo site
 
 1. Open Plaudit on <https://one-atlas-cuve.atlassian.net> and select **Import again** (365 days). Imports made before version 2.4.0 have no simulation model, and imports made before 2.5.0 have no held-out check.
@@ -64,6 +67,22 @@ AI ticket classification acting on the first status where someone works on a req
 5. Select **Change inputs and run again** and run it: the unchanged estimates stay tagged.
 
 If the agent says nothing after you confirm, open the Simulate tab anyway; the draft is saved. Older community reports describe Rovo hiding replies from actions that create things.
+
+### New time it adds
+
+1. **New simulation** → under **2. New time it adds**, select **Add a new step**. Set it to follow the activity the technology acts on, for **Cases where it failed**, 40%, 20 minutes, 4 hours of waiting. Select **Add training** and set 4 hours per person.
+2. Review: each appears as a **New time:** row. Run it.
+3. In the results, **New time it adds** lists the hands-on hours a month each one added. **Money, per month** shows **Training, once**. The recommendation says how many hours the new time adds.
+4. In Rovo, ask: "Walk through our flow with an AI receptionist on Triage and find the new work it adds." The agent should read the steps in order, propose costs with reasons, and save each with a confirmation. Open the draft: each cost is tagged AI estimate with the agent's reason.
+
+### Teams and goals from Teamwork Graph
+
+1. On **Overview**, under **Teams and goals around this work**, select **Load from Atlassian**. It reads as you, so it shows only teams and goals you can see, and it is not stored.
+2. With a team linked to the project in Jira, it lists the team and its size, and sets it beside the people seen moving issues and the team the simulation assumes. With none linked, it says team size remains an assumption. To link one, open the Jira project's settings, or the team's page in Atlassian, and connect the team to the project.
+3. Goals appear when recent work items are linked to goals in Atlassian Goals. Pull requests appear when a development tool is connected to Jira.
+4. In **New simulation**, under **3. Team and workload**, select **Check the team size in Atlassian**, then **Use** it. The people figure is tagged From Atlassian, and the results say so under Assumptions. Linked goals appear above the success criteria.
+
+Teamwork Graph is in Preview. If the panel reports it could not be read, the rest of Plaudit is unaffected.
 
 ### Comparing two simulations
 

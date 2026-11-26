@@ -29,6 +29,7 @@ export function DraftsCard({ drafts, setup, onReview, onDelete }: { drafts: Tech
           },
           { key: 'activity', label: 'Acts on', cell: (d) => activity(d.technology.targetStateId) },
           { key: 'estimates', label: 'AI estimates', numeric: true, cell: (d) => String(d.aiFields.length) },
+          { key: 'effects', label: 'New time costs', numeric: true, cell: (d) => String((d.technology.sideEffects ?? []).length) },
           { key: 'created', label: 'Drafted', nowrap: true, cell: (d) => formatDateTime(d.createdAt) },
           {
             key: 'actions',
