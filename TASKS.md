@@ -142,6 +142,9 @@ Depends on: M5. Spec: FR-018 to FR-021, Pages 4 to 6.
 | 7j | Variance and confidence: SD, 95% t intervals, Wilson intervals, runs for ±5%, and the FR-024 data confidence rating | M6 | [x] closes the data confidence part of 7c |
 | 7k | "Describe it": fill the simulation form from a description with Forge LLMs | M5 | [x] Sonnet 5.5 through a forced function call; saved as a draft with AI estimates labelled; major version for the llm module |
 | 7l | Confluence pages linked to the project as context for "Describe it" | M4 | [~] titles of pages linked from the 25 newest work items, through Jira remote links; page content would need Confluence scopes and a Confluence install |
+| 7m | Lifecycles grouped by tag, request type, work type, or component | M3 | [x] |
+| 7n | Work-type-specific times and routes in the model; parent items per part as in history | M6 | [x] baseline within 3% of history on the sample |
+| 8.6 | Demo data, demo test case, and demo guide (docs/codegeist-demo.md) | M8 | [x] record the video from it |
 
 ## M8: Hardening and submission (P0)
 

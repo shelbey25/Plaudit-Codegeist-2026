@@ -186,9 +186,28 @@ export function simulateReplication(
       }
       return false;
     };
+    // Parents are as common as in history, and their parts join an existing parent, so parts per parent match too.
+    const childShare = dependencies.children.share;
+    const parentShare = dependencies.children.cases > 0 ? (childShare * dependencies.children.others) / dependencies.children.cases : 0;
+    const parents: number[] = [];
+    /** The latest parent that arrived at least lag seconds before case i. */
+    const parentBefore = (i: number, lag: number): number => {
+      const latest = cases[i]!.arrival - lag;
+      let low = 0;
+      let high = parents.length - 1;
+      let found = -1;
+      while (low <= high) {
+        const mid = (low + high) >> 1;
+        if (cases[parents[mid]!]!.arrival <= latest) {
+          found = parents[mid]!;
+          low = mid + 1;
+        } else high = mid - 1;
+      }
+      return found;
+    };
     for (let i = 0; i < cases.length; i += 1) {
-      // Always draw four, so the draws stay aligned whichever relations are switched on.
-      const [a, b, c, d] = [relate(), relate(), relate(), relate()];
+      // Always draw five, so the draws stay aligned whichever relations are switched on.
+      const [a, b, c, d, e] = [relate(), relate(), relate(), relate(), relate()];
       if (holds.blocked && dependencies.blocked.lagHours && a < dependencies.blocked.share) {
         const j = earlier(i, fromQuantiles(dependencies.blocked.lagHours, b) * 3600);
         // Nothing waits on case i yet, so this cannot close a loop; checked anyway in case that changes.
@@ -197,13 +216,13 @@ export function simulateReplication(
           blockedCase[i] = true;
         }
       }
-      if (holds.children && dependencies.children.lagHours && c < dependencies.children.share) {
-        const j = earlier(i, fromQuantiles(dependencies.children.lagHours, d) * 3600);
+      if (holds.children && dependencies.children.lagHours && c < childShare) {
+        const j = parentBefore(i, fromQuantiles(dependencies.children.lagHours, d) * 3600);
         if (j >= 0 && !reaches(i, j)) {
           waitsFor[j]!.push(i);
           parentCase[j] = true;
         }
-      }
+      } else if (holds.children && e < parentShare) parents.push(i);
     }
   }
 
@@ -211,6 +230,8 @@ export function simulateReplication(
     const route = stream(run.seed, replication, index, STREAM.route);
     const duration = stream(run.seed, replication, index, STREAM.duration);
     const tech = stream(run.seed, replication, index, STREAM.technology);
+    // The kind of work, from the observed mix, on its own stream so every other draw stays aligned.
+    const kind = pickKind(stream(run.seed, replication, index, STREAM.kind)());
     // Its own stream, so adding a new time cost leaves every other draw unchanged.
     const side = stream(run.seed, replication, index, STREAM.sideEffect);
     const record = cases[index]!;
@@ -233,7 +254,7 @@ export function simulateReplication(
         openVisits.set(visitId, { s, at: clock.now });
       }
 
-      const observedTime = sample(state.quantiles, duration);
+      const observedTime = sample(kind?.quantiles[s] ?? state.quantiles, duration);
       let techSeconds = 0;
       let humanSeconds = work[s]!;
       let waiting = Math.max(0, observedTime - work[s]!);
@@ -338,11 +359,11 @@ export function simulateReplication(
     };
 
     const leave = (s: number): void => {
-      const next = pick(model.states[s]!.next, route());
+      const next = pick(kind?.next[s] ?? model.states[s]!.next, route());
       if (next !== null) visit(next);
     };
 
-    const first = pick(model.entry.map((e) => ({ to: e.state, p: e.p })), route());
+    const first = pick((kind?.entry ?? model.entry).map((e) => ({ to: e.state, p: e.p })), route());
     if (first !== null) visit(first);
   }
 
@@ -404,6 +425,16 @@ export function simulateReplication(
     parentCases,
     heldHours: heldSeconds / 3600,
   };
+
+  /** A kind of work by its share of arrivals, or none: the pooled model covers the rest. */
+  function pickKind(u: number) {
+    let cumulative = 0;
+    for (const k of model.kinds ?? []) {
+      cumulative += k.share;
+      if (u < cumulative) return k;
+    }
+    return null;
+  }
 
   function sample(points: number[] | null, rng: Rng): number {
     const source = points ?? model.fallbackQuantiles;

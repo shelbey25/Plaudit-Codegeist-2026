@@ -25,7 +25,7 @@ These dates assume you check in November or early December 2026. Run the second 
 - **Only the first:** items are backdated but their history is not. Plaudit will show few transitions.
 - **Neither:** use section 7 and build up history over time.
 
-If Plaudit says there is not enough history to simulate, it names the counts it found. To try every feature anyway, select **Load sample history**. It loads 90 days of an invented service desk, labelled as sample on every tab and in Rovo, and the next **Import history** replaces it.
+If Plaudit says there is not enough history to simulate, it names the counts it found. To try every feature anyway, select **Load sample history**. It loads 90 days of an invented client services desk, labelled as sample on every tab and in Rovo, and the next **Import history** replaces it.
 
 ## 3. Run Plaudit
 

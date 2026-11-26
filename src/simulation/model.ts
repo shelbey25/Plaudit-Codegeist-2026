@@ -25,6 +25,22 @@ export interface ModelState {
   next: { to: number; p: number }[];
 }
 
+/**
+ * How one kind of work moves, where enough of it was seen. A quick booking and
+ * a slow onboarding visit the same statuses but stay very differently, so
+ * pooling them would mix their times.
+ */
+export interface WorkKind {
+  name: string;
+  /** Share of arrivals. Kinds not kept follow the pooled model. */
+  share: number;
+  entry: { state: number; p: number }[];
+  /** By state index: time per visit as quantiles in seconds, or null to use the state's own. */
+  quantiles: (number[] | null)[];
+  /** By state index: where visits go next, or null to use the state's own. */
+  next: ({ to: number; p: number }[] | null)[];
+}
+
 export interface WorkflowModel {
   version: typeof SIMULATION_MODEL_VERSION;
   projectId: string;
@@ -58,10 +74,18 @@ export interface WorkflowModel {
   sample?: boolean;
   /** Blocked work, parent items, and roles, as history shows. Absent in older models. */
   dependencies?: DependencyStats;
+  /** The common kinds of work, each with its own times and routes. Absent in older models and where work is all alike. */
+  kinds?: WorkKind[];
   warnings: string[];
 }
 
 export const MIN_SAMPLES = 5;
+/** A kind of work gets its own behaviour with at least this many arrivals, up to MAX_KINDS kinds. */
+export const MIN_KIND_CASES = 30;
+const MAX_KINDS = 8;
+/** Visits or exits of one kind in one status needed before its own figures replace the pooled ones. */
+const MIN_KIND_SAMPLES = 10;
+const KIND_POINTS = 21;
 const QUANTILE_POINTS = 101;
 const DAY_MS = 86_400_000;
 
@@ -109,10 +133,17 @@ export function buildModel(observed: readonly ObservedCase[], job: ImportJob): W
   const logged = new Map<number, { seconds: number; visits: number }>();
   let cohort = 0;
   let unreliableVisits = 0;
+  const byKind = new Map<string, { arrivals: number; entry: Map<number, number>; durations: Map<number, number[]>; counts: Map<number, Map<number, number>> }>();
+  const kindOf = (name: string) => {
+    let k = byKind.get(name);
+    if (!k) byKind.set(name, (k = { arrivals: 0, entry: new Map(), durations: new Map(), counts: new Map() }));
+    return k;
+  };
   let loggingCases = 0;
 
   for (const { bundle, timeline } of observed) {
     const work = bundle.case.work ?? [];
+    const kind = bundle.case.caseType?.name ? kindOf(bundle.case.caseType.name) : null;
     if (inWindow(timeline.createdAt)) {
       cohort += 1;
       if (work.length > 0) {
@@ -134,13 +165,19 @@ export function buildModel(observed: readonly ObservedCase[], job: ImportJob): W
       weekdayCounts[(new Date(timeline.createdAt).getUTCDay() + 6) % 7]! += 1;
       const first = stateIndex(timeline.visits[0]!.state);
       entryCounts.set(first, (entryCounts.get(first) ?? 0) + 1);
+      if (kind) {
+        kind.arrivals += 1;
+        kind.entry.set(first, (kind.entry.get(first) ?? 0) + 1);
+      }
     }
     for (const visit of timeline.visits) {
       const i = stateIndex(visit.state);
       if (inWindow(visit.enteredAt)) states[i]!.entries += 1;
       if (visit.exitedAt !== null && inWindow(visit.exitedAt)) {
-        if (visit.durationReliable) states[i]!.durations.push((visit.exitedAt - visit.enteredAt) / 1000);
-        else unreliableVisits += 1;
+        if (visit.durationReliable) {
+          states[i]!.durations.push((visit.exitedAt - visit.enteredAt) / 1000);
+          if (kind) kind.durations.set(i, [...(kind.durations.get(i) ?? []), (visit.exitedAt - visit.enteredAt) / 1000]);
+        } else unreliableVisits += 1;
       }
     }
     for (const t of timeline.transitions) {
@@ -149,6 +186,11 @@ export function buildModel(observed: readonly ObservedCase[], job: ImportJob): W
       const b = stateIndex(t.to);
       states[a]!.exits += 1;
       states[a]!.counts.set(b, (states[a]!.counts.get(b) ?? 0) + 1);
+      if (kind) {
+        const counts = kind.counts.get(a) ?? new Map<number, number>();
+        counts.set(b, (counts.get(b) ?? 0) + 1);
+        kind.counts.set(a, counts);
+      }
     }
     for (const event of bundle.events) {
       if (event.eventType === 'state.changed' && event.actorType === 'human' && event.actorId && inWindow(Date.parse(event.timestamp))) humans.add(event.actorId);
@@ -247,6 +289,7 @@ export function buildModel(observed: readonly ObservedCase[], job: ImportJob): W
     },
     workMinutesPerDay,
     evidence: { statusChanges, casesCreated: arrivals, unreliableVisits },
+    ...workKinds(byKind, states.length, arrivals),
     dependencies: buildDependencyStats(observed, job),
     ...(job.source === 'sample' ? { sample: true } : {}),
     warnings,
@@ -256,6 +299,43 @@ export function buildModel(observed: readonly ObservedCase[], job: ImportJob): W
 /** Smallest team that does this much hands-on work a day without passing the utilization ceiling. */
 export function minimumTeam(workMinutesPerDay: number): number {
   return Math.max(1, Math.ceil(workMinutesPerDay / (1440 * MAX_CALIBRATION_UTILIZATION)));
+}
+
+/** The common kinds of work, each with its own times and routes where it has enough of them. Two or more, or none. */
+function workKinds(
+  byKind: Map<string, { arrivals: number; entry: Map<number, number>; durations: Map<number, number[]>; counts: Map<number, Map<number, number>> }>,
+  stateCount: number,
+  arrivals: number,
+): { kinds?: WorkKind[] } {
+  const kept = [...byKind]
+    .filter(([, k]) => k.arrivals >= MIN_KIND_CASES)
+    .sort((a, b) => b[1].arrivals - a[1].arrivals || a[0].localeCompare(b[0]))
+    .slice(0, MAX_KINDS);
+  if (kept.length < 2 || arrivals === 0) return {};
+  const shares = (counts: Map<number, number>) => {
+    const total = [...counts.values()].reduce((sum, n) => sum + n, 0);
+    return [...counts].sort((a, b) => a[0] - b[0]).map(([to, n]) => ({ to, p: n / total }));
+  };
+  return {
+    kinds: kept.map(([name, k]) => ({
+      name,
+      share: k.arrivals / arrivals,
+      entry: shares(k.entry).map(({ to, p }) => ({ state: to, p })),
+      quantiles: Array.from({ length: stateCount }, (_, i) => {
+        const d = k.durations.get(i) ?? [];
+        return d.length >= MIN_KIND_SAMPLES ? quantilesOf(d, KIND_POINTS) : null;
+      }),
+      next: Array.from({ length: stateCount }, (_, i) => {
+        const c = k.counts.get(i);
+        return c && [...c.values()].reduce((sum, n) => sum + n, 0) >= MIN_KIND_SAMPLES ? shares(c) : null;
+      }),
+    })),
+  };
+}
+
+function quantilesOf(values: number[], points: number): number[] {
+  const sorted = [...values].sort((a, b) => a - b);
+  return Array.from({ length: points }, (_, i) => Math.round(quantile(sorted, i / (points - 1))));
 }
 
 function quantiles(values: number[]): number[] {

@@ -62,7 +62,7 @@ export interface SyntheticProject {
   truth: GroundTruth;
 }
 
-const STATUS = {
+const BASE_STATUS = {
   open: { id: '1', name: 'Waiting for support', statusCategory: { key: 'new' } },
   triage: { id: '10', name: 'Triage', statusCategory: { key: 'indeterminate' } },
   progress: { id: '3', name: 'In progress', statusCategory: { key: 'indeterminate' } },
@@ -71,9 +71,43 @@ const STATUS = {
   review: { id: '13', name: 'Pending review', statusCategory: { key: 'indeterminate' } },
   resolved: { id: '5', name: 'Resolved', statusCategory: { key: 'done' } },
 } as const;
-type StatusKey = keyof typeof STATUS;
+type StatusKey = keyof typeof BASE_STATUS;
+type Status = { id: string; name: string; statusCategory: { key: string } };
 
-const CATEGORIES = [
+/** A kind of work: how common it is and how it tends to move. */
+export interface Category {
+  id: string;
+  name: string;
+  weight: number;
+  escalate: number;
+  review: number;
+  /** Multiplies every wait. Above 1 is slower. */
+  speed: number;
+  /** Chance of waiting for the customer once work starts. 0.35 unless given. */
+  customerWait?: number;
+  /** Chance of being reopened after it is done. 0.07 unless given. */
+  reopen?: number;
+}
+
+/**
+ * The business a generated project describes. The default is an IT service
+ * desk, which the tests rely on; sample history uses its own.
+ */
+export interface Profile {
+  name: string;
+  statusNames?: Partial<Record<StatusKey, string>>;
+  categories: readonly Category[];
+  /** Labels for one issue, drawn with the label stream. */
+  labels: (category: Category, roll: () => number) => string[];
+  components: Record<string, string>;
+  requestTypes: Record<string, string>;
+  /** Arrivals rise by this share from the first day of the range to the last. 0 is flat. */
+  growth?: number;
+  /** When set, parents are chosen among issues of this kind rather than every twentieth. */
+  parentCategory?: string;
+}
+
+const CATEGORIES: readonly Category[] = [
   { id: '101', name: 'Password reset', weight: 0.3, escalate: 0.02, review: 0, speed: 0.35 },
   { id: '102', name: 'Account access', weight: 0.22, escalate: 0.06, review: 0.25, speed: 0.8 },
   { id: '103', name: 'Hardware problem', weight: 0.16, escalate: 0.12, review: 0.05, speed: 1.8 },
@@ -93,6 +127,7 @@ const LABELS = [
   { name: 'vip', chance: 0.06 },
   { name: 'Rückfrage / 確認', chance: 0.03 },
 ] as const;
+
 
 const HOUR = 3_600_000;
 
@@ -126,12 +161,33 @@ export interface GenerateOptions {
   keyPrefix?: string;
   /** Replaces the generated project's ID, key, and name. */
   project?: Partial<SyntheticProject['project']>;
+  /** The business it describes. An IT service desk by default. */
+  profile?: Profile;
 }
 
 /** Hands-on minutes per visit, by status, for generated worklogs. */
 export const LOGGED_MINUTES: Record<string, number> = { '10': 10, '3': 35, '12': 45, '13': 15 };
 const COMPONENTS: Record<string, string> = { '101': 'Accounts', '102': 'Accounts', '103': 'Laptops', '104': 'Software', '105': 'Network', '106': 'Security' };
 const REQUEST_TYPES: Record<string, string> = { '101': 'Reset my password', '102': 'Get access', '103': 'Report a broken device', '104': 'Request software', '105': 'Report a network problem', '106': 'Report a security concern' };
+
+export const IT_SUPPORT: Profile = {
+  name: 'IT Support (synthetic)',
+  categories: CATEGORIES,
+  labels: (_category, roll) => LABELS.filter(({ chance }) => roll() < chance).map(({ name }) => name),
+  components: COMPONENTS,
+  requestTypes: REQUEST_TYPES,
+};
+
+function statusesFor(profile: Profile): Record<StatusKey, Status> {
+  return Object.fromEntries(Object.entries(BASE_STATUS).map(([key, s]) => [key, { ...s, name: profile.statusNames?.[key as StatusKey] ?? s.name }])) as Record<StatusKey, Status>;
+}
+
+/** Where in the range the u-th share of arrivals falls, when arrivals rise linearly by `growth`. */
+function arrivalAt(u: number, growth: number): number {
+  if (growth <= 0) return u;
+  // Density proportional to 1 + growth * x, inverted.
+  return (-1 + Math.sqrt(1 + 2 * growth * u * (1 + growth / 2))) / growth;
+}
 
 export function generateProject(options: GenerateOptions): SyntheticProject {
   const random = mulberry32(options.seed);
@@ -147,6 +203,8 @@ export function generateProject(options: GenerateOptions): SyntheticProject {
   }
   const idFor = (n: number) => (options.idPrefix ? `${options.idPrefix}${n}` : String(20_000 + n));
   const keyPrefix = options.keyPrefix ?? 'DEMO';
+  const profile = options.profile ?? IT_SUPPORT;
+  const STATUS = statusesFor(profile);
   const wantsBlocker = new Set<number>();
   let worklogId = 900_000;
   let commentId = 700_000;
@@ -164,9 +222,9 @@ export function generateProject(options: GenerateOptions): SyntheticProject {
 
   const issues: SyntheticIssue[] = [];
   for (let n = 1; n <= options.count; n += 1) {
-    const category = pick(CATEGORIES);
+    const category = pick(profile.categories);
     const priority = pick(PRIORITIES);
-    const created = Math.floor(start + random() * (end - start));
+    const created = Math.floor(start + arrivalAt(random(), profile.growth ?? 0) * (end - start));
     const histories: RawHistory[] = [];
     let at = created;
     let status: StatusKey = 'open';
@@ -217,7 +275,7 @@ export function generateProject(options: GenerateOptions): SyntheticProject {
     };
 
     const work = (): boolean => {
-      if (random() < 0.35 && !(move('customer', 5) && move('progress', 16))) return false;
+      if (random() < (category.customerWait ?? 0.35) && !(move('customer', 5) && move('progress', 16))) return false;
       if (random() < category.escalate) {
         if (!move('escalated', 6)) return false;
         assign();
@@ -233,12 +291,12 @@ export function generateProject(options: GenerateOptions): SyntheticProject {
 
     if (move('triage', 3.5)) {
       assign();
-      if (move('progress', 5.5) && work() && random() < 0.07) {
+      if (move('progress', 5.5) && work() && random() < (category.reopen ?? 0.07)) {
         if (move('progress', 20)) work();
       }
     }
 
-    const labels = LABELS.filter(({ chance }) => labelRandom() < chance).map(({ name }) => name);
+    const labels = profile.labels(category, labelRandom);
     for (const label of labels) truth.labels[label] = (truth.labels[label] ?? 0) + 1;
 
     truth.issues += 1;
@@ -380,19 +438,19 @@ export function generateProject(options: GenerateOptions): SyntheticProject {
       worklog: { startAt: 0, maxResults: worklogs.length, total: worklogs.length, worklogs },
       comment: { startAt: 0, maxResults: comments.length, total: comments.length, comments },
       issuelinks: links,
-      components: [{ id: categoryId, name: COMPONENTS[categoryId] }],
+      components: [{ id: categoryId, name: profile.components[categoryId] }],
       timespent: worklogs.length > 0 ? worklogs.reduce((sum, w) => sum + Number(w.timeSpentSeconds), 0) : null,
       resolution,
-      [SERVICE_FIELDS.requestType]: { requestType: { id: categoryId, name: REQUEST_TYPES[categoryId] }, currentStatus: { status: 'synthetic' } },
+      [SERVICE_FIELDS.requestType]: { requestType: { id: categoryId, name: profile.requestTypes[categoryId] }, currentStatus: { status: 'synthetic' } },
       [SERVICE_FIELDS.timeToResolution]: resolutionSla,
       [SERVICE_FIELDS.timeToFirstResponse]: responseSla,
     };
   }
 
-  if (options.activity) relate(issues, wantsBlocker, truth.activity!, idFor, keyPrefix);
+  if (options.activity) relate(issues, wantsBlocker, truth.activity!, idFor, keyPrefix, profile.parentCategory);
 
   return {
-    project: { id: '10042', key: 'DEMO', name: 'IT Support (synthetic)', projectTypeKey: 'service_desk', ...options.project },
+    project: { id: '10042', key: 'DEMO', name: profile.name, projectTypeKey: 'service_desk', ...options.project },
     statuses: Object.values(STATUS).map((s) => ({ ...s })),
     issues,
     truth,
@@ -405,7 +463,7 @@ export function generateProject(options: GenerateOptions): SyntheticProject {
  * raised before its parts and closed after them. Chosen from the finished
  * histories, so no random draw is needed and other data stays the same.
  */
-function relate(issues: SyntheticIssue[], wantsBlocker: Set<number>, t: ActivityTruth, idFor: (n: number) => string, keyPrefix: string): void {
+function relate(issues: SyntheticIssue[], wantsBlocker: Set<number>, t: ActivityTruth, idFor: (n: number) => string, keyPrefix: string, parentCategory?: string): void {
   const at = (value: unknown) => (typeof value === 'number' ? value : Date.parse(String(value).replace(/([+-]\d{2})(\d{2})$/, '$1:$2')));
   const items = issues.map((item, i) => ({ n: i + 1, item, created: at(item.issue.fields.created), resolved: item.issue.fields.resolutiondate ? at(item.issue.fields.resolutiondate) : null }));
   const byCreated = [...items].sort((a, b) => a.created - b.created);
@@ -422,9 +480,12 @@ function relate(issues: SyntheticIssue[], wantsBlocker: Set<number>, t: Activity
     t.blocked += 1;
   });
 
-  // Every twentieth issue raised is a parent of up to three raised after it that closed before it.
+  // Every twentieth issue raised, or every other one of the parent kind, is a parent of up to three raised after it that closed before it.
+  let ofKind = 0;
   byCreated.forEach((parent, k) => {
-    if (k % 20 !== 19) return;
+    if (parentCategory) {
+      if ((parent.item.issue.fields.issuetype as { id: string }).id !== parentCategory || ofKind++ % 2 !== 0) return;
+    } else if (k % 20 !== 19) return;
     const parts = byCreated.slice(k + 1, k + 12).filter((child) => !child.item.issue.fields.parent && closesBefore(child, parent)).slice(0, 3);
     if (parts.length === 0) return;
     t.parents += 1;

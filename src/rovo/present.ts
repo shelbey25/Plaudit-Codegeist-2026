@@ -13,7 +13,7 @@ export const NO_SIMULATION_NOTE =
 
 /** On every answer drawn from sample history. */
 export const SAMPLE_NOTE =
-  'SAMPLE HISTORY: these figures come from an invented service desk that Plaudit generated so the app can be tried. They do not describe this project. Say so before giving any figure.';
+  'SAMPLE HISTORY: these figures come from an invented client services desk that Plaudit generated so the app can be tried. They do not describe this project. Say so before giving any figure.';
 
 export interface AgentEnvelope {
   /** Present only for sample history. */

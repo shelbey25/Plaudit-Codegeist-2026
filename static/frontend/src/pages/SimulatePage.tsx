@@ -294,7 +294,7 @@ function RunView({ projectId, runId, canAdminister, onBack, onEdit, onDeleted }:
       {run?.status === 'cancelled' && <SectionMessage appearance="information" title="The simulation was cancelled"><p>Change the inputs and run it again to see results.</p></SectionMessage>}
       {run?.sampleHistory && (
         <SectionMessage appearance="discovery" title="Run on sample history">
-          <p>This simulation used the invented service desk Plaudit generated, so its results say nothing about this project. Import history and run it again for real figures.</p>
+          <p>This simulation used the invented client services desk Plaudit generated, so its results say nothing about this project. Import history and run it again for real figures.</p>
         </SectionMessage>
       )}
       {run?.status === 'completed' && run.results && <SimulationResults run={run} />}

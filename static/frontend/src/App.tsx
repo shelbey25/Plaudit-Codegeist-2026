@@ -146,7 +146,7 @@ export function App() {
               <h3>No history on this site yet?</h3>
               <p className="muted">
                 Jira cannot backdate status changes, so a new site has nothing to measure. Load {SAMPLE_DAYS} days of sample history
-                from an invented service desk to try every feature now. It is labelled as sample everywhere, is never written to Jira,
+                from an invented client services desk to try every feature now. It is labelled as sample everywhere, is never written to Jira,
                 and is replaced when you import.
               </p>
               <div className="actions">
@@ -160,7 +160,7 @@ export function App() {
       {projectSnapshot?.sample && (
         <SectionMessage appearance="discovery" title="You are looking at sample history">
           <p>
-            Every figure here comes from an invented service desk that Plaudit generated, not from {project?.name ?? 'this project'}'s
+            Every figure here comes from an invented client services desk that Plaudit generated, not from {project?.name ?? 'this project'}'s
             Jira. Import history above to replace it with real history.
           </p>
         </SectionMessage>

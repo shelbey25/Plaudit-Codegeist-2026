@@ -31,7 +31,7 @@ Simulation times each step from the moment a work item enters a status to the mo
 
 A site created recently has no history to find: Jira cannot backdate status changes, and the demo site was created on November 25, 2026. Two ways forward:
 
-1. **Load sample history.** An administrator selects **Load sample history** on the Overview's summary, on the Simulate tab, or on the page shown before any import. It loads 90 days of an invented IT service desk through the real import in a few seconds. A banner, the Source in **About this data**, and every agent answer say it is sample history. Issue keys start with SAMPLE and do not link to Jira. Importing real history later replaces it.
+1. **Load sample history.** An administrator selects **Load sample history** on the Overview's summary, on the Simulate tab, or on the page shown before any import. It loads 90 days of an invented client services desk through the real import in a few seconds. A banner, the Source in **About this data**, and every agent answer say it is sample history. Issue keys start with SAMPLE and do not link to Jira. Importing real history later replaces it.
 2. **Build real history.** Move work items through their statuses over days or weeks, then import again. Each import logs its counts (issues, status changes, steps timed), which `forge logs` shows without any content.
 
 ### Sanity checks

@@ -1,9 +1,10 @@
 import type { TimeWindow } from '../../shared/schemas/api';
 import { JiraClient, type JiraCall, type JiraHttpResponse, type JiraTransport } from '../integrations/jira/client';
+import { CLIENT_SERVICES } from './clientServices';
 import { generateProject, SERVICE_FIELDS, type RawIssue, type SyntheticProject } from './syntheticJira';
 
 /**
- * Sample history: an invented IT service desk, for trying Plaudit on a site
+ * Sample history: an invented client services desk, for trying Plaudit on a site
  * whose projects have no history yet. Jira cannot backdate status changes, so
  * a new site cannot be given real history quickly.
  *
@@ -41,7 +42,8 @@ export function sampleProject(projectId: string, window: TimeWindow): SyntheticP
     to: window.to,
     idPrefix: SAMPLE_ID_PREFIX,
     keyPrefix: SAMPLE_KEY,
-    project: { id: projectId, key: SAMPLE_KEY, name: 'Sample service desk' },
+    project: { id: projectId, key: SAMPLE_KEY, name: 'Client Services (sample)' },
+    profile: CLIENT_SERVICES,
   });
 }
 

@@ -28,7 +28,7 @@ export function mix(...values: number[]): number {
   return h >>> 0;
 }
 
-export const STREAM = { arrivals: 1, route: 2, duration: 3, technology: 4, sideEffect: 5, dependency: 6 } as const;
+export const STREAM = { arrivals: 1, route: 2, duration: 3, technology: 4, sideEffect: 5, dependency: 6, kind: 7 } as const;
 
 export function stream(seed: number, replication: number, caseIndex: number, kind: number): Rng {
   return mulberry32(mix(seed, replication, caseIndex + 1, kind));
