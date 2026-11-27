@@ -44,7 +44,7 @@ Build before every deploy. The manifest serves `static/frontend/build`.
 
 1. Open a project and choose **Plaudit**. In a service project it is in the left navigation.
 2. Jira asks you to allow access the first time. Plaudit uses this to check your permissions.
-3. Choose a period and select **Import history**. You need to administer the project.
+3. Under **Period to import**, choose a period, then select **Import history** at the top right. You need to administer the project.
 
 ## Check the result against Jira
 
