@@ -1,4 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { useFullPage } from './FullPage';
 
 export interface Detail {
   id: string;
@@ -12,11 +14,19 @@ export interface Detail {
 /**
  * Detail that opens as a page of its own rather than expanding in place: a list
  * of rows, each with its one-line answer, under what leads the page. A row opens
- * its page; Back or Escape returns to exactly where the person was, with focus
- * on the row they opened.
+ * its page, which fills the whole app: the title, choices, and tabs are hidden
+ * until Back or Escape returns to exactly where the person was, with focus on
+ * the row they opened.
  */
-export function DetailPages({ details, title, hint, backLabel, children }: { details: readonly Detail[]; title: string; hint?: string; backLabel: string; children?: ReactNode }) {
+export function DetailPages({ details, title, hint, backLabel, context, children }: { details: readonly Detail[]; title: string; hint?: string; backLabel: string; context?: string; children?: ReactNode }) {
   const [open, setOpen] = useState<string | null>(null);
+  const full = useFullPage();
+  // Both change in one render, so the row is visible again by the time it takes focus.
+  const show = (id: string | null) => {
+    setOpen(id);
+    full?.show(id !== null);
+  };
+  useEffect(() => () => full?.show(false), [full]);
   const rows = useRef(new Map<string, HTMLButtonElement>());
   const opened = useRef<string | null>(null);
   const headingId = useId();
@@ -28,13 +38,14 @@ export function DetailPages({ details, title, hint, backLabel, children }: { det
     opened.current = null;
   }, [open]);
 
+  const page = current && (
+    <DetailPage backLabel={backLabel} context={context} onBack={() => show(null)}>
+      {current.page}
+    </DetailPage>
+  );
   return (
     <>
-      {current && (
-        <DetailPage backLabel={backLabel} onBack={() => setOpen(null)}>
-          {current.page}
-        </DetailPage>
-      )}
+      {page && (full ? createPortal(page, full.target) : page)}
       {/* Hidden rather than removed while a page is open, so what was open above stays as it was. */}
       <div className="stack detail-hidden" hidden={current !== undefined}>
         {children}
@@ -56,7 +67,7 @@ export function DetailPages({ details, title, hint, backLabel, children }: { det
                     }}
                     onClick={() => {
                       opened.current = detail.id;
-                      setOpen(detail.id);
+                      show(detail.id);
                     }}
                   >
                     <span className="detail-row-text">
@@ -76,7 +87,7 @@ export function DetailPages({ details, title, hint, backLabel, children }: { det
   );
 }
 
-function DetailPage({ backLabel, onBack, children }: { backLabel: string; onBack: () => void; children: ReactNode }) {
+function DetailPage({ backLabel, context, onBack, children }: { backLabel: string; context?: string; onBack: () => void; children: ReactNode }) {
   const page = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // The page's own heading takes focus, so it is read first and in view.
@@ -100,6 +111,7 @@ function DetailPage({ backLabel, onBack, children }: { backLabel: string; onBack
         <span className="detail-page-back-chevron" aria-hidden="true" />
         {backLabel}
       </button>
+      {context && <p className="muted detail-page-context">{context}</p>}
       {children}
     </div>
   );

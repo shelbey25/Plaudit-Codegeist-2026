@@ -37,9 +37,11 @@ html, body { background: var(--ds-surface, #ffffff); color: var(--pl-ink); }
 .option-detail { color: var(--pl-ink-2); font: var(--ds-font-body-small, 400 12px/16px sans-serif); }
 /* Detail that opens as a page of its own: a list of rows, then the page with Back. */
 .detail-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--ds-border, #0b120e24); border-radius: 8px; overflow: hidden; background: var(--pl-surface); }
+.detail-list > li { margin: 0; }
 .detail-list > li + li { border-top: 1px solid var(--ds-border, #0b120e24); }
 .detail-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; min-height: 60px; padding: 12px 16px 12px 20px; text-align: left; font: inherit; color: var(--pl-ink); background: transparent; border: 0; cursor: pointer; }
 .detail-row:hover { background: var(--ds-background-neutral-subtle-hovered, #0515240f); }
+.detail-row:active { background: var(--ds-background-neutral-subtle-pressed, #0b120e24); }
 .detail-row:focus-visible { outline: 2px solid var(--ds-border-focused, #4688ec); outline-offset: -2px; }
 .detail-row-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .detail-row-title { font-weight: 600; overflow-wrap: anywhere; }
@@ -52,6 +54,9 @@ html, body { background: var(--ds-surface, #ffffff); color: var(--pl-ink); }
 .detail-page-back-chevron { flex: none; width: 7px; height: 7px; margin-left: 4px; border-left: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); }
 .detail-page .card-title:focus { outline: none; }
 .detail-hidden[hidden] { display: none; }
+.detail-page-context { margin: -4px 0 0; }
+.full-page-slot, .app-main { display: contents; }
+.app-main[hidden] { display: none; }
 @container app (max-width: 600px) {
   .scope-field { flex: 1 1 100%; }
 }
@@ -170,7 +175,6 @@ html, body { background: var(--ds-surface, #ffffff); color: var(--pl-ink); }
 .gap { height: 16px; }
 .import-progress { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
 .import-progress-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; align-items: flex-start; }
-.app-footer { border-top: 1px solid var(--ds-border, #e4e6ea); padding-top: 12px; }
 .paths, .lives, .life-steps, .legend { list-style: none; margin: 0; padding: 0; }
 .paths li, .lives .life { margin: 0; padding: 12px 0; border-top: 1px solid var(--ds-border, #e4e6ea); display: flex; flex-direction: column; gap: 8px; }
 .paths li:first-child, .lives .life:first-child { border-top: 0; }

@@ -1,9 +1,10 @@
 import Button from '@atlaskit/button/new';
 import SectionMessage from '@atlaskit/section-message';
 import Tabs, { Tab, TabList, TabPanel } from '@atlaskit/tabs';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { AskAnalyst } from './components/AskAnalyst';
 import { DeleteDataDialog } from './components/DeleteDataDialog';
+import { FullPageContext } from './components/FullPage';
 import { CardSkeleton, LoadingRegion, OverviewSkeleton, SkeletonLine, useDelayed, UpdatingNote } from './components/Loading';
 import { DEFAULT_PERIOD, ImportButton, importRange, PeriodSelect, periodProblem, type Period } from './components/ImportControls';
 import { ImportStatus } from './components/ImportStatus';
@@ -34,6 +35,10 @@ export function App() {
   // Counts requests from the Overview to open a new simulation form.
   const [startRequests, setStartRequests] = useState(0);
   const [period, setPeriod] = useState<Period>(DEFAULT_PERIOD);
+  // A part opened as the whole page draws here, and everything else is hidden meanwhile.
+  const [fullPageTarget, setFullPageTarget] = useState<HTMLDivElement | null>(null);
+  const [fullPage, setFullPage] = useState(false);
+  const fullPageSlot = useMemo(() => (fullPageTarget ? { target: fullPageTarget, show: setFullPage } : null), [fullPageTarget]);
 
   const attempt = async (action: () => Promise<void>) => {
     setActionError(null);
@@ -71,6 +76,10 @@ export function App() {
           Local preview. This is synthetic data and is not connected to Jira.
         </div>
       )}
+      <div ref={setFullPageTarget} className="full-page-slot" />
+      <FullPageContext.Provider value={fullPageSlot}>
+      {/* Hidden, not removed, while a part fills the page, so Back returns to exactly what was there. */}
+      <div className="app-main" hidden={fullPage}>
       <header className="app-header">
         <div className="app-title">
           <h1>Plaudit</h1>
@@ -85,6 +94,11 @@ export function App() {
             hasData={projectSnapshot !== null}
             onImport={() => attempt(async () => setImportJob(await api.startImport({ projectId: project!.id, ...importRange(period) })))}
           />
+          {data && canAdminister && (projectSnapshot || job) && (
+            <Button appearance="danger" isDisabled={running} onClick={() => setDeleting('open')}>
+              Delete Plaudit data
+            </Button>
+          )}
         </div>
       </header>
 
@@ -251,11 +265,8 @@ export function App() {
         </div>
       )}
 
-      {data && canAdminister && (projectSnapshot || job) && (
-        <footer className="app-footer">
-          <Button appearance="subtle" isDisabled={running} onClick={() => setDeleting('open')}>Delete Plaudit data for this project</Button>
-        </footer>
-      )}
+      </div>
+      </FullPageContext.Provider>
       <DeleteDataDialog
         open={deleting !== 'closed'}
         busy={deleting === 'busy'}

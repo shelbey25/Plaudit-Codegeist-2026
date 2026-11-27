@@ -577,6 +577,9 @@ describe('the header and its choices', () => {
     const actions = (await screen.findByRole('button', { name: 'Ask Plaudit Analyst' })).closest('.header-actions')!;
     expect(within(actions as HTMLElement).getByRole('button', { name: 'Import again' })).toBeTruthy();
     expect(actions.closest('.app-header')!.querySelector('h1')!.textContent).toBe('Plaudit');
+    // Deleting sits last, after importing, and nothing is pinned to the foot of the page any more.
+    expect(within(actions as HTMLElement).getAllByRole('button').map((b) => b.textContent)).toEqual(['Ask Plaudit Analyst', 'Import again', 'Delete Plaudit data']);
+    expect(document.querySelector('.app-footer')).toBeNull();
     const bar = screen.getByRole('group', { name: 'What Plaudit shows' });
     expect([...bar.querySelectorAll('label.scope-label')].map((l) => l.textContent)).toEqual(['Project', 'Period to import', 'Show tasks with']);
     expect(within(bar).getByLabelText('Project')).toBeTruthy();

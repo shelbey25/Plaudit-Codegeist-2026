@@ -216,7 +216,7 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
   });
 
   return (
-    <DetailPages details={details} title="The detail behind it" hint="Open any part to see how the answer was reached." backLabel="Back to the answer">
+    <DetailPages details={details} title="The detail behind it" hint="Open any part to see how the answer was reached." backLabel="Back to the answer" context={run.name}>
       {aiFields.length > 0 && (
         <SectionMessage appearance="discovery" title="Some inputs are AI estimates">
           <p>
