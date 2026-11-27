@@ -145,6 +145,7 @@ Depends on: M5. Spec: FR-018 to FR-021, Pages 4 to 6.
 | 7m | Lifecycles grouped by tag, request type, work type, or component | M3 | [x] |
 | 7n | Work-type-specific times and routes in the model; parent items per part as in history | M6 | [x] baseline within 3% of history on the sample |
 | 7o | Calmer pages: first-visit steps, one call to action, answer card first, essentials open and detail in summarised collapsible cards (ADR-030) | M3 | [x] form 2,557 → 1,621 px, result 4,986 → 1,526 px at 1,280 px; nothing removed |
+| 7p | Fewer storage reads: raw replications kept apart from the run (ADR-031) | M8 | [x] a watched simulation reads about 1.2 MB instead of 11 MB; 200 replications now finish |
 | 8.6 | Demo data, demo test case, and demo guide (docs/codegeist-demo.md) | M8 | [x] record the video from it |
 
 ## M8: Hardening and submission (P0)
@@ -153,7 +154,7 @@ Depends on: M6. Freeze December 18.
 
 | ID | Task | Status |
 |---|---|---|
-| 8.1 | Production deploy, sharing enabled, install on a clean second site | [ ] |
+| 8.1 | Production deploy, sharing enabled, install on a clean second site | [~] production 2.0.0 deployed 2026-11-27 and installed on plaudit.atlassian.net; sharing link for judges still to generate in the developer console |
 | 8.2 | Security review: authorization, isolation, prompt injection | [ ] |
 | 8.3 | Performance at 5,000 issues | [ ] |
 | 8.4 | Judge instructions, description, YouTube video under 5 minutes | [ ] |

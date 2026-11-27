@@ -7,7 +7,7 @@ import type { RecentCandidate } from '../services/recentTransitions';
 import type { SimulationSummary, TechnologyDraft } from '../../shared/schemas/simulation';
 import type { DraftStore } from '../simulation/drafts';
 import type { WorkflowModel } from '../simulation/model';
-import type { RunStore, StoredRun } from '../simulation/runService';
+import type { ReplicationBatch, RunStore, StoredRun } from '../simulation/runService';
 import { KV_BATCH_LIMIT, KV_BATCH_LIMIT_BYTES, KV_VALUE_LIMIT_BYTES, type KvPort } from './kvPort';
 
 /**
@@ -26,6 +26,7 @@ import { KV_BATCH_LIMIT, KV_BATCH_LIMIT_BYTES, KV_VALUE_LIMIT_BYTES, type KvPort
  *   sims:{projectId}                list of simulations
  *   sim:{projectId}:{runId}         one simulation
  *   simmodel:{projectId}:{runId}    the model it used, kept so it can be reproduced
+ *   simrep:{projectId}:{runId}:{n}  raw replications from n, while the run is in progress
  *   drafts:{projectId}              technology profiles drafted by the Rovo agent
  */
 const SALT_KEY = 'pseudonym-salt';
@@ -116,7 +117,7 @@ export class WorkflowStore implements SaltStore, RunStore, DraftStore {
   /** Removes everything stored for a project. */
   async deleteProject(projectId: string): Promise<{ deletedKeys: number }> {
     const keys = [`import:${projectId}`, `import-cancel:${projectId}`, `obs:${projectId}`, `recent:${projectId}`, `groups:${projectId}`, `model:${projectId}`, `sims:${projectId}`, `drafts:${projectId}`];
-    for (const prefix of [`case:${projectId}:`, `group:${projectId}:`, `sim:${projectId}:`, `simmodel:${projectId}:`]) {
+    for (const prefix of [`case:${projectId}:`, `group:${projectId}:`, `sim:${projectId}:`, `simmodel:${projectId}:`, `simrep:${projectId}:`]) {
       for await (const { key } of this.scan<unknown>(prefix)) keys.push(key);
     }
     await this.deleteKeys(keys);
@@ -187,6 +188,17 @@ export class WorkflowStore implements SaltStore, RunStore, DraftStore {
   }
   async deleteRun(projectId: string, runId: string): Promise<void> {
     await this.deleteKeys([`sim:${projectId}:${runId}`, `simmodel:${projectId}:${runId}`]);
+  }
+  async putRunBatch(projectId: string, runId: string, from: number, batch: ReplicationBatch): Promise<void> {
+    await this.kv.set(`simrep:${projectId}:${runId}:${from}`, batch);
+  }
+  async getRunBatches(projectId: string, runId: string, froms: readonly number[]): Promise<ReplicationBatch[]> {
+    const keys = froms.map((from) => `simrep:${projectId}:${runId}:${from}`);
+    const found = await this.getMany<ReplicationBatch>(keys);
+    return keys.flatMap((key) => (found.has(key) ? [found.get(key)!] : []));
+  }
+  async deleteRunBatches(projectId: string, runId: string, froms: readonly number[]): Promise<void> {
+    await this.deleteKeys(froms.map((from) => `simrep:${projectId}:${runId}:${from}`));
   }
 
   async listDrafts(projectId: string): Promise<TechnologyDraft[]> {

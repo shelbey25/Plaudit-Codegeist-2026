@@ -5,6 +5,7 @@ import { beginImport, deleteDraft, getSimulation, getSimulationSetup, listDrafts
 import { runAction } from '../../src/rovo/actions';
 import { buildModel } from '../../src/simulation/model';
 import { MAX_RUNS, plan } from '../../src/simulation/runService';
+import { KV_VALUE_LIMIT_BYTES } from '../../src/storage/kvPort';
 import { buildHoldout, MIN_HOLDOUT_DAYS, MIN_TRAINING_DAYS } from '../../src/simulation/holdout';
 import { SENSITIVITY_KEYS } from '../../src/simulation/sensitivity';
 import { selectObserved } from '../../src/services/observations';
@@ -172,6 +173,72 @@ describe('simulating an imported project', () => {
     await h.consumeSimulation(h.simQueue.shift()!);
     expect(await h.store.getRun('10042', run.id)).toBeUndefined();
     expect(await listSimulations(h.deps, {}, h.ctx)).toEqual([]);
+    // The batch it had just computed is not left behind, and nothing more is queued for it.
+    expect([...h.kv.data.keys()].filter((key) => key.startsWith('simrep:'))).toEqual([]);
+    expect(h.simQueue).toEqual([]);
+  });
+
+  it('keeps raw replications out of the run, which every poll and view reads, and clears them once finished', async () => {
+    const h = await imported(200);
+    const config = configFor(h.model, { run: { replications: 60 } });
+    const run = await startSimulation(h.deps, { name: 'A', config }, h.ctx);
+    const record = () => h.kv.data.get(`sim:10042:${run.id}`)!;
+    const batches = () => [...h.kv.data.keys()].filter((key) => key.startsWith(`simrep:10042:${run.id}:`)).sort();
+    for (let step = 0; h.simQueue.length > 0; step += 1) {
+      await h.consumeSimulation(h.simQueue.shift()!);
+      if (step < 3) expect(batches()).toEqual([0, 20, 40].slice(0, step + 1).map((from) => `simrep:10042:${run.id}:${from}`).sort());
+      if (h.simQueue.length > 0) expect(Buffer.byteLength(record())).toBeLessThan(16 * 1024);
+    }
+    expect(batches()).toEqual([]);
+    const stored = JSON.parse(record());
+    expect(stored).toMatchObject({ status: 'completed' });
+    for (const working of ['baseline', 'technology', 'sensitivity', 'holdout']) expect(stored).not.toHaveProperty(working);
+    expect((await getSimulation(h.deps, { runId: run.id }, h.ctx)).results!.sensitivity!.parameters).toHaveLength(SENSITIVITY_KEYS.length);
+  });
+
+  it('runs the most replications allowed, more than one stored value could hold', async () => {
+    const h = await imported(200);
+    const config = configFor(h.model, { run: { replications: 200 } });
+    const run = await startSimulation(h.deps, { name: 'A', config }, h.ctx);
+    let raw = 0;
+    while (h.simQueue.length > 0) {
+      await h.consumeSimulation(h.simQueue.shift()!);
+      raw = Math.max(raw, [...h.kv.data.entries()].filter(([key]) => key.startsWith('simrep:')).reduce((sum, [, value]) => sum + Buffer.byteLength(value), 0));
+    }
+    expect(raw).toBeGreaterThan(KV_VALUE_LIMIT_BYTES);
+    expect((await getSimulation(h.deps, { runId: run.id }, h.ctx)).status).toBe('completed');
+  });
+
+  it('finishes a run started before replications moved out, with the same results', async () => {
+    const h = await imported(100);
+    const config = configFor(h.model, { run: { replications: 40 } });
+    const current = await startSimulation(h.deps, { name: 'New', config }, h.ctx);
+    await h.drainSimulations();
+    const older = await startSimulation(h.deps, { name: 'Old', config }, h.ctx);
+    await h.store.putRun({ ...(await h.store.getRun('10042', older.id))!, baseline: [], technology: [] });
+    await h.drainSimulations();
+    const [a, b] = [await getSimulation(h.deps, { runId: current.id }, h.ctx), await getSimulation(h.deps, { runId: older.id }, h.ctx)];
+    expect(b.status).toBe('completed');
+    expect(b.results).toEqual(a.results);
+    expect([...h.kv.data.keys()].filter((key) => key.startsWith('simrep:'))).toEqual([]);
+  });
+
+  it('clears raw replications when a run is cancelled or deleted partway', async () => {
+    const h = await imported(100);
+    const config = configFor(h.model, { run: { replications: 60 } });
+    const raw = () => [...h.kv.data.keys()].filter((key) => key.startsWith('simrep:'));
+    const cancelled = await startSimulation(h.deps, { name: 'A', config }, h.ctx);
+    await h.consumeSimulation(h.simQueue.shift()!);
+    await h.consumeSimulation(h.simQueue.shift()!);
+    expect(raw()).toHaveLength(2);
+    await dispatch('cancelSimulation', h.deps, { runId: cancelled.id }, h.ctx);
+    expect(raw()).toEqual([]);
+    h.simQueue.length = 0;
+    const deleted = await startSimulation(h.deps, { name: 'B', config }, h.ctx);
+    await h.consumeSimulation(h.simQueue.shift()!);
+    expect(raw()).toHaveLength(1);
+    await dispatch('deleteSimulation', h.deps, { runId: deleted.id }, h.ctx);
+    expect(raw()).toEqual([]);
   });
 
   it('cancels between batches, and a deleted run stays deleted', async () => {

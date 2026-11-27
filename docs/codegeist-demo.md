@@ -81,8 +81,8 @@ It asserts every beat of the story and prints these figures.
 
 ## Before you record
 
-1. **Deploy to production and turn on sharing** (TASKS 8.1). Judges need an installation link from the production environment, not development.
-2. **Install on a clean site** with the link, as a judge would, and check the full path below on it.
+1. **Production is deployed and installed on plaudit.atlassian.net** (TASKS 8.1). Record there, on a project named Client Services. Judges still need an installation link: in the developer console, open Plaudit, then **Distribution**, turn on sharing, and generate a link for the production environment. Put it under Access on Devpost.
+2. **Check the judges' path below on plaudit.atlassian.net** before recording. After any later production deploy, run `forge install --upgrade -e production --site plaudit.atlassian.net --product jira` there.
 3. **Rovo:** the site needs Rovo. Open the chat once and confirm Plaudit Analyst answers.
 4. **Teamwork Graph:** link a team to the Jira project, so **Load from Atlassian** shows a team and its size. Goals do not appear with sample history, because its work items are invented.
 5. **Load sample history** on the project you will show.

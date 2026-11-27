@@ -28,8 +28,14 @@ export interface StoredRun {
   error: string | null;
   /** Absent on runs saved before steps were numbered. */
   stepsDone?: number;
-  baseline: ReplicationMetrics[];
-  technology: ReplicationMetrics[];
+  /**
+   * Raw replications, only on runs started before they moved to their own
+   * records. Newer runs keep them in batches (see ReplicationBatch), so the run
+   * itself, which is read on every poll and view, stays small.
+   */
+  baseline?: ReplicationMetrics[];
+  technology?: ReplicationMetrics[];
+  /** Working results of the sensitivity and held-out steps, dropped once the analysis holds them. */
   sensitivity?: SensitivityParameter[];
   holdout?: HoldoutValidation | null;
   aiEstimatedFields?: string[];
@@ -44,6 +50,12 @@ export interface SimulationMessage extends Record<string, unknown> {
   step: number;
 }
 
+/** One step's replications, stored on their own and read only by the steps that need them. */
+export interface ReplicationBatch {
+  baseline: ReplicationMetrics[];
+  technology: ReplicationMetrics[];
+}
+
 export interface RunStore {
   getModel(projectId: string): Promise<WorkflowModel | undefined>;
   getRunModel(projectId: string, runId: string): Promise<WorkflowModel | undefined>;
@@ -53,6 +65,10 @@ export interface RunStore {
   listRuns(projectId: string): Promise<SimulationSummary[]>;
   putRunIndex(projectId: string, runs: SimulationSummary[]): Promise<void>;
   deleteRun(projectId: string, runId: string): Promise<void>;
+  putRunBatch(projectId: string, runId: string, from: number, batch: ReplicationBatch): Promise<void>;
+  /** In the order asked for. Missing batches are left out. */
+  getRunBatches(projectId: string, runId: string, froms: readonly number[]): Promise<ReplicationBatch[]>;
+  deleteRunBatches(projectId: string, runId: string, froms: readonly number[]): Promise<void>;
 }
 
 export interface RunDeps {
@@ -98,8 +114,6 @@ export async function startRun(deps: RunDeps, projectId: string, name: string, c
     completedAt: null,
     error: null,
     stepsDone: 0,
-    baseline: [],
-    technology: [],
     sensitivity: [],
     aiEstimatedFields,
     results: null,
@@ -129,34 +143,70 @@ export async function runStep(deps: RunDeps, message: SimulationMessage): Promis
   const steps = plan(run.config);
   const step = steps[done]!;
   switch (step.kind) {
-    case 'batch':
+    case 'batch': {
+      const batch: ReplicationBatch = { baseline: [], technology: [] };
       for (let rep = step.from; rep < step.to; rep += 1) {
-        run.baseline.push(simulateReplication(model, run.config, 'baseline', rep));
-        run.technology.push(simulateReplication(model, run.config, 'technology', rep));
+        batch.baseline.push(simulateReplication(model, run.config, 'baseline', rep));
+        batch.technology.push(simulateReplication(model, run.config, 'technology', rep));
+      }
+      if (run.baseline && run.technology) {
+        run.baseline.push(...batch.baseline);
+        run.technology.push(...batch.technology);
+      } else {
+        await deps.store.putRunBatch(run.projectId, run.id, step.from, batch);
       }
       break;
-    case 'sensitivity':
-      run.sensitivity = [...(run.sensitivity ?? []), sensitivityParameter(step.key, model, run.config, run.baseline, run.technology)];
+    }
+    case 'sensitivity': {
+      // Each input is varied over the first replications only, so only their batches are read.
+      const reps = await replications(deps, run, steps, POINT_REPLICATIONS);
+      run.sensitivity = [...(run.sensitivity ?? []), sensitivityParameter(step.key, model, run.config, reps.baseline, reps.technology)];
       break;
+    }
     case 'holdout':
       run.holdout = model.holdout ? validateHoldout(model.holdout, run.config, model) : null;
       break;
-    case 'analysis':
-      run.results = analyze(model, run.config, run.baseline, run.technology, model.defaults.workSource, {
-        sensitivity: { replicationsPerPoint: Math.min(POINT_REPLICATIONS, run.baseline.length), parameters: run.sensitivity ?? [] },
+    case 'analysis': {
+      const reps = await replications(deps, run, steps);
+      run.results = analyze(model, run.config, reps.baseline, reps.technology, model.defaults.workSource, {
+        sensitivity: { replicationsPerPoint: Math.min(POINT_REPLICATIONS, reps.baseline.length), parameters: run.sensitivity ?? [] },
         holdout: run.holdout ?? null,
         holdoutUnavailable: model.holdoutUnavailable ?? 'Import again to test the model on a period it never saw.',
         aiFields: run.aiEstimatedFields ?? [],
       });
       run.status = 'completed';
       run.completedAt = new Date(deps.now()).toISOString();
+      // The results now hold everything shown; the working data would only make every read larger.
+      delete run.baseline;
+      delete run.technology;
+      delete run.sensitivity;
+      delete run.holdout;
       break;
+    }
   }
   run.stepsDone = done + 1;
   if (run.status === 'queued') run.status = 'running';
-  await saveIfPresent(deps, run);
-  await next(deps, run);
+  const kept = await saveIfPresent(deps, run);
+  // Only after the results are saved, so a retried analysis step still finds its batches.
+  // A run deleted while this step computed has just had a batch written for it, so that goes too.
+  if (!kept || run.status === 'completed') await dropBatches(deps, run);
+  if (kept) await next(deps, run);
   return 'processed';
+}
+
+/** The replications so far: from the run itself on older runs, otherwise from their batches. With a limit, only the batches that start below it. */
+async function replications(deps: RunDeps, run: StoredRun, steps: readonly Step[], limit = Number.POSITIVE_INFINITY): Promise<ReplicationBatch> {
+  if (run.baseline && run.technology) return { baseline: run.baseline, technology: run.technology };
+  const froms = batchStarts(steps).filter((from) => from < limit);
+  const batches = await deps.store.getRunBatches(run.projectId, run.id, froms);
+  if (batches.length !== froms.length) throw new AppError('NOT_FOUND', 'Part of this simulation is missing. Run it again.');
+  return { baseline: batches.flatMap((b) => b.baseline), technology: batches.flatMap((b) => b.technology) };
+}
+
+const batchStarts = (steps: readonly Step[]): number[] => steps.flatMap((s) => (s.kind === 'batch' ? [s.from] : []));
+
+async function dropBatches(deps: RunDeps, run: StoredRun): Promise<void> {
+  await deps.store.deleteRunBatches(run.projectId, run.id, batchStarts(plan(run.config)));
 }
 
 async function next(deps: RunDeps, run: StoredRun): Promise<void> {
@@ -172,6 +222,7 @@ export async function failRun(deps: RunDeps, message: SimulationMessage, error: 
   run.error = error instanceof AppError ? error.message : 'The simulation could not finish.';
   run.completedAt = new Date(deps.now()).toISOString();
   await saveIfPresent(deps, run);
+  await dropBatches(deps, run);
 }
 
 export async function cancelRun(deps: RunDeps, projectId: string, runId: string): Promise<boolean> {
@@ -180,20 +231,24 @@ export async function cancelRun(deps: RunDeps, projectId: string, runId: string)
   run.status = 'cancelled';
   run.completedAt = new Date(deps.now()).toISOString();
   await saveIfPresent(deps, run);
+  await dropBatches(deps, run);
   return true;
 }
 
 export async function deleteRun(deps: RunDeps, projectId: string, runId: string): Promise<void> {
+  const run = await deps.store.getRun(projectId, runId);
   await deps.store.deleteRun(projectId, runId);
+  if (run) await dropBatches(deps, run);
   await deps.store.putRunIndex(projectId, (await deps.store.listRuns(projectId)).filter((r) => r.id !== runId));
 }
 
-/** A deleted run must not come back because a step finished afterwards. */
-async function saveIfPresent(deps: RunDeps, run: StoredRun): Promise<void> {
-  if (!(await deps.store.getRun(run.projectId, run.id))) return;
+/** A deleted run must not come back because a step finished afterwards. Says whether it was saved. */
+async function saveIfPresent(deps: RunDeps, run: StoredRun): Promise<boolean> {
+  if (!(await deps.store.getRun(run.projectId, run.id))) return false;
   await deps.store.putRun(run);
   const runs = await deps.store.listRuns(run.projectId);
   await deps.store.putRunIndex(run.projectId, runs.map((r) => (r.id === run.id ? summarize(run) : r)));
+  return true;
 }
 
 export function summarize(run: StoredRun): SimulationSummary {
