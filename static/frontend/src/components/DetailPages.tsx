@@ -111,7 +111,8 @@ function DetailPage({ backLabel, context, onBack, children }: { backLabel: strin
         <span className="detail-page-back-chevron" aria-hidden="true" />
         {backLabel}
       </button>
-      {context && <p className="muted detail-page-context">{context}</p>}
+      {/* What the page belongs to leads it, above the part's own heading. */}
+      {context && <h1 className="detail-page-title">{context}</h1>}
       {children}
     </div>
   );

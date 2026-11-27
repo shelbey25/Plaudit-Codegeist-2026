@@ -40,7 +40,8 @@ describe('detail opened as a page', () => {
     await userEvent.click(row);
     const slot = screen.getByTestId('slot');
     expect(within(slot).getByRole('heading', { name: 'What else it touches' })).toBe(document.activeElement);
-    expect(within(slot).getByText('AI drafting assistant')).toBeTruthy();
+    expect(within(slot).getByRole('heading', { level: 1, name: 'AI drafting assistant' })).toBeTruthy();
+    expect(within(slot).getAllByRole('heading').map((h) => h.textContent)).toEqual(['AI drafting assistant', 'What else it touches']);
     expect(within(slot).getByText('Roles by group')).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Plaudit' })).toBeNull();
     expect(screen.queryByRole('tablist')).toBeNull();

@@ -54,7 +54,15 @@ html, body { background: var(--ds-surface, #ffffff); color: var(--pl-ink); }
 .detail-page-back-chevron { flex: none; width: 7px; height: 7px; margin-left: 4px; border-left: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); }
 .detail-page .card-title:focus { outline: none; }
 .detail-hidden[hidden] { display: none; }
-.detail-page-context { margin: -4px 0 0; }
+.app .detail-page-title { margin: 8px 0 0; font: var(--ds-font-heading-xlarge, 653 29px/32px sans-serif); overflow-wrap: anywhere; }
+/* On its own page a part needs no box: its content sits on the page under its heading. */
+.detail-page > .card { border: 0; border-radius: 0; background: transparent; padding: 0; margin-top: 4px; }
+.detail-page > .card > .card-header .card-title { font: var(--ds-font-heading-medium, 600 20px/24px sans-serif); }
+/* On a narrow page, a part's button goes under its heading instead of squeezing it. */
+@container card (max-width: 520px) {
+  .detail-page > .card > .card-header { grid-template-columns: minmax(0, 1fr); }
+  .detail-page > .card > .card-header > button { justify-self: start; margin-top: 0; }
+}
 .full-page-slot, .app-main { display: contents; }
 .app-main[hidden] { display: none; }
 @container app (max-width: 600px) {
