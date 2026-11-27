@@ -1,15 +1,14 @@
 import Button from '@atlaskit/button/new';
 import SectionMessage from '@atlaskit/section-message';
 import Tabs, { Tab, TabList, TabPanel } from '@atlaskit/tabs';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { AskAnalyst } from './components/AskAnalyst';
 import { DeleteDataDialog } from './components/DeleteDataDialog';
 import { CardSkeleton, LoadingRegion, OverviewSkeleton, SkeletonLine, useDelayed, UpdatingNote } from './components/Loading';
-import { DEFAULT_PERIOD, ImportButton, importRange, PeriodPage, periodLabel, type Period } from './components/ImportControls';
+import { DEFAULT_PERIOD, ImportButton, importRange, PeriodSelect, periodProblem, type Period } from './components/ImportControls';
 import { ImportStatus } from './components/ImportStatus';
-import { ScopeField } from './components/Picker';
-import { ProjectPage, projectLabel } from './components/ProjectPicker';
-import { TaskPage, taskScopeLabel } from './components/TaskPicker';
+import { ProjectPicker } from './components/ProjectPicker';
+import { TagFilter } from './components/TagFilter';
 import { useGroup } from './hooks/useGroup';
 import { isRunning, useOverview } from './hooks/useOverview';
 import { LifecyclePage } from './pages/LifecyclePage';
@@ -17,7 +16,6 @@ import { SimulatePage } from './pages/SimulatePage';
 import { OverviewPage } from './pages/OverviewPage';
 import { WorkflowPage } from './pages/WorkflowPage';
 import { api, ApiRequestError } from './services/api';
-import { formatDate } from './utils/format';
 
 const TABS = ['Overview', 'Workflow', 'Lifecycles', 'Simulate'] as const;
 /** Matches the backend's sample period. */
@@ -25,9 +23,6 @@ const SAMPLE_DAYS = 90;
 
 /** How the scope reads after "tasks". */
 const SCOPE = { tag: 'tagged', type: 'of type', component: 'in component', request_type: 'of request type' } as const;
-
-/** Project, period, and tasks are each chosen on a page of their own. */
-type Picker = 'project' | 'period' | 'tasks';
 
 export function App() {
   const [projectId, setProjectId] = useState<string>();
@@ -39,20 +34,6 @@ export function App() {
   // Counts requests from the Overview to open a new simulation form.
   const [startRequests, setStartRequests] = useState(0);
   const [period, setPeriod] = useState<Period>(DEFAULT_PERIOD);
-  const [picking, setPicking] = useState<Picker | null>(null);
-  const pickerButtons = { project: useRef<HTMLButtonElement>(null), period: useRef<HTMLButtonElement>(null), tasks: useRef<HTMLButtonElement>(null) };
-  // Back from a picker page, focus returns to the button that opened it.
-  const openedFrom = useRef<Picker | null>(null);
-  useEffect(() => {
-    if (picking !== null || !openedFrom.current) return;
-    pickerButtons[openedFrom.current].current?.focus();
-    openedFrom.current = null;
-  }, [picking]);
-  const openPicker = (which: Picker) => {
-    openedFrom.current = which;
-    setPicking(which);
-  };
-  const closePicker = () => setPicking(null);
 
   const attempt = async (action: () => Promise<void>) => {
     setActionError(null);
@@ -100,63 +81,23 @@ export function App() {
           <ImportButton
             canImport={canAdminister}
             busy={running || !project}
+            ready={periodProblem(period) === null}
             hasData={projectSnapshot !== null}
             onImport={() => attempt(async () => setImportJob(await api.startImport({ projectId: project!.id, ...importRange(period) })))}
           />
         </div>
       </header>
 
-      {picking === 'project' && (
-        <ProjectPage
-          current={project}
-          onBack={closePicker}
-          onChoose={(id) => {
-            if (id !== project?.id) {
-              setGroupId(null);
-              setProjectId(id);
-            }
-            closePicker();
-          }}
-        />
-      )}
-      {picking === 'period' && (
-        <PeriodPage
-          period={period}
-          coverage={projectSnapshot ? `${formatDate(projectSnapshot.window.from)} to ${formatDate(projectSnapshot.window.to)}` : null}
-          onBack={closePicker}
-          onChoose={(next) => {
-            setPeriod(next);
-            closePicker();
-          }}
-        />
-      )}
-      {picking === 'tasks' && data?.groups && (
-        <TaskPage
-          index={data.groups}
-          selected={selected}
-          onBack={closePicker}
-          onChoose={(id) => {
-            setGroupId(id);
-            closePicker();
-          }}
-        />
-      )}
-      {/* Hidden rather than removed while a picker is open, so Back returns to exactly where the person was. */}
-      <div className="app-main" hidden={picking !== null}>
       <div className="scope-bar" role="group" aria-label="What Plaudit shows">
-        <ScopeField id="scope-project" label="Project" value={project ? projectLabel(project) : loading ? 'Loading…' : 'Choose a project'} onOpen={() => openPicker('project')} buttonRef={pickerButtons.project} />
-        {canAdminister && <ScopeField id="scope-period" label="Period to import" value={periodLabel(period)} onOpen={() => openPicker('period')} buttonRef={pickerButtons.period} disabled={running} />}
-        {projectSnapshot &&
-          (data?.groups ? (
-            <ScopeField id="scope-tasks" label="Show tasks with" value={taskScopeLabel(selected)} onOpen={() => openPicker('tasks')} buttonRef={pickerButtons.tasks} />
-          ) : (
-            <p className="muted scope-note">Import again to look at tasks by tag. This import was made before tags were supported.</p>
-          ))}
-        {selected && (
-          <Button appearance="subtle" onClick={() => setGroupId(null)}>
-            Show all tasks
-          </Button>
-        )}
+        <ProjectPicker
+          project={project}
+          onChange={(id) => {
+            setGroupId(null);
+            setProjectId(id);
+          }}
+        />
+        {canAdminister && <PeriodSelect period={period} disabled={running} onChange={setPeriod} />}
+        {projectSnapshot && <TagFilter index={data?.groups ?? null} selected={selected} onChange={setGroupId} />}
         {updating && <UpdatingNote label="Updating figures" />}
       </div>
 
@@ -310,9 +251,7 @@ export function App() {
         </div>
       )}
 
-      </div>
-
-      {picking === null && data && canAdminister && (projectSnapshot || job) && (
+      {data && canAdminister && (projectSnapshot || job) && (
         <footer className="app-footer">
           <Button appearance="subtle" isDisabled={running} onClick={() => setDeleting('open')}>Delete Plaudit data for this project</Button>
         </footer>

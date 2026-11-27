@@ -122,7 +122,7 @@ The confidence intervals narrow with more runs; they do not say whether the inpu
 
 The form keeps open only what the person must decide: what the technology is, what it acts on, how it helps, how much it handles and gets right, and what it costs, with **None**, **Half**, and **All** as quick choices for savings. Everything else sits under **Fine-tune (optional)**, each part closed with a one-line summary of what it holds: how it performs, new time it adds, team and workload, more about costs, and success and run settings. New time it adds opens by itself when the AI proposed some.
 
-A result starts with the answer: the recommendation, one sentence on why, four facts (time to resolve, hands-on time freed and for whom, money in the first year with its 95% interval, and the share of runs meeting the success criteria), how far to trust it, and up to two things that would change it, from the break-even points already calculated. The reasons behind the recommendation are one click away. Every other part follows under **The detail behind it**, closed, each with a one-line summary.
+A result starts with the answer: the recommendation, one sentence on why, four facts (time to resolve, hands-on time freed and for whom, money in the first year with its 95% interval, and the share of runs meeting the success criteria), how far to trust it, and up to two things that would change it, from the break-even points already calculated. The reasons behind the recommendation are one click away. Every other part follows under **The detail behind it** as a row with its one-line answer. Selecting a row opens that part as a page of its own; **Back to the answer**, or Escape, returns to the answer as it was left.
 
 ### Comparing two simulations
 

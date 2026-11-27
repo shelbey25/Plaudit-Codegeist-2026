@@ -1,8 +1,7 @@
-import { useEffect, useState } from 'react';
+import { AsyncSelect } from '@atlaskit/select';
 import type { ProjectSummary } from '../../../../shared/schemas/api';
-import { api, type ApiRequestError } from '../services/api';
-import { LoadingRegion, SkeletonLine, useDelayed } from './Loading';
-import { PickerList, PickerOption, PickerPage, PickerSearch } from './Picker';
+import { api } from '../services/api';
+import { OptionLabel, wrapStyles } from './SelectOption';
 
 const TYPE: Record<string, string> = {
   service_desk: 'Service project',
@@ -11,63 +10,35 @@ const TYPE: Record<string, string> = {
   product_discovery: 'Product Discovery project',
 };
 
-export const projectLabel = (project: ProjectSummary): string => `${project.name} (${project.key})`;
+interface Option {
+  label: string;
+  value: string;
+  name: string;
+  detail: string;
+}
+const toOption = (project: ProjectSummary): Option => ({
+  label: `${project.name} (${project.key})`,
+  value: project.id,
+  name: project.name,
+  detail: `${project.key} · ${TYPE[project.typeKey] ?? 'Jira project'}`,
+});
 
-/** Projects the person can browse, searched as they type. */
-export function ProjectPage({ current, onChoose, onBack }: { current: ProjectSummary | null; onChoose: (projectId: string) => void; onBack: () => void }) {
-  const [query, setQuery] = useState('');
-  const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const loading = useDelayed(projects === null && error === null, 150);
-
-  useEffect(() => {
-    let stopped = false;
-    // The first list comes at once; later ones wait for a pause in typing. Earlier results stay until then.
-    const timer = setTimeout(
-      () =>
-        api.projects(query.trim()).then(
-          (next) => {
-            if (stopped) return;
-            setProjects(next);
-            setError(null);
-          },
-          (cause: ApiRequestError) => !stopped && setError(cause.message),
-        ),
-      query ? 250 : 0,
-    );
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-    };
-  }, [query]);
-
+export function ProjectPicker({ project, onChange }: { project: ProjectSummary | null; onChange: (projectId: string) => void }) {
   return (
-    <PickerPage title="Project" description="Plaudit keeps each project's history separately. Projects you can browse in Jira are listed." onBack={onBack}>
-      <PickerSearch label="Find a project by name or key" value={query} onChange={setQuery} />
-      {error && <p className="muted">{error}</p>}
-      {loading && (
-        <LoadingRegion label="Loading projects">
-          <div className="picker-skeleton">
-            {[60, 45, 70, 50].map((width) => (
-              <SkeletonLine key={width} width={`${width}%`} />
-            ))}
-          </div>
-        </LoadingRegion>
-      )}
-      {projects && projects.length > 0 && (
-        <PickerList>
-          {projects.map((project) => (
-            <PickerOption
-              key={project.id}
-              name={project.name}
-              detail={`${project.key} · ${TYPE[project.typeKey] ?? 'Jira project'}`}
-              current={current?.id === project.id}
-              onSelect={() => onChoose(project.id)}
-            />
-          ))}
-        </PickerList>
-      )}
-      {projects?.length === 0 && <p className="muted">{query.trim() ? `No project you can browse matches "${query.trim()}".` : 'No projects you can browse were found.'}</p>}
-    </PickerPage>
+    <div className="scope-field scope-project">
+      <label className="scope-label" htmlFor="project-picker">
+        Project
+      </label>
+      <AsyncSelect<Option>
+        inputId="project-picker"
+        placeholder="Select a project"
+        styles={wrapStyles<Option>()}
+        defaultOptions
+        value={project ? toOption(project) : null}
+        loadOptions={async (query: string) => (await api.projects(query)).map(toOption)}
+        formatOptionLabel={(option, { context }) => (context === 'menu' ? <OptionLabel name={option.name} detail={option.detail} /> : option.label)}
+        onChange={(option) => option && onChange(option.value)}
+      />
+    </div>
   );
 }

@@ -1,6 +1,7 @@
 import SectionMessage from '@atlaskit/section-message';
 import type { HoldoutMeasure, HoldoutValidation, ScenarioResult, SimulationResults as Results, SimulationRunView, Spread } from '../../../../../shared/schemas/simulation';
 import { Card } from '../../components/Card';
+import { DetailPages, type Detail } from '../../components/DetailPages';
 import { DataTable } from '../../components/DataTable';
 import { SourceTag } from '../../components/SourceTag';
 import { formatHours, formatMoney, formatPercent } from '../../utils/format';
@@ -56,31 +57,23 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
   const holdout = r.validation.holdout ?? null;
   const holdoutUnavailable = r.validation.holdoutUnavailable ?? 'This run was saved before the check against later history existed. Run it again to see it.';
 
-  return (
-    <div className="stack">
-      {aiFields.length > 0 && (
-        <SectionMessage appearance="discovery" title="Some inputs are AI estimates">
-          <p>
-            {aiFields.length === 1 ? 'One input' : `${aiFields.length} inputs`} drafted by Plaudit Analyst {aiFields.length === 1 ? 'was' : 'were'} run without being changed. They are tagged AI estimate under
-            Assumptions. Treat this result as a first look until someone with evidence has checked them.
-          </p>
-        </SectionMessage>
-      )}
-      <Answer run={run} />
-
-      <h2 className="dash-section-title results-detail-title">The detail behind it</h2>
-      <p className="muted results-detail-hint">Open any part to see how the answer was reached.</p>
-
-      {r.dependencies && <DependenciesCard report={r.dependencies} summary={dependenciesSummary(r)} />}
-
-      {r.sensitivity && r.sensitivity.parameters.length > 0 && (
-        <SensitivityCard sensitivity={r.sensitivity} savingsRealization={run.config.operations.savingsRealization} summary={sensitivitySummary(r, run.config.operations.savingsRealization)} />
-      )}
-
-      {r.confidence && <ConfidenceCard confidence={r.confidence} probabilityOfSuccess={r.probabilityOfSuccess} summary={confidenceSummary(r)} />}
-
+  const details: Detail[] = [];
+  if (r.dependencies) {
+    details.push({ id: 'touches', title: 'What else it touches', summary: dependenciesSummary(r), page: <DependenciesCard report={r.dependencies} /> });
+  }
+  if (r.sensitivity && r.sensitivity.parameters.length > 0) {
+    const realization = run.config.operations.savingsRealization;
+    details.push({ id: 'depends', title: 'What the result depends on', summary: sensitivitySummary(r, realization), page: <SensitivityCard sensitivity={r.sensitivity} savingsRealization={realization} /> });
+  }
+  if (r.confidence) {
+    details.push({ id: 'sure', title: 'How sure these results are', summary: confidenceSummary(r), page: <ConfidenceCard confidence={r.confidence} probabilityOfSuccess={r.probabilityOfSuccess} /> });
+  }
+  details.push({
+    id: 'compare',
+    title: 'Baseline and with technology',
+    summary: 'Every measure, with and without the technology, and how much it varies across runs.',
+    page: (
       <Card
-        summary={`Every measure, with and without the technology, and how much it varies across runs.`}
         title="Baseline and with technology"
         subtitle={`Means across ${run.config.run.replications} runs of ${run.config.run.days} days. Ranges hold the middle 90% of runs. Each change compares a run with its own baseline, which had the same random arrivals.`}
       >
@@ -112,47 +105,63 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
           ]}
         />
       </Card>
-
-      <div className="grid-2">
-        <Card summary={moneySummary(r)} title="Money, per month" subtitle="Released time is shown separately from cash. Only the share you said becomes savings counts as benefit.">
-          <dl className="review">
-            <Row term="Hands-on hours released" value={count(f.releasedHoursPerMonth.mean)} />
-            <Row term="Value of that time" value={formatMoney(f.releasedValuePerMonth.mean)} />
-            <Row term="Counted as savings" value={`${formatMoney(f.releasedValuePerMonth.mean * run.config.operations.savingsRealization)} (${formatPercent(run.config.operations.savingsRealization)})`} />
-            <Row term="Technology cost" value={formatMoney(f.techCostPerMonth.mean)} />
-            {(f.trainingHours ?? 0) > 0 && <Row term="Training, once" value={`${count(f.trainingHours!)} hours, ${formatMoney(f.trainingCost ?? 0)}`} />}
-            <Row term="Net benefit a month" value={formatMoney(f.monthlyNetBenefit.mean)} />
-            <Row
-              term={`First year, after ${formatMoney(run.config.technology.implementationCost)} to implement${(f.trainingCost ?? 0) > 0 ? ' and training' : ''}`}
-              value={formatMoney(f.annualNetBenefit.mean)}
-            />
-            <Row term="First-year return" value={f.firstYearRoi ? formatPercent(f.firstYearRoi.mean) : 'Not defined, no technology cost'} />
-            <Row term="Payback" value={f.paybackMonths === null ? 'Does not pay back' : `${Math.round(f.paybackMonths * 10) / 10} months`} />
-            <Row term="Runs with a positive first year" value={formatPercent(f.probabilityPositive)} />
-          </dl>
-        </Card>
-
-        <Card summary={baselineSummary(r)} title="Does the baseline match history?" subtitle="The baseline should reproduce what was observed before its predictions are trusted.">
-          <dl className="review">
-            <Row term="Median cycle time, observed" value={r.validation.observedMedianCycleHours === null ? 'Unknown' : formatHours(r.validation.observedMedianCycleHours)} />
-            <Row term="Median resolution time, simulated" value={`${formatHours(r.validation.simulatedMedianResolutionHours)}${relative(r.validation.medianError)}`} />
-            <Row term="Resolved per day, observed" value={count(r.validation.observedCompletionsPerDay)} />
-            <Row term="Resolved per day, simulated" value={`${count(r.validation.simulatedCompletionsPerDay)}${relative(r.validation.throughputError)}`} />
-          </dl>
-          <ul className="limitations">
-            {r.validation.limitations.map((l) => (
-              <li key={l} className="muted">
-                {l}
-              </li>
-            ))}
-          </ul>
-          <h3 className="section-title">Against history it was not built from</h3>
-          {holdout ? <Holdout holdout={holdout} /> : <p className="muted">{holdoutUnavailable}</p>}
-        </Card>
-      </div>
-
-      {r.sideEffects && r.sideEffects.length > 0 && (
-        <Card summary={newTimeSummary(r)} title="New time it adds" subtitle="Already included in every figure above. Hours a month are hands-on time in the technology scenario; ranges hold the middle 90% of runs.">
+    ),
+  });
+  details.push({
+    id: 'money',
+    title: 'Money, per month',
+    summary: moneySummary(r),
+    page: (
+      <Card title="Money, per month" subtitle="Released time is shown separately from cash. Only the share you said becomes savings counts as benefit.">
+        <dl className="review">
+          <Row term="Hands-on hours released" value={count(f.releasedHoursPerMonth.mean)} />
+          <Row term="Value of that time" value={formatMoney(f.releasedValuePerMonth.mean)} />
+          <Row term="Counted as savings" value={`${formatMoney(f.releasedValuePerMonth.mean * run.config.operations.savingsRealization)} (${formatPercent(run.config.operations.savingsRealization)})`} />
+          <Row term="Technology cost" value={formatMoney(f.techCostPerMonth.mean)} />
+          {(f.trainingHours ?? 0) > 0 && <Row term="Training, once" value={`${count(f.trainingHours!)} hours, ${formatMoney(f.trainingCost ?? 0)}`} />}
+          <Row term="Net benefit a month" value={formatMoney(f.monthlyNetBenefit.mean)} />
+          <Row
+            term={`First year, after ${formatMoney(run.config.technology.implementationCost)} to implement${(f.trainingCost ?? 0) > 0 ? ' and training' : ''}`}
+            value={formatMoney(f.annualNetBenefit.mean)}
+          />
+          <Row term="First-year return" value={f.firstYearRoi ? formatPercent(f.firstYearRoi.mean) : 'Not defined, no technology cost'} />
+          <Row term="Payback" value={f.paybackMonths === null ? 'Does not pay back' : `${Math.round(f.paybackMonths * 10) / 10} months`} />
+          <Row term="Runs with a positive first year" value={formatPercent(f.probabilityPositive)} />
+        </dl>
+      </Card>
+    ),
+  });
+  details.push({
+    id: 'history',
+    title: 'Does the baseline match history?',
+    summary: baselineSummary(r),
+    page: (
+      <Card title="Does the baseline match history?" subtitle="The baseline should reproduce what was observed before its predictions are trusted.">
+        <dl className="review">
+          <Row term="Median cycle time, observed" value={r.validation.observedMedianCycleHours === null ? 'Unknown' : formatHours(r.validation.observedMedianCycleHours)} />
+          <Row term="Median resolution time, simulated" value={`${formatHours(r.validation.simulatedMedianResolutionHours)}${relative(r.validation.medianError)}`} />
+          <Row term="Resolved per day, observed" value={count(r.validation.observedCompletionsPerDay)} />
+          <Row term="Resolved per day, simulated" value={`${count(r.validation.simulatedCompletionsPerDay)}${relative(r.validation.throughputError)}`} />
+        </dl>
+        <ul className="limitations">
+          {r.validation.limitations.map((l) => (
+            <li key={l} className="muted">
+              {l}
+            </li>
+          ))}
+        </ul>
+        <h3 className="section-title">Against history it was not built from</h3>
+        {holdout ? <Holdout holdout={holdout} /> : <p className="muted">{holdoutUnavailable}</p>}
+      </Card>
+    ),
+  });
+  if (r.sideEffects && r.sideEffects.length > 0) {
+    details.push({
+      id: 'new-time',
+      title: 'New time it adds',
+      summary: newTimeSummary(r),
+      page: (
+        <Card title="New time it adds" subtitle="Already included in every figure in this result. Hours a month are hands-on time in the technology scenario; ranges hold the middle 90% of runs.">
           <DataTable
             label="New time it adds"
             rows={r.sideEffects}
@@ -167,19 +176,31 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
             ]}
           />
         </Card>
-      )}
-
-      {r.criteriaUsed.length > 0 && (
-        <Card title="Success criteria" summary={r.criteriaUsed.join('; ')}>
+      ),
+    });
+  }
+  if (r.criteriaUsed.length > 0) {
+    details.push({
+      id: 'criteria',
+      title: 'Success criteria',
+      summary: r.criteriaUsed.join('; '),
+      page: (
+        <Card title="Success criteria">
           <ul className="reasons">
             {r.criteriaUsed.map((c) => (
               <li key={c}>{c}</li>
             ))}
           </ul>
         </Card>
-      )}
-
-      <Card summary={assumptionsSummary(r)} title="Assumptions" subtitle="Change any of these and run again to see how much the result depends on it.">
+      ),
+    });
+  }
+  details.push({
+    id: 'assumptions',
+    title: 'Assumptions',
+    summary: assumptionsSummary(r),
+    page: (
+      <Card title="Assumptions" subtitle="Change any of these and run again to see how much the result depends on it.">
         <ul className="assumptions">
           {r.assumptions.map((a) => (
             <li key={a.label}>
@@ -191,7 +212,21 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
           ))}
         </ul>
       </Card>
-    </div>
+    ),
+  });
+
+  return (
+    <DetailPages details={details} title="The detail behind it" hint="Open any part to see how the answer was reached." backLabel="Back to the answer">
+      {aiFields.length > 0 && (
+        <SectionMessage appearance="discovery" title="Some inputs are AI estimates">
+          <p>
+            {aiFields.length === 1 ? 'One input' : `${aiFields.length} inputs`} drafted by Plaudit Analyst {aiFields.length === 1 ? 'was' : 'were'} run without being changed. They are tagged AI estimate under
+            Assumptions. Treat this result as a first look until someone with evidence has checked them.
+          </p>
+        </SectionMessage>
+      )}
+      <Answer run={run} />
+    </DetailPages>
   );
 }
 

@@ -52,8 +52,8 @@ const lifecycles = (extra: Partial<LifecyclePage> = {}): LifecyclePage => ({
 });
 const noGroups = { kind: 'tag', groups: [], total: 0, omitted: 0, ungrouped: 0, paths: null };
 const pickTag = async () => {
-  await userEvent.click(await screen.findByRole('button', { name: 'Show tasks with All tasks' }));
-  await userEvent.click(await screen.findByRole('button', { name: 'booking-client 124 tasks' }));
+  await userEvent.click(await screen.findByLabelText('Show tasks with'));
+  await userEvent.click(await screen.findByText('booking-client'));
 };
 
 const overview = (extra: Partial<OverviewResponse> = {}): OverviewResponse => ({
@@ -564,13 +564,13 @@ describe('lifecycles by group', () => {
   });
 });
 
-describe('choosing what Plaudit shows, each on its own page', () => {
+describe('the header and its choices', () => {
   const projects = [
     { id: '10042', key: 'SUP', name: 'Support', typeKey: 'service_desk' },
     { id: '20001', key: 'BIL', name: 'Billing', typeKey: 'software' },
   ];
 
-  it('keeps the actions beside the title, and the choices on one line below it, each with a label', async () => {
+  it('keeps the actions beside the title, and the choices on one line below it, each labelled', async () => {
     rovo.isEnabled.mockResolvedValue(true);
     respond({ getOverview: overview() });
     render(<App />);
@@ -578,33 +578,27 @@ describe('choosing what Plaudit shows, each on its own page', () => {
     expect(within(actions as HTMLElement).getByRole('button', { name: 'Import again' })).toBeTruthy();
     expect(actions.closest('.app-header')!.querySelector('h1')!.textContent).toBe('Plaudit');
     const bar = screen.getByRole('group', { name: 'What Plaudit shows' });
-    expect(within(bar).getAllByRole('button').map((b) => b.getAttribute('aria-labelledby') && b.textContent)).toEqual(['Support (SUP)', 'Last 90 days', 'All tasks']);
-    expect(within(bar).getByText('Period to import')).toBeTruthy();
+    expect([...bar.querySelectorAll('label.scope-label')].map((l) => l.textContent)).toEqual(['Project', 'Period to import', 'Show tasks with']);
+    expect(within(bar).getByLabelText('Project')).toBeTruthy();
   });
 
-  it('finds and opens another project, then returns focus to where it was opened', async () => {
+  it('lists projects with their key and type, and opens the one chosen', async () => {
     respond({ getOverview: overview(), listProjects: (p: { query: string }) => projects.filter((x) => `${x.name} ${x.key}`.toLowerCase().includes(p.query.toLowerCase())) });
     render(<App />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Project Support (SUP)' }));
-    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Project' }));
-    expect(screen.queryByRole('tab', { name: 'Overview' })).toBeNull();
-    expect((await screen.findByRole('button', { name: 'Support SUP · Service project' })).getAttribute('aria-current')).toBe('true');
-    await userEvent.type(screen.getByLabelText('Find a project by name or key'), 'bil');
+    await userEvent.click(await screen.findByLabelText('Project'));
+    expect(await screen.findByText('BIL · Software project')).toBeTruthy();
+    await userEvent.type(screen.getByLabelText('Project'), 'bil');
     await waitFor(() => expect(calls('listProjects')).toContainEqual({ query: 'bil' }));
-    await waitFor(() => expect(screen.queryByRole('button', { name: /^Support/ })).toBeNull());
-    await userEvent.click(screen.getByRole('button', { name: 'Billing BIL · Software project' }));
+    await userEvent.click(await screen.findByText('Billing'));
     await waitFor(() => expect(calls('getOverview')).toContainEqual({ projectId: '20001' }));
-    expect(screen.queryByRole('heading', { name: 'Project' })).toBeNull();
-    await waitFor(() => expect(document.activeElement!.id).toBe('scope-project'));
   });
 
-  it('imports the period chosen on its own page, including a custom range', async () => {
+  it('imports the period chosen, with each choice showing where it starts', async () => {
     respond({ getOverview: overview(), beginImport: job({ status: 'queued', phase: 'queued' }) });
     render(<App />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Period to import Last 90 days' }));
-    expect(screen.getByText(/The history shown now covers/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: /^Last 90 days/ }).getAttribute('aria-current')).toBe('true');
-    await userEvent.click(screen.getByRole('button', { name: /^Last 365 days/ }));
+    await userEvent.click(await screen.findByLabelText('Period to import'));
+    expect(screen.getAllByText(/^From .* to today$/)).toHaveLength(4);
+    await userEvent.click(screen.getByText('Last 365 days'));
     await userEvent.click(screen.getByRole('button', { name: 'Import again' }));
     expect(calls('beginImport')).toEqual([{ projectId: '10042', days: 365 }]);
   });
@@ -612,42 +606,23 @@ describe('choosing what Plaudit shows, each on its own page', () => {
   it('takes a custom range only when the first day comes first', async () => {
     respond({ getOverview: overview(), beginImport: job({ status: 'queued', phase: 'queued' }) });
     render(<App />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Period to import Last 90 days' }));
-    await userEvent.click(screen.getByRole('button', { name: /^Custom range/ }));
-    // Until dates are used, the next import still reads the last 90 days.
-    expect(screen.getByRole('button', { name: /^Last 90 days/ }).getAttribute('aria-current')).toBe('true');
-    expect(screen.getByRole('button', { name: /^Custom range/ }).getAttribute('aria-current')).toBeNull();
+    await userEvent.click(await screen.findByLabelText('Period to import'));
+    await userEvent.click(screen.getByText('Custom range'));
+    expect(screen.getByRole('button', { name: 'Import again' }).hasAttribute('disabled')).toBe(true);
     await userEvent.type(screen.getByLabelText('From'), '2026-11-20');
     await userEvent.type(screen.getByLabelText('To'), '2026-11-01');
     expect(screen.getByText('The first day must come before the last.')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Use these dates' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Import again' }).hasAttribute('disabled')).toBe(true);
     await userEvent.clear(screen.getByLabelText('From'));
     await userEvent.type(screen.getByLabelText('From'), '2026-10-01');
-    await userEvent.click(screen.getByRole('button', { name: 'Use these dates' }));
-    expect(await screen.findByRole('button', { name: 'Period to import Oct 1, 2026 to Nov 1, 2026' })).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Import again' }));
     expect(calls('beginImport')).toEqual([{ projectId: '10042', from: new Date('2026-10-01T00:00:00').toISOString(), to: new Date('2026-11-01T23:59:59').toISOString() }]);
-  });
-
-  it('leaves everything as it was on Back or Escape, where the person had got to', async () => {
-    respond({ getOverview: overview(), getLifecycles: lifecycles(), getLifecycleGroups: noGroups });
-    render(<App />);
-    await userEvent.click(await screen.findByRole('tab', { name: 'Lifecycles' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Show tasks with All tasks' }));
-    expect(screen.getByRole('heading', { name: 'Show tasks with' })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Tags (Jira labels)' })).toBeTruthy();
-    await userEvent.keyboard('{Escape}');
-    expect(document.activeElement!.id).toBe('scope-tasks');
-    await userEvent.click(screen.getByRole('button', { name: 'Show tasks with All tasks' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
-    expect(screen.getByRole('tab', { name: 'Lifecycles', selected: true })).toBeTruthy();
-    expect(calls('getGroup')).toEqual([]);
   });
 
   it('offers no period to someone who cannot import', async () => {
     respond({ getOverview: overview({ permissions: { canView: true, canAdminister: false } }) });
     render(<App />);
-    await screen.findByRole('button', { name: 'Project Support (SUP)' });
-    expect(screen.queryByRole('button', { name: /^Period to import/ })).toBeNull();
+    await screen.findByLabelText('Project');
+    expect(screen.queryByLabelText('Period to import')).toBeNull();
   });
 });

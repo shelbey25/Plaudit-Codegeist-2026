@@ -1,77 +1,81 @@
 import Button from '@atlaskit/button/new';
+import Select from '@atlaskit/select';
 import Textfield from '@atlaskit/textfield';
-import { useState } from 'react';
 import type { StartImportInput } from '../../../../shared/schemas/api';
 import { formatDate } from '../utils/format';
-import { PickerList, PickerOption, PickerPage } from './Picker';
+import { OptionLabel, wrapStyles } from './SelectOption';
 
-const PRESETS = [30, 90, 180, 365] as const;
+/** The period the next import reads: a number of days back from now, or, with days 0, two dates (YYYY-MM-DD). */
+export interface Period {
+  days: number;
+  from: string;
+  to: string;
+}
+export const DEFAULT_PERIOD: Period = { days: 90, from: '', to: '' };
 
-/** The period the next import reads: a number of days back from now, or two dates (YYYY-MM-DD). */
-export type Period = { days: number } | { from: string; to: string };
-export const DEFAULT_PERIOD: Period = { days: 90 };
+interface Option {
+  label: string;
+  value: number;
+}
+const OPTIONS: Option[] = [30, 90, 180, 365].map((days) => ({ label: `Last ${days} days`, value: days })).concat({ label: 'Custom range', value: 0 });
 
 type Range = Pick<StartImportInput, 'days' | 'from' | 'to'>;
 
-const day = (date: string) => formatDate(`${date}T12:00:00`);
-export const periodLabel = (period: Period): string => ('days' in period ? `Last ${period.days} days` : `${day(period.from)} to ${day(period.to)}`);
-export const importRange = (period: Period): Range =>
-  'days' in period ? { days: period.days } : { from: new Date(`${period.from}T00:00:00`).toISOString(), to: new Date(`${period.to}T23:59:59`).toISOString() };
+/** Why the period cannot be imported yet, if it cannot. */
+export const periodProblem = (period: Period): string | null =>
+  period.days > 0 ? null : !period.from || !period.to ? 'Choose the first and last day.' : period.from > period.to ? 'The first day must come before the last.' : null;
 
-export function ImportButton({ canImport, busy, hasData, onImport }: { canImport: boolean; busy: boolean; hasData: boolean; onImport: () => void }) {
+export const importRange = (period: Period): Range =>
+  period.days > 0 ? { days: period.days } : { from: new Date(`${period.from}T00:00:00`).toISOString(), to: new Date(`${period.to}T23:59:59`).toISOString() };
+
+export function ImportButton({ canImport, busy, ready, hasData, onImport }: { canImport: boolean; busy: boolean; ready: boolean; hasData: boolean; onImport: () => void }) {
   return (
-    <Button appearance="primary" isDisabled={!canImport || busy} onClick={onImport}>
+    <Button appearance="primary" isDisabled={!canImport || busy || !ready} onClick={onImport}>
       {hasData ? 'Import again' : 'Import history'}
     </Button>
   );
 }
 
 /** Chooses the period for the next import. It changes nothing shown until someone imports. */
-export function PeriodPage({ period, coverage, now = Date.now(), onChoose, onBack }: { period: Period; coverage: string | null; now?: number; onChoose: (period: Period) => void; onBack: () => void }) {
-  const [custom, setCustom] = useState('from' in period);
-  const [from, setFrom] = useState('from' in period ? period.from : '');
-  const [to, setTo] = useState('from' in period ? period.to : '');
-  const invalid = !from || !to || from > to;
-  const since = (days: number) => formatDate(new Date(now - days * 86_400_000).toISOString());
-
+export function PeriodSelect({ period, disabled, now = Date.now(), onChange }: { period: Period; disabled: boolean; now?: number; onChange: (period: Period) => void }) {
+  const since = (days: number) => `From ${formatDate(new Date(now - days * 86_400_000).toISOString())} to today`;
+  const problem = periodProblem(period);
   return (
-    <PickerPage
-      title="Period to import"
-      description={
+    <>
+      <div className="scope-field scope-period">
+        <label className="scope-label" htmlFor="import-range">
+          Period to import
+        </label>
+        <Select<Option>
+          inputId="import-range"
+          options={OPTIONS}
+          value={OPTIONS.find((o) => o.value === period.days)}
+          onChange={(option) => option && onChange({ ...period, days: option.value })}
+          formatOptionLabel={(option, { context }) =>
+            context === 'menu' ? <OptionLabel name={option.label} detail={option.value > 0 ? since(option.value) : 'Choose the first and last day'} /> : option.label
+          }
+          styles={wrapStyles<Option>()}
+          isSearchable={false}
+          isDisabled={disabled}
+        />
+      </div>
+      {period.days === 0 && (
         <>
-          Plaudit reads history from this period the next time you import. Choosing one changes nothing shown until then.
-          {coverage && ` The history shown now covers ${coverage}.`}
+          <div className="scope-field scope-date">
+            <label className="scope-label" htmlFor="import-from">
+              From
+            </label>
+            <Textfield id="import-from" type="date" value={period.from} isDisabled={disabled} onChange={(e) => onChange({ ...period, from: (e.target as HTMLInputElement).value })} />
+          </div>
+          <div className="scope-field scope-date">
+            <label className="scope-label" htmlFor="import-to">
+              To
+            </label>
+            <Textfield id="import-to" type="date" value={period.to} isDisabled={disabled} onChange={(e) => onChange({ ...period, to: (e.target as HTMLInputElement).value })} />
+          </div>
+          {period.from && period.to && problem && <p className="scope-note scope-problem">{problem}</p>}
         </>
-      }
-      onBack={onBack}
-    >
-      <PickerList>
-        {PRESETS.map((days) => (
-          <PickerOption key={days} name={`Last ${days} days`} detail={`From ${since(days)} to today`} current={'days' in period && period.days === days} onSelect={() => onChoose({ days })} />
-        ))}
-        {/* Marked only once its dates are in use, so Selected always names what the next import reads. */}
-        <PickerOption name="Custom range" detail={'from' in period ? periodLabel(period) : 'Choose the first and last day'} current={'from' in period} onSelect={() => setCustom(true)} />
-      </PickerList>
-      {custom && (
-        <div className="picker-custom" role="group" aria-label="Custom range">
-          <div className="field date-field">
-            <label htmlFor="period-from">From</label>
-            <Textfield id="period-from" type="date" value={from} onChange={(e) => setFrom((e.target as HTMLInputElement).value)} />
-          </div>
-          <div className="field date-field">
-            <label htmlFor="period-to">To</label>
-            <Textfield id="period-to" type="date" value={to} onChange={(e) => setTo((e.target as HTMLInputElement).value)} />
-          </div>
-          <Button appearance="primary" isDisabled={invalid} onClick={() => onChoose({ from, to })}>
-            Use these dates
-          </Button>
-          {from && to && from > to && (
-            <ul className="problems">
-              <li>The first day must come before the last.</li>
-            </ul>
-          )}
-        </div>
       )}
-    </PickerPage>
+    </>
   );
 }

@@ -88,7 +88,12 @@ function respond(responders: Record<string, Responder>) {
 const calls = (name: string) => invoke.mock.calls.filter(([n]) => n === name).map(([, p]) => p);
 const draw = () => render(<SimulatePage projectId="10042" importJobId="job-1" canAdminister filtered={false} />);
 /** Opens a collapsed part of the page, as a person would. */
-const open = async (name: string) => userEvent.click(screen.getByRole('button', { name }));
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** A collapsible card's toggle, or a row that opens a part of the result as its own page, which also carries its one-line answer. */
+const part = (name: string) => new RegExp(`^${escape(name)}( |$)`);
+/** Opens a part of the page, as a person would. */
+const open = async (name: string) => userEvent.click(await screen.findByRole('button', { name: part(name) }));
+const back = async () => userEvent.click(screen.getByRole('button', { name: 'Back to the answer' }));
 
 beforeEach(() => {
   invoke.mockReset();
@@ -193,6 +198,8 @@ describe('Simulate tab', () => {
     expect(change.querySelector('.better, .worse')).toBeNull();
     expect(screen.getByText(/at least 80% of the freed time becomes savings, for example by not hiring\. You counted 0%/)).toBeTruthy();
     expect(screen.getByText(/not a calibrated probability/)).toBeTruthy();
+    await back();
+    await open('Money, per month');
     expect(screen.getByText('Does not pay back')).toBeTruthy();
   });
 
@@ -268,7 +275,7 @@ describe('checks on a result', () => {
     respond({ getSimulationSetup: setup, listSimulations: [run('completed')], getSimulation: run('completed', { results }) });
     draw();
     await userEvent.click(await screen.findByRole('button', { name: 'Triage pilot' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Does the baseline match history?' }));
+    await open('Does the baseline match history?');
     const table = screen.getByRole('table', { name: 'Against history it was not built from' });
     const median = within(table).getByText('Median resolution time').closest('tr')!;
     expect(within(median).getByText('+15%')).toBeTruthy();
@@ -282,6 +289,7 @@ describe('checks on a result', () => {
     respond({ getSimulationSetup: setup, listSimulations: [run('completed')], getSimulation: run('completed', { results: short }) });
     draw();
     await userEvent.click(await screen.findByRole('button', { name: 'Triage pilot' }));
+    await open('Does the baseline match history?');
     expect(await screen.findByText(/too short to split/)).toBeTruthy();
   });
 
@@ -291,9 +299,9 @@ describe('checks on a result', () => {
     respond({ getSimulationSetup: setup, listSimulations: [run('completed')], getSimulation: counted });
     draw();
     await userEvent.click(await screen.findByRole('button', { name: 'Triage pilot' }));
-    const card = await screen.findByRole('region', { name: 'What the result depends on' });
-    expect(within(card).getByText(/above 65%, given the other assumptions/, { selector: '.card-summary' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /^What the result depends on Has a positive first year when cases it gets right is above 65%/ })).toBeTruthy();
     await open('What the result depends on');
+    const card = screen.getByRole('region', { name: 'What the result depends on' });
     expect(within(card).queryByText(/counts as \$0 of savings/)).toBeNull();
     expect(within(card).getAllByText(/above 65%/).length).toBeGreaterThan(0);
     expect(within(card).getByText(/no positive first year at any value tried/)).toBeTruthy();
@@ -315,8 +323,9 @@ describe('checks on a result', () => {
     respond({ getSimulationSetup: setup, listSimulations: [run('completed')], getSimulation: run('completed', { results: legacy, config, aiEstimatedFields: undefined } as never) });
     draw();
     await userEvent.click(await screen.findByRole('button', { name: 'Triage pilot' }));
+    expect(screen.queryByRole('button', { name: part('What the result depends on') })).toBeNull();
+    await open('Does the baseline match history?');
     expect(await screen.findByText(/saved before the check against later history existed/)).toBeTruthy();
-    expect(screen.queryByRole('region', { name: 'What the result depends on' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Change inputs and run again' }));
     expect((screen.getByLabelText('People work only during working hours') as HTMLInputElement).checked).toBe(false);
   });
@@ -412,8 +421,9 @@ describe('sensitivity with no savings counted', () => {
     respond({ getSimulationSetup: setup, listSimulations: [run('completed')], getSimulation: run('completed', { results: { ...results!, sensitivity } }) });
     draw();
     await userEvent.click(await screen.findByRole('button', { name: 'Triage pilot' }));
-    const card = await screen.findByRole('region', { name: 'What the result depends on' });
+    expect(await screen.findByRole('button', { name: /^What the result depends on No freed time is counted as savings/ })).toBeTruthy();
     await open('What the result depends on');
+    const card = screen.getByRole('region', { name: 'What the result depends on' });
     expect(within(card).getByText(/counts as \$0 of savings/)).toBeTruthy();
     expect(within(card).getByRole('heading', { name: 'Median resolution time by cases it gets right' })).toBeTruthy();
   });
@@ -487,6 +497,8 @@ describe('new time it adds', () => {
     const table = screen.getByRole('table', { name: 'New time it adds' });
     expect(within(within(table).getByText('Complaints').closest('tr')!).getByText('12.4 (10 to 15)')).toBeTruthy();
     expect(within(within(table).getByText('Onboarding course').closest('tr')!).getByText('One-off')).toBeTruthy();
+    await back();
+    await open('Money, per month');
     expect(screen.getByText('8 hours, $360')).toBeTruthy();
   });
 });
@@ -616,9 +628,9 @@ describe('how sure the results are, and what else they touch', () => {
     respond({ getSimulationSetup: setup, listSimulations: [{ ...run('completed'), config: undefined }], getSimulation: run('completed', { results: withReports, probabilityOfSuccess: undefined } as never) });
     draw();
     await userEvent.click(await screen.findByRole('button', { name: 'Triage pilot' }));
-    const card = await screen.findByRole('region', { name: 'How sure these results are' });
-    expect(within(card).getByText(/^Medium data confidence, a heuristic\./)).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /^How sure these results are Medium data confidence, a heuristic\./ })).toBeTruthy();
     await open('How sure these results are');
+    const card = screen.getByRole('region', { name: 'How sure these results are' });
     const table = within(card).getByRole('table', { name: 'Precision of each change' });
     expect(within(table).getByText('-2.5 h to -2.2 h')).toBeTruthy();
     // Work stays in hours, never days.
@@ -636,9 +648,9 @@ describe('how sure the results are, and what else they touch', () => {
     respond({ getSimulationSetup: setup, listSimulations: [{ ...run('completed'), config: undefined }], getSimulation: run('completed', { results: withReports }) });
     draw();
     await userEvent.click(await screen.findByRole('button', { name: 'Triage pilot' }));
-    const card = await screen.findByRole('region', { name: 'What else it touches' });
-    expect(within(card).getByText('Group A get 15 hands-on hours a month back; blocked work closes 20 h sooner.')).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'What else it touches Group A get 15 hands-on hours a month back; blocked work closes 20 h sooner.' })).toBeTruthy();
     await open('What else it touches');
+    const card = screen.getByRole('region', { name: 'What else it touches' });
     expect(within(card).getByText(/also make 100% of the moves out of Waiting for support/)).toBeTruthy();
     const roles = within(card).getByRole('table', { name: 'Roles' });
     expect(within(roles).getByText('-15 (-15.5 to -14.5)')).toBeTruthy();
@@ -653,8 +665,34 @@ describe('how sure the results are, and what else they touch', () => {
     draw();
     await userEvent.click(await screen.findByRole('button', { name: 'Triage pilot' }));
     await screen.findByText(/^Recommendation:/);
-    expect(screen.queryByRole('region', { name: 'How sure these results are' })).toBeNull();
-    expect(screen.queryByRole('region', { name: 'What else it touches' })).toBeNull();
+    expect(screen.queryByRole('button', { name: part('How sure these results are') })).toBeNull();
+    expect(screen.queryByRole('button', { name: part('What else it touches') })).toBeNull();
+  });
+
+  it('opens each part of the detail as a page of its own, and returns to the answer as it was left', async () => {
+    respond({ getSimulationSetup: setup, listSimulations: [{ ...run('completed'), config: undefined }], getSimulation: run('completed', { results: withReports }) });
+    draw();
+    await userEvent.click(await screen.findByRole('button', { name: 'Triage pilot' }));
+    const list = await screen.findByRole('list', { name: 'The detail behind it' });
+    expect(within(list).getAllByRole('button').map((b) => b.querySelector('.detail-row-title')!.textContent)).toEqual([
+      'What else it touches', 'How sure these results are', 'Baseline and with technology', 'Money, per month', 'Does the baseline match history?', 'Success criteria', 'Assumptions',
+    ]);
+    // Nothing behind a row is on the page until it is opened.
+    expect(screen.queryByRole('table', { name: 'Roles' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Show the reasoning' }));
+    await open('What else it touches');
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'What else it touches' }));
+    expect(screen.queryByRole('heading', { name: /^Recommendation:/ })).toBeNull();
+    expect(screen.getByRole('table', { name: 'Roles' })).toBeTruthy();
+    await userEvent.keyboard('{Escape}');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: part('What else it touches') }));
+    // The answer is as it was left, reasoning still shown.
+    expect(screen.getByRole('button', { name: 'Hide the reasoning' })).toBeTruthy();
+    await open('Assumptions');
+    await back();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: part('Assumptions') }));
+    // The run's own actions stay at the top throughout.
+    expect(screen.getByRole('button', { name: 'Change inputs and run again' })).toBeTruthy();
   });
 });
 
