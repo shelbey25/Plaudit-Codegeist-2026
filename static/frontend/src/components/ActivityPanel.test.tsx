@@ -22,15 +22,30 @@ describe('work and conversations', () => {
   it('shows logged work beside where it happens', () => {
     render(<LoggedWorkCard activity={activity} />);
     expect(screen.getByText(/65% of issues created in the period log work, 412 hours in all, a median of 1.5 h per finished issue/)).toBeTruthy();
-    expect(within(screen.getByRole('table', { name: 'Where logged work happens' })).getByText('150 of 180')).toBeTruthy();
+    const table = screen.getByRole('table', { name: 'Where logged work happens' });
+    // Nearly every visit has work wherever work is logged, so that count is not shown.
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Status', 'Hours logged', 'Minutes per visit']);
   });
 
   it('shows responses and replies', () => {
     render(<ConversationCard activity={activity} />);
     expect(screen.getByText('2 h')).toBeTruthy();
     expect(screen.getByText('50%')).toBeTruthy();
-    expect(screen.getByText('12 internal comments')).toBeTruthy();
+    expect(screen.getByText('Of issues created in the period, the share where the requester added a comment')).toBeTruthy();
     expect(screen.getByText(/3 issues had more worklogs or comments/)).toBeTruthy();
+  });
+
+  it('leaves time to first response to the service target when there is one', () => {
+    const targeted = { ...activity, serviceTargets: [...activity.serviceTargets, { ...activity.serviceTargets[0]!, name: 'Time to first response' }] };
+    render(<ConversationCard activity={targeted} />);
+    expect(screen.queryByRole('group', { name: 'Time to first response' })).toBeNull();
+    expect(screen.getByRole('group', { name: 'Comments per issue' })).toBeTruthy();
+  });
+
+  it('names a breakdown that splits work exactly as work types do, instead of listing it again', () => {
+    render(<BreakdownCards activity={{ ...activity, requestTypes: [{ name: 'Get IT help', count: 150 }] }} caseTypes={[{ name: 'Service request', count: 150 }]} />);
+    expect(screen.queryByRole('table', { name: 'Request types' })).toBeNull();
+    expect(screen.getByText(/Request types split the work the same way, so they are not listed separately\./)).toBeTruthy();
   });
 
   it('shows service targets', () => {

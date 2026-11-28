@@ -69,6 +69,10 @@ export function Answer({ run }: { run: SimulationRunView }) {
   const change = (after - before) / before;
   const net = r.financial.annualNetBenefit;
   const freed = r.financial.releasedHoursPerMonth.mean;
+  const spread = net.ci95 ? (net.ci95[1] - net.ci95[0]) / 2 : (net.p95 - net.p5) / 2;
+  // An interval of a few dollars says only that the runs agree, not that the decision is certain: say so instead.
+  const fixed = spread <= Math.max(0.001 * Math.abs(net.mean), 10);
+  const noSavings = run.config.operations.savingsRealization === 0;
   // Whose time it is, where roles were found.
   const role = [...(r.dependencies?.roles ?? [])].sort((a, b) => a.handsOnHoursPerMonth.change.mean - b.handsOnHoursPerMonth.change.mean)[0];
   const changes = whatWouldChange(run);
@@ -106,7 +110,15 @@ export function Answer({ run }: { run: SimulationRunView }) {
           <dt>Money, first year</dt>
           <dd>
             <strong>{formatMoney(net.mean)}</strong>{' '}
-            <span className="muted">{net.ci95 ? `95% interval ${formatMoney(net.ci95[0])} to ${formatMoney(net.ci95[1])}` : `90% of runs ${formatMoney(net.p5)} to ${formatMoney(net.p95)}`}</span>
+            <span className="muted">
+              {fixed
+                ? noSavings
+                  ? 'the same in every run: with no savings counted, it is the cost of the technology'
+                  : 'about the same in every run'
+                : net.ci95
+                  ? `95% interval ${formatMoney(net.ci95[0])} to ${formatMoney(net.ci95[1])}`
+                  : `90% of runs ${formatMoney(net.p5)} to ${formatMoney(net.p95)}`}
+            </span>
           </dd>
         </div>
         {typeof success === 'number' && (

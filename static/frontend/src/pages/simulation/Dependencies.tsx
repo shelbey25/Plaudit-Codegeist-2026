@@ -50,23 +50,27 @@ export function DependenciesCard({ report: d, summary }: { report: DependencyRep
                 key: 'hours',
                 label: 'Hands-on hours a month',
                 numeric: true,
-                cell: (r) => `${hoursOf(r.handsOnHoursPerMonth.baseline.mean)} to ${hoursOf(r.handsOnHoursPerMonth.technology.mean)}`,
+                cell: (r) => (untouched(r) ? hoursOf(r.handsOnHoursPerMonth.baseline.mean) : `${hoursOf(r.handsOnHoursPerMonth.baseline.mean)} to ${hoursOf(r.handsOnHoursPerMonth.technology.mean)}`),
               },
               {
                 key: 'change',
                 label: 'Change (95% interval)',
                 numeric: true,
-                cell: (r) => (
+                cell: (r) =>
+                  untouched(r) ? (
+                    'Not affected'
+                  ) : (
                   <span className={clear(r.handsOnHoursPerMonth.change) ? (r.handsOnHoursPerMonth.change.mean < 0 ? 'better' : 'worse') : undefined}>
                     {signedHours(r.handsOnHoursPerMonth.change.mean)} ({interval(r.handsOnHoursPerMonth.change, signedHours)})
                   </span>
-                ),
+                  ),
               },
               {
                 key: 'busy',
                 label: 'Busy',
                 numeric: true,
-                cell: (r) => (r.utilization ? `${formatPercent(r.utilization.baseline.mean)} to ${formatPercent(r.utilization.technology.mean)}` : 'Shared team'),
+                cell: (r) =>
+                  !r.utilization ? 'Shared team' : untouched(r) ? formatPercent(r.utilization.baseline.mean) : `${formatPercent(r.utilization.baseline.mean)} to ${formatPercent(r.utilization.technology.mean)}`,
               },
             ]}
           />
@@ -119,3 +123,6 @@ export function DependenciesCard({ report: d, summary }: { report: DependencyRep
     </Card>
   );
 }
+
+/** A group that does none of the changed step and whose hands-on time does not move: a row of zeros says nothing. */
+const untouched = (r: RoleResult) => r.shareOfTarget === 0 && Math.abs(r.handsOnHoursPerMonth.change.mean) < 0.05;

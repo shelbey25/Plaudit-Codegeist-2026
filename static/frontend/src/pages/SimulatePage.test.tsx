@@ -191,16 +191,19 @@ describe('Simulate tab', () => {
     const median = within(table).getByText('Median resolution time').closest('tr')!;
     expect(within(median).getByText('-2.2 h')).toBeTruthy();
     expect(within(table).queryByText(/-0\b|-\$0|\d s$/)).toBeNull();
-    // Rounds to nothing, so it is not coloured as worse.
-    const queue = within(table).getByText('Average cases waiting for a person').closest('tr')!;
-    const change = within(queue).getAllByRole('cell')[3]!;
-    expect(change.textContent).toBe('0');
-    expect(change.querySelector('.better, .worse')).toBeNull();
+    // Rounds to nothing, and it only moves when the team is overloaded, so it is left out and said to be.
+    expect(within(table).queryByText('Average cases waiting for a person')).toBeNull();
+    expect(screen.getByText('Unchanged with the technology, so not listed: average cases waiting for a person.')).toBeTruthy();
+    // Restated inputs and a money figure that ignores the savings counted are not shown at all.
+    expect(within(table).queryByText('Technology failures')).toBeNull();
+    expect(within(table).queryByText('Operating cost a month')).toBeNull();
     expect(screen.getByText(/at least 80% of the freed time becomes savings, for example by not hiring\. You counted 0%/)).toBeTruthy();
     expect(screen.getByText(/not a calibrated probability/)).toBeTruthy();
     await back();
     await open('Money, per month');
     expect(screen.getByText('Does not pay back')).toBeTruthy();
+    // With no savings counted, the return is -100% by construction.
+    expect(screen.queryByText('First-year return')).toBeNull();
   });
 
   it('reopens a run with its own inputs, for changing', async () => {
@@ -424,8 +427,19 @@ describe('sensitivity with no savings counted', () => {
     expect(await screen.findByRole('button', { name: /^What the result depends on No freed time is counted as savings/ })).toBeTruthy();
     await open('What the result depends on');
     const card = screen.getByRole('region', { name: 'What the result depends on' });
-    expect(within(card).getByText(/counts as \$0 of savings/)).toBeTruthy();
+    expect(within(card).getByText(/money is the technology's cost whatever the inputs, and only resolution time is shown/)).toBeTruthy();
+    // Each input says how time moves, never that money cannot turn positive.
+    // Beside the input, and again under its chart.
+    expect(within(card).getAllByText('Median resolution goes from 18 h to 16 h as it goes from 50% to 100%.')).toHaveLength(2);
+    expect(within(card).getByText('Barely moves median resolution, about 18 h at every value from 0% to 300%.')).toBeTruthy();
+    expect(within(card).queryByText(/no positive first year/)).toBeNull();
+    expect(within(card).queryByRole('radio', { name: 'Annual net benefit' })).toBeNull();
     expect(within(card).getByRole('heading', { name: 'Median resolution time by cases it gets right' })).toBeTruthy();
+    // In the table, money is gone, and so is a column that is the same at every value.
+    await userEvent.click(within(card).getByLabelText(/Technology costs/));
+    await userEvent.click(within(card).getByRole('button', { name: 'View as table' }));
+    const table = within(card).getByRole('table');
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Technology costs', 'Median resolution with technology']);
   });
 });
 
@@ -615,7 +629,10 @@ describe('how sure the results are, and what else they touch', () => {
     },
     dependencies: {
       rolesSimulated: true,
-      roles: [{ id: 'role-1', label: 'Group A', states: ['Triage'], peopleInHistory: 3, peopleSimulated: 1, shareOfTarget: 0.9, handsOnHoursPerMonth: { baseline: sp(27, 26, 28), technology: sp(12, 11, 13), change: sp(-15, -15.5, -14.5) }, utilization: { baseline: sp(0.25, 0.2, 0.3), technology: sp(0.1, 0.08, 0.12) } }],
+      roles: [
+        { id: 'role-1', label: 'Group A', states: ['Triage'], peopleInHistory: 3, peopleSimulated: 1, shareOfTarget: 0.9, handsOnHoursPerMonth: { baseline: sp(27, 26, 28), technology: sp(12, 11, 13), change: sp(-15, -15.5, -14.5) }, utilization: { baseline: sp(0.25, 0.2, 0.3), technology: sp(0.1, 0.08, 0.12) } },
+        { id: 'role-2', label: 'Group B', states: ['In progress'], peopleInHistory: 2, peopleSimulated: 1, shareOfTarget: 0, handsOnHoursPerMonth: { baseline: sp(40, 39, 41), technology: sp(40, 39, 41), change: sp(0, -0.01, 0.01) }, utilization: { baseline: sp(0.3, 0.29, 0.31), technology: sp(0.3, 0.29, 0.31) } },
+      ],
       sharedWith: [{ state: 'Waiting for support', share: 1 }],
       relations: [{ kind: 'blocked', share: 0.05, cases: 30, outside: 0, heldHours: 4, respected: 1, simulated: true, casesPerMonth: sp(10, 9, 11), resolutionHours: { baseline: sp(60, 58, 62), technology: sp(40, 38, 42), change: sp(-20, -21, -19) } }],
       heldHoursPerMonth: { baseline: sp(437, 400, 470), technology: sp(414, 380, 450) },
@@ -628,7 +645,8 @@ describe('how sure the results are, and what else they touch', () => {
     respond({ getSimulationSetup: setup, listSimulations: [{ ...run('completed'), config: undefined }], getSimulation: run('completed', { results: withReports, probabilityOfSuccess: undefined } as never) });
     draw();
     await userEvent.click(await screen.findByRole('button', { name: 'Triage pilot' }));
-    expect(await screen.findByRole('button', { name: /^How sure these results are Medium data confidence, a heuristic\./ })).toBeTruthy();
+    // Its one line is about time: a money interval can be tiny without the decision being certain.
+    expect(await screen.findByRole('button', { name: 'How sure these results are Medium data confidence, a heuristic. Median resolution changes by -2.4 h (95% interval -2.5 h to -2.2 h).' })).toBeTruthy();
     await open('How sure these results are');
     const card = screen.getByRole('region', { name: 'How sure these results are' });
     const table = within(card).getByRole('table', { name: 'Precision of each change' });
@@ -655,6 +673,10 @@ describe('how sure the results are, and what else they touch', () => {
     const roles = within(card).getByRole('table', { name: 'Roles' });
     expect(within(roles).getByText('-15 (-15.5 to -14.5)')).toBeTruthy();
     expect(within(roles).getByText('25% to 10%')).toBeTruthy();
+    // A group the technology does not touch says so, instead of a row of zeros.
+    const untouched = within(roles).getByText('Group B: In progress').closest('tr')!;
+    expect(within(untouched).getByText('Not affected')).toBeTruthy();
+    expect(within(untouched).getByText('30%')).toBeTruthy();
     const waiting = within(card).getByRole('table', { name: 'Work that waits on other work' });
     expect(within(waiting).getByText('2.5 d to 1.7 d')).toBeTruthy();
     expect(within(card).getByText(/437 hours a month waiting on other work without the technology, and 414 with it/)).toBeTruthy();

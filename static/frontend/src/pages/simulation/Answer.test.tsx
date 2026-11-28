@@ -84,6 +84,16 @@ describe('the answer', () => {
     expect(screen.getByRole('button', { name: 'Hide the reasoning' }).getAttribute('aria-expanded')).toBe('true');
   });
 
+  it('says money is the same in every run instead of quoting an interval of a few dollars', () => {
+    const narrow = { annualNetBenefit: s(-13_346, -13_352, -13_340, [-13_350, -13_342]) };
+    const { unmount } = render(<Answer run={run(results({}, narrow), 0)} />);
+    expect(screen.getByText('the same in every run: with no savings counted, it is the cost of the technology')).toBeTruthy();
+    expect(screen.queryByText(/95% interval/)).toBeNull();
+    unmount();
+    render(<Answer run={run(results({}, narrow), 0.5)} />);
+    expect(screen.getByText('about the same in every run')).toBeTruthy();
+  });
+
   it('leaves out what a run does not have', () => {
     render(<Answer run={run(results({ probabilityOfSuccess: null }, { releasedHoursPerMonth: s(0.2) }))} />);
     expect(screen.getByText('No time freed')).toBeTruthy();

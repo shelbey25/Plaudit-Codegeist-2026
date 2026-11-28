@@ -1,4 +1,5 @@
 import type { ActivitySummary, NamedCount } from '../../../../shared/schemas/api';
+import { sameSplit } from '../utils/insights';
 import { formatCount, formatDuration, formatPercent } from '../utils/format';
 import { Card } from './Card';
 import { DataTable } from './DataTable';
@@ -36,7 +37,6 @@ export function LoggedWorkCard({ activity: a }: { activity: ActivitySummary }) {
             { key: 'status', label: 'Status', heading: true, cell: (s) => s.state.name },
             { key: 'hours', label: 'Hours logged', numeric: true, cell: (s) => formatCount(Math.round(s.hours)) },
             { key: 'minutes', label: 'Minutes per visit', numeric: true, cell: (s) => (s.minutesPerVisit === null ? 'Unknown' : formatCount(Math.round(s.minutesPerVisit))) },
-            { key: 'visits', label: 'Visits with work', numeric: true, cell: (s) => `${formatCount(s.visitsWithWork)} of ${formatCount(s.visits)}` },
           ]}
         />
       ) : (
@@ -49,19 +49,23 @@ export function LoggedWorkCard({ activity: a }: { activity: ActivitySummary }) {
 /** How quickly someone answers, and how much back and forth there is. */
 export function ConversationCard({ activity: a }: { activity: ActivitySummary }) {
   const c = a.conversation;
+  // A service target for first response measures the same thing, beside this card.
+  const targeted = a.serviceTargets.some((t) => /first response/i.test(t.name));
   return (
     <Card title="Responses and replies" subtitle={`For the ${formatCount(a.cases)} issues created in the period. Plaudit counts comments. It never stores their text or who wrote them.`}>
       <div className="mini-tiles">
-        <StatTile
-          label="Time to first response"
-          value={c.firstResponseSeconds ? formatDuration(c.firstResponseSeconds.median) : 'Unknown'}
-          note={c.firstResponseSeconds ? 'Median. First comment by someone other than the requester or an automation' : 'No responses found'}
-        />
+        {!targeted && (
+          <StatTile
+            label="Time to first response"
+            value={c.firstResponseSeconds ? formatDuration(c.firstResponseSeconds.median) : 'Unknown'}
+            note={c.firstResponseSeconds ? 'Median. First comment by someone other than the requester or an automation' : 'No responses found'}
+          />
+        )}
         <StatTile label="Comments per issue" value={c.messagesPerCase ? String(c.messagesPerCase.median) : 'None'} note={c.messagesPerCase ? `Median. ${formatCount(c.messages)} comments in total` : 'No comments found'} />
         <StatTile
           label="Requester replied"
           value={a.available.conversation ? share(a, c.casesWithRequesterReply) : 'Unknown'}
-          note={c.hiddenFromRequester === null ? 'Of issues created in the period' : `${formatCount(c.hiddenFromRequester)} internal comments`}
+          note="Of issues created in the period, the share where the requester added a comment"
         />
       </div>
       {a.truncatedCases > 0 && <p className="muted">{formatCount(a.truncatedCases)} issues had more worklogs or comments than Plaudit read, so these counts are lower bounds.</p>}
@@ -96,9 +100,19 @@ export function ServiceTargetsCard({ activity: a }: { activity: ActivitySummary 
 
 /** Counts by work type, ending, link, request type, and component. */
 export function BreakdownCards({ activity: a, caseTypes }: { activity: ActivitySummary | undefined; caseTypes: NamedCount[] }) {
+  // A breakdown that splits the work exactly as work types do repeats them, so it is named rather than listed.
+  const requestTypes = a && a.requestTypes.length > 0 && !sameSplit(a.requestTypes, caseTypes) ? a.requestTypes : null;
+  const components = a && a.components.length > 0 && !sameSplit(a.components, caseTypes) ? a.components : null;
+  const repeats = [a && a.requestTypes.length > 0 && !requestTypes && 'request types', a && a.components.length > 0 && !components && 'components'].filter(Boolean);
   return (
     <div className="grid-2">
-      <Counts title="Work types" subtitle="Issues of each type in the period. Pick one above to see only those issues." rows={caseTypes} empty="No work types recorded." column="Work type" />
+      <Counts
+        title="Work types"
+        subtitle={`Issues of each type in the period. Pick one above to see only those issues.${repeats.length > 0 ? ` ${capitalize(repeats.join(' and '))} split the work the same way, so they are not listed separately.` : ''}`}
+        rows={caseTypes}
+        empty="No work types recorded."
+        column="Work type"
+      />
       {a && <Counts title="How issues ended" subtitle="Resolution set when each issue was finished." rows={a.resolutions} empty="No resolutions recorded." column="Resolution" />}
       {a && (
         <Counts
@@ -109,8 +123,8 @@ export function BreakdownCards({ activity: a, caseTypes }: { activity: ActivityS
           column="Link"
         />
       )}
-      {a && a.requestTypes.length > 0 && <Counts title="Request types" subtitle="What requesters asked for. Pick one above to see only those issues." rows={a.requestTypes} empty="" column="Request type" />}
-      {a && a.components.length > 0 && <Counts title="Components" subtitle="Pick one above to see only those issues." rows={a.components} empty="" column="Component" />}
+      {requestTypes && <Counts title="Request types" subtitle="What requesters asked for. Pick one above to see only those issues." rows={requestTypes} empty="" column="Request type" />}
+      {components && <Counts title="Components" subtitle="Pick one above to see only those issues." rows={components} empty="" column="Component" />}
     </div>
   );
 }
@@ -136,3 +150,5 @@ function Counts({ title, subtitle, rows, empty, column }: { title: string; subti
     </Card>
   );
 }
+
+const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);

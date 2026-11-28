@@ -2,6 +2,7 @@ import Button from '@atlaskit/button/new';
 import Select from '@atlaskit/select';
 import type { GroupIndex, GroupSummary } from '../../../../shared/schemas/api';
 import { formatCount } from '../utils/format';
+import { repeatsWorkTypes } from '../utils/insights';
 import { OptionLabel, wrapStyles } from './SelectOption';
 
 interface Option {
@@ -27,8 +28,8 @@ export function TagFilter({ index, selected, onChange }: { index: GroupIndex | n
   const sections = [
     { label: 'Tags (Jira labels)', options: of('tag') },
     { label: 'Work types', options: of('type') },
-    { label: 'Request types', options: of('request_type') },
-    { label: 'Components', options: of('component') },
+    { label: 'Request types', options: repeatsWorkTypes(index, 'request_type') ? [] : of('request_type') },
+    { label: 'Components', options: repeatsWorkTypes(index, 'component') ? [] : of('component') },
   ].filter((section) => section.options.length > 0);
   const tagged = index.groups.some((group) => group.kind === 'tag');
   return (

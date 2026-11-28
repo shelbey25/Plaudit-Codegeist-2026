@@ -15,10 +15,10 @@ import { isRunning, useOverview } from './hooks/useOverview';
 import { LifecyclePage } from './pages/LifecyclePage';
 import { SimulatePage } from './pages/SimulatePage';
 import { OverviewPage } from './pages/OverviewPage';
-import { WorkflowPage } from './pages/WorkflowPage';
 import { api, ApiRequestError } from './services/api';
 
-const TABS = ['Overview', 'Workflow', 'Lifecycles', 'Simulate'] as const;
+// Three tabs: how work moves now, what slows it down, and what a technology would change.
+const TABS = ['Overview', 'Lifecycles', 'Simulate'] as const;
 /** Matches the backend's sample period. */
 const SAMPLE_DAYS = 90;
 
@@ -230,17 +230,6 @@ export function App() {
               <div className="tab-body">
                 {snapshot ? (
                   <div className="fade-in" key={`${snapshot.importJobId}-${groupId ?? 'all'}`}>
-                    <WorkflowPage snapshot={snapshot} filtered={groupId !== null} />
-                  </div>
-                ) : (
-                  groupLoading && <TabLoading label={`Loading tasks ${scope}`} />
-                )}
-              </div>
-            </TabPanel>
-            <TabPanel>
-              <div className="tab-body">
-                {snapshot ? (
-                  <div className="fade-in" key={`${snapshot.importJobId}-${groupId ?? 'all'}`}>
                     <LifecyclePage snapshot={snapshot} groupId={groupId} scope={scope} groups={data?.groups ?? null} onPick={setGroupId} />
                   </div>
                 ) : (
@@ -286,7 +275,7 @@ export function App() {
   );
 }
 
-/** Two cards in the shape of the Workflow and Lifecycles tabs, while a tag's results load. */
+/** Two cards in the shape of the Lifecycles tab, while a tag's results load. */
 function TabLoading({ label }: { label: string }) {
   return (
     <LoadingRegion label={label}>

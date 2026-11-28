@@ -121,10 +121,23 @@ describe('observations', () => {
   it('says cycle time is unknown instead of showing zero', async () => {
     respond({ getOverview: overview({ snapshot: { ...snapshot, cycleTimeSeconds: null } }) });
     render(<App />);
-    const tile = await screen.findByRole('group', { name: 'Time to finish' });
-    expect(within(tile).getByText('Unknown')).toBeTruthy();
-    expect(within(tile).getByText('No issue was completed')).toBeTruthy();
-    expect(screen.getByText(/^No issue was finished in this period/)).toBeTruthy();
+    expect(await screen.findByText(/^No issue was finished in this period/)).toBeTruthy();
+    // The summary says it once; no tile repeats it.
+    expect(screen.queryByRole('group', { name: 'Time to finish' })).toBeNull();
+  });
+
+  it('shows how demand moved, rather than repeating the summary in tiles', async () => {
+    const week = (i: number, arrivals: number, completions: number) => ({ weekStart: new Date(Date.UTC(2026, 7, 31 + 7 * i)).toISOString(), arrivals, completions, openAtEnd: 10, partial: false });
+    const weekly = [week(0, 30, 30), week(1, 34, 32), week(2, 38, 36), week(3, 40, 38), week(4, 50, 40), week(5, 60, 44), week(6, 62, 46), week(7, 64, 46)];
+    respond({ getOverview: overview({ snapshot: { ...snapshot, weekly } }) });
+    render(<App />);
+    const created = await screen.findByRole('group', { name: 'New requests a week' });
+    expect(within(created).getByText('36 → 59')).toBeTruthy();
+    expect(within(created).getByText('Up 66% from the first 4 full weeks to the last 4')).toBeTruthy();
+    const finished = screen.getByRole('group', { name: 'Finished a week' });
+    expect(within(finished).getByText('34 → 44')).toBeTruthy();
+    expect(within(finished).getByText('Falling behind: 15 more created than finished a week lately')).toBeTruthy();
+    for (const repeated of ['Time to finish', 'Open at the end', 'Reopened']) expect(screen.queryByRole('group', { name: repeated })).toBeNull();
   });
 
   it('leaves done statuses out of time spent, since work does not wait there', async () => {
@@ -143,12 +156,23 @@ describe('observations', () => {
     expect(within(card).getByText('Partial')).toBeTruthy();
   });
 
-  it('lists observed transitions on the second tab', async () => {
-    respond({ getOverview: overview(), getRecentTransitions: [{ eventId: 'e', caseKey: 'SUP-9', from: OPEN, to: DONE, timestamp: '2026-11-25T10:00:00.000Z', actorType: 'human' }] });
+  it('keeps how work moves between statuses at the foot of Lifecycles, closed until asked for', async () => {
+    respond({
+      getOverview: overview(), getLifecycles: lifecycles(), getLifecycleGroups: noGroups,
+      getRecentTransitions: [{ eventId: 'e', caseKey: 'SUP-77', from: OPEN, to: DONE, timestamp: '2026-11-25T10:00:00.000Z', actorType: 'human' }],
+    });
     render(<App />);
-    await userEvent.click(await screen.findByRole('tab', { name: 'Workflow' }));
-    expect(await screen.findByText('SUP-9')).toBeTruthy();
-    expect(screen.getAllByText('1,100').length).toBeGreaterThan(0);
+    expect((await screen.findAllByRole('tab')).map((t) => t.textContent)).toEqual(['Overview', 'Lifecycles', 'Simulate']);
+    await userEvent.click(screen.getByRole('tab', { name: 'Lifecycles' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Moves between statuses' }));
+    const transitions = screen.getByRole('table', { name: 'Observed transitions' });
+    expect(within(transitions).getAllByText('1,100').length).toBeGreaterThan(0);
+    expect(within(transitions).queryByRole('columnheader', { name: /Issues|P90/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Latest changes' }));
+    const latest = await screen.findByRole('table', { name: 'Latest transitions' });
+    expect(within(latest).getByText('SUP-77')).toBeTruthy();
+    // Every change came from a person, so a column saying so on each row is left out.
+    expect(within(latest).queryByRole('columnheader', { name: 'Changed by' })).toBeNull();
   });
 });
 
@@ -330,6 +354,10 @@ describe('tags', () => {
     render(<App />);
     await userEvent.click(await screen.findByRole('tab', { name: 'Lifecycles' }));
     await userEvent.click(await screen.findByLabelText('No grouping'));
+    // Each task's lifecycle is the evidence, closed until asked for.
+    const list = await screen.findByRole('button', { name: "Each task's lifecycle" });
+    expect(list.getAttribute('aria-expanded')).toBe('false');
+    await userEvent.click(list);
     await userEvent.click(await screen.findByRole('button', { name: /Load more/ }));
     expect(await screen.findByText('SUP-10')).toBeTruthy();
     expect(screen.getAllByText('SUP-9')).toHaveLength(1);
@@ -362,8 +390,9 @@ describe('tags', () => {
     respond(tagged);
     render(<App />);
     await pickTag();
-    await userEvent.click(await screen.findByRole('tab', { name: 'Workflow' }));
-    expect(screen.queryByText('Latest transitions')).toBeNull();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Lifecycles' }));
+    await screen.findByRole('button', { name: 'Moves between statuses' });
+    expect(screen.queryByRole('button', { name: 'Latest changes' })).toBeNull();
   });
 
   it('asks for a new import when the stored one predates tags', async () => {
@@ -533,7 +562,10 @@ describe('lifecycles by group', () => {
   const ONBOARDING = { id: 'aaaaaaaaaaaaaaaa', kind: 'tag' as const, name: 'onboarding', cases: 40 };
   const grouped = {
     kind: 'tag', total: 1234, omitted: 0, ungrouped: 1070,
-    groups: [group(BOOKING.id, 'booking-client', 124, 36_000), group(ONBOARDING.id, 'onboarding', 40, 90_000)],
+    groups: [
+      { ...group(BOOKING.id, 'booking-client', 124, 36_000), costliestDetour: { kind: 'extra' as const, state: { name: 'Waiting for customer', category: 'in_progress' as const }, cases: 20, share: 0.164, cycleTimeSeconds: null, timesUsual: 4.1 } },
+      group(ONBOARDING.id, 'onboarding', 40, 90_000),
+    ],
     paths: lifecycles().paths,
   };
   const withGroups = {
@@ -554,6 +586,9 @@ describe('lifecycles by group', () => {
     expect(screen.getByText('median, 1 in 10 over 30 h')).toBeTruthy();
     expect(screen.getAllByText('70%').length).toBe(2);
     expect(screen.getByText(/1,070 of 1,234 tasks have no tag/)).toBeTruthy();
+    // Each group names its costliest detour, not a count of other routes.
+    expect(screen.getByText(': 16% of finished tasks, 4.1 times as long')).toBeTruthy();
+    expect(screen.queryByText(/other routes?/)).toBeNull();
     // No task is fetched until a group is opened.
     expect(calls('getLifecycles')).toEqual([]);
     await userEvent.click(screen.getByRole('button', { name: 'booking-client' }));
@@ -651,5 +686,33 @@ describe('the header and its choices', () => {
     render(<App />);
     await screen.findByLabelText('Project');
     expect(screen.queryByLabelText('Period to import')).toBeNull();
+  });
+});
+
+describe('groupings and priorities that say something', () => {
+  it('leaves out a grouping that splits the work exactly as work types do', async () => {
+    const requestType = { id: 'bbbbbbbbbbbbbbbb', kind: 'request_type' as const, name: 'Get help', cases: 900 };
+    respond({ getOverview: overview({ groups: { ...groups, groups: [...groups.groups, requestType] } }), getLifecycleGroups: noGroups, getLifecycles: lifecycles(), getRecentTransitions: [] });
+    render(<App />);
+    await userEvent.click(await screen.findByRole('tab', { name: 'Lifecycles' }));
+    expect(await screen.findByLabelText('Work type')).toBeTruthy();
+    expect(screen.queryByLabelText('Request type')).toBeNull();
+  });
+
+  it('answers whether priority changes how long work takes', async () => {
+    const times = (median: number) => ({ n: 20, mean: median, median, p90: median * 2, min: 60, max: median * 4 });
+    const priorityTimes = [
+      { name: 'Medium', finished: 40, cycleTimeSeconds: times(36_000) },
+      { name: 'High', finished: 12, cycleTimeSeconds: times(7_200) },
+      { name: 'Low', finished: 3, cycleTimeSeconds: times(90_000) },
+    ];
+    respond({ getOverview: overview({ snapshot: { ...snapshot, priorityTimes } }), getLifecycleGroups: noGroups, getLifecycles: lifecycles(), getRecentTransitions: [] });
+    render(<App />);
+    await userEvent.click(await screen.findByRole('tab', { name: 'Lifecycles' }));
+    // The answer shows before the section is opened; too few finished Low tasks to count.
+    expect(await screen.findByText('High finishes fastest, in a median of 2 h; Medium takes 10 h.')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Time to finish by priority' }));
+    const table = screen.getByRole('table', { name: 'Time to finish by priority' });
+    expect(within(table).queryByText('Low')).toBeNull();
   });
 });

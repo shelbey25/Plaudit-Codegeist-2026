@@ -43,6 +43,46 @@ export function weeklyRates(weekly: readonly WeeklyFlow[]): { created: number; c
   };
 }
 
+export interface FlowTrend {
+  /** Full weeks averaged at each end. */
+  weeks: number;
+  created: { first: number; last: number };
+  finished: { first: number; last: number };
+}
+
+/** Created and finished a week, over the first and the last few full weeks, so a rise or fall shows. */
+export function flowTrend(weekly: readonly WeeklyFlow[]): FlowTrend | null {
+  const whole = weekly.filter((w) => !w.partial);
+  const weeks = Math.min(4, Math.floor(whole.length / 2));
+  if (weeks < 1) return null;
+  const average = (part: readonly WeeklyFlow[], key: 'arrivals' | 'completions') => part.reduce((sum, w) => sum + w[key], 0) / part.length;
+  const first = whole.slice(0, weeks);
+  const last = whole.slice(-weeks);
+  return {
+    weeks,
+    created: { first: average(first, 'arrivals'), last: average(last, 'arrivals') },
+    finished: { first: average(first, 'completions'), last: average(last, 'completions') },
+  };
+}
+
+/**
+ * Whether two breakdowns split the work the same way, judged by their counts:
+ * request types that map one to one onto work types add nothing to show twice.
+ */
+export function sameSplit(a: readonly { count: number }[], b: readonly { count: number }[]): boolean {
+  if (a.length === 0 || a.length !== b.length) return false;
+  const counts = (list: readonly { count: number }[]) => list.map((item) => item.count).sort((x, y) => x - y);
+  const [x, y] = [counts(a), counts(b)];
+  return x.every((count, i) => count === y[i]);
+}
+
+/** Whether request types or components split the work exactly as work types do, so offering both repeats the same groups. */
+export function repeatsWorkTypes(index: { groups: readonly { kind: string; cases: number }[] }, kind: string): boolean {
+  if (kind !== 'request_type' && kind !== 'component') return false;
+  const of = (k: string) => index.groups.filter((g) => g.kind === k).map((g) => ({ count: g.cases }));
+  return sameSplit(of(kind), of('type'));
+}
+
 export interface BacklogTrend {
   direction: 'growing' | 'shrinking' | 'steady';
   from: number;

@@ -268,3 +268,19 @@ describe('hands-on minutes from logged work in the model', () => {
     expect(model.defaults.workSourceByState!['3']).toBe('measured');
   });
 });
+
+describe('time to finish by priority', () => {
+  it('measures each priority from creation to done, most finished first, leaving open work out', () => {
+    const high = { priority: { id: '2', name: 'High' } };
+    const bundles = [
+      makeCase('1', at(2), OPEN, [[at(2, 1), WORK], [at(2, 2), DONE]], high),
+      makeCase('2', at(3), OPEN, [[at(3, 1), WORK], [at(3, 4), DONE]], high),
+      makeCase('3', at(4), OPEN, [[at(4, 1), WORK], [at(4, 10), DONE]]),
+      makeCase('4', at(5), OPEN, [[at(5, 1), WORK]], high),
+    ];
+    expect(observe(bundles).priorityTimes!.map((p) => [p.name, p.finished, p.cycleTimeSeconds!.median])).toEqual([
+      ['High', 2, 3 * HOUR],
+      ['Not set', 1, 10 * HOUR],
+    ]);
+  });
+});

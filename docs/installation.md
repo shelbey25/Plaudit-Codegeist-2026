@@ -54,7 +54,7 @@ Run this search in Jira with your project key. Its count should match **Issues i
 project = KEY AND (updated >= -30d OR statusCategory != Done)
 ```
 
-Then open an issue's history and compare it with **Workflow > Latest transitions**.
+Then open an issue's history and compare it with **Lifecycles > Latest changes**.
 
 ## Troubleshooting
 

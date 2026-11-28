@@ -32,6 +32,7 @@ export function lifecycleGroups(kind: GroupKind, ids: readonly string[], records
         .sort((a, b) => b.share - a.share || a.state.name.localeCompare(b.state.name)),
       commonPath: top ? { path: top.path, share: top.share, cases: top.cases } : null,
       distinctPaths: record.paths.distinctPaths,
+      ...(record.paths.detours ? { costliestDetour: record.paths.detours[0] ?? null } : {}),
     });
   }
   const total = all?.caseIds.length ?? 0;

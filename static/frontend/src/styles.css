@@ -104,6 +104,7 @@ html, body { background: var(--ds-surface, #ffffff); color: var(--pl-ink); }
 .summary-cta-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1 1 320px; }
 .summary-ready { display: inline-flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
 .tiles.tiles-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.tiles.tiles-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .dash-section { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .dash-section-head { display: flex; flex-direction: column; gap: 2px; }
 .dash-section-title { margin: 0; font: var(--ds-font-heading-medium, 600 20px/24px sans-serif); }
@@ -447,20 +448,15 @@ html, body { background: var(--ds-surface, #ffffff); color: var(--pl-ink); }
 @container app (max-width: 1040px) {
   .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .tiles.tiles-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .header-controls { flex-basis: 100%; justify-content: flex-start; }
-  .project-picker { flex: 1 1 260px; max-width: 420px; }
 }
 @container app (max-width: 620px) {
   .facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
   .fact-wide { grid-column: 1 / -1; }
-  .project-picker { flex-basis: 100%; max-width: none; }
-  .range-select { flex: 1 1 150px; }
 }
 @container app (max-width: 480px) {
-  /* Four tabs do not fit on the narrowest screens. Wrap them rather than cut their names. */
+  /* Tabs that do not fit on the narrowest screens wrap rather than cut their names. */
   .app [role='tablist'] { flex-wrap: wrap; row-gap: 4px; }
   .app [role='tab'] { flex-shrink: 0; }
-  .tag-select { flex: 1 1 100%; }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 640px) {

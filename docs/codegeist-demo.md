@@ -27,7 +27,7 @@ Judges install Plaudit on sites with no history, so **Load sample history** is w
 | Fact | Figure | Where it shows |
 |---|---|---|
 | Work items | 648 over 90 days | Overview |
-| Demand | Rises from 34 to 61 requests a week | Overview, Created and completed |
+| Demand | New requests rise from about 43 to 55 a week, first four full weeks against the last four, and the team keeps up | Overview tiles, Created and completed |
 | Time to finish | Median 14.2 h; 1 in 10 over 2.9 days | Overview summary |
 | Where time goes | In progress 33%, Waiting for client 21%, Triage 19% | Overview, Where time goes |
 | booking-client | 308 tasks, 6.8 h median, 2% reopened | Lifecycles by tag |
@@ -98,7 +98,7 @@ Talk over the screen; keep the cursor slow. Each line is what to say; brackets a
 "Every AI vendor says their product pays for itself. Before a support team spends $8,000 and a quarter on a pilot, Plaudit tests that claim against their own Jira history." [Plaudit Overview, sample banner visible.]
 
 **0:25 to 0:55. The baseline, measured.**
-"Plaudit rebuilt this team's workflow from 648 work items. Half finish within 14 hours. Most time goes to In progress, then waiting for clients. And demand nearly doubled this quarter, from 34 to 61 requests a week." [Point to the summary, then the Created and completed chart.] "This is sample history so you can try it on any site. On your project, it is your own."
+"Plaudit rebuilt this team's workflow from 648 work items. Half finish within 14 hours. Most time goes to In progress, then waiting for clients. And demand rose through the quarter, from about 43 to 55 new requests a week, and the team is only just keeping up." [Point to the summary, then the two tiles under it.] "This is sample history so you can try it on any site. On your project, it is your own."
 
 **0:55 to 1:20. Each kind of work, separately.**
 [Lifecycles tab.] "Grouped by tag, bookings take under 7 hours, billing is reopened most, and onboarding takes 56 hours, mostly waiting on the client. Plaudit models each kind of work separately, which is why its baseline matches history within 3%." [Open onboarding briefly to show its tasks.]

@@ -33,20 +33,26 @@ const signed =
     return text === zero ? zero : `${n < 0 ? '-' : '+'}${text}`;
   };
 
-const ROWS: { key: keyof ScenarioResult; label: string; format: Format; diff?: Format; lowerIsBetter: boolean }[] = [
+/** Rows marked onlyIfChanged move only when the team is overloaded, so they are listed only when they do. */
+const ROWS: { key: keyof ScenarioResult; label: string; format: Format; diff?: Format; lowerIsBetter: boolean; onlyIfChanged?: boolean }[] = [
   { key: 'medianResolutionHours', label: 'Median resolution time', format: formatHours, lowerIsBetter: true },
   { key: 'meanResolutionHours', label: 'Mean resolution time', format: formatHours, lowerIsBetter: true },
   { key: 'p90ResolutionHours', label: '90th percentile resolution time', format: formatHours, lowerIsBetter: true },
   { key: 'targetCompliance', label: 'Resolved within target', format: share, diff: points, lowerIsBetter: false },
-  { key: 'completedPerDay', label: 'Resolved per day', format: count, lowerIsBetter: false },
+  { key: 'completedPerDay', label: 'Resolved per day', format: count, lowerIsBetter: false, onlyIfChanged: true },
   { key: 'backlogAtEnd', label: 'Open at the end', format: count, lowerIsBetter: true },
-  { key: 'averageQueue', label: 'Average cases waiting for a person', format: count, lowerIsBetter: true },
+  { key: 'averageQueue', label: 'Average cases waiting for a person', format: count, lowerIsBetter: true, onlyIfChanged: true },
   { key: 'humanUtilization', label: 'Team busy', format: share, diff: points, lowerIsBetter: true },
   { key: 'humanHoursPerMonth', label: 'Hands-on hours a month', format: count, lowerIsBetter: true },
-  { key: 'reworkRate', label: 'Reopened per resolved case', format: share, diff: points, lowerIsBetter: true },
-  { key: 'escalationRate', label: 'Technology failures', format: share, diff: points, lowerIsBetter: true },
-  { key: 'operatingCostPerMonth', label: 'Operating cost a month', format: formatMoney, lowerIsBetter: true },
+  { key: 'reworkRate', label: 'Reopened per resolved case', format: share, diff: points, lowerIsBetter: true, onlyIfChanged: true },
+  // Technology failures restate the input for cases it gets right, and operating cost prices every freed hour
+  // as saved whatever share was counted, which contradicts the net benefit. Neither is shown.
 ];
+/** A change that rounds to nothing. */
+const unchanged = (row: (typeof ROWS)[number], d: number) => {
+  const format = row.diff ?? signed(row.format);
+  return !Number.isFinite(d) || format(d) === format(0);
+};
 
 export function SimulationResults({ run }: { run: SimulationRunView }) {
   const r = run.results!;
@@ -57,6 +63,9 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
   const holdout = r.validation.holdout ?? null;
   const holdoutUnavailable = r.validation.holdoutUnavailable ?? 'This run was saved before the check against later history existed. Run it again to see it.';
 
+  const present = ROWS.filter((row) => Number.isFinite(r.baseline[row.key].mean) || Number.isFinite(r.technology[row.key].mean));
+  const shownRows = present.filter((row) => !row.onlyIfChanged || !unchanged(row, r.difference[row.key].mean));
+  const leftOut = present.filter((row) => !shownRows.includes(row)).map((row) => row.label.toLowerCase());
   const details: Detail[] = [];
   if (r.dependencies) {
     details.push({ id: 'touches', title: 'What else it touches', summary: dependenciesSummary(r), page: <DependenciesCard report={r.dependencies} /> });
@@ -79,7 +88,7 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
       >
         <DataTable
           label="Baseline and with technology"
-          rows={ROWS.filter((row) => Number.isFinite(r.baseline[row.key].mean) || Number.isFinite(r.technology[row.key].mean))}
+          rows={shownRows}
           rowKey={(row) => row.key}
           stack="wide"
           pageSize={20}
@@ -104,6 +113,7 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
             { key: 'range', label: 'Change, 90% of runs', numeric: true, cell: (row) => range(r.difference[row.key], row.diff ?? signed(row.format)) },
           ]}
         />
+        {leftOut.length > 0 && <p className="muted">{`Unchanged with the technology, so not listed: ${leftOut.join(', ')}.`}</p>}
       </Card>
     ),
   });
@@ -124,7 +134,8 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
             term={`First year, after ${formatMoney(run.config.technology.implementationCost)} to implement${(f.trainingCost ?? 0) > 0 ? ' and training' : ''}`}
             value={formatMoney(f.annualNetBenefit.mean)}
           />
-          <Row term="First-year return" value={f.firstYearRoi ? formatPercent(f.firstYearRoi.mean) : 'Not defined, no technology cost'} />
+          {/* With no savings counted the return is -100% by construction, so it says nothing. */}
+          {run.config.operations.savingsRealization > 0 && <Row term="First-year return" value={f.firstYearRoi ? formatPercent(f.firstYearRoi.mean) : 'Not defined, no technology cost'} />}
           <Row term="Payback" value={f.paybackMonths === null ? 'Does not pay back' : `${Math.round(f.paybackMonths * 10) / 10} months`} />
           <Row term="Runs with a positive first year" value={formatPercent(f.probabilityPositive)} />
         </dl>
@@ -252,9 +263,11 @@ function sensitivitySummary(r: Results, savingsRealization: number): string {
 
 function confidenceSummary(r: Results): string {
   const c = r.confidence!;
-  const net = c.precision.find((p) => p.label === 'Annual net benefit')?.change.ci95;
+  // Time, not money: with few savings counted the money barely varies, and a tiny interval would read as certainty.
+  const time = c.precision.find((p) => p.unit === 'hours')?.change;
   const LEVEL = { high: 'High', medium: 'Medium', low: 'Low' } as const;
-  return `${LEVEL[c.data.level]} data confidence, a heuristic.${net ? ` The average net benefit is pinned down to within ${formatMoney((net[1] - net[0]) / 2)} either way.` : ''}`;
+  const hours = signed(formatHours);
+  return `${LEVEL[c.data.level]} data confidence, a heuristic.${time?.ci95 ? ` Median resolution changes by ${hours(time.mean)} (95% interval ${hours(time.ci95[0])} to ${hours(time.ci95[1])}).` : ''}`;
 }
 
 function baselineSummary(r: Results): string {

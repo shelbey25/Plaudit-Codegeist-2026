@@ -37,6 +37,17 @@ describe('lifecycles by group', () => {
     expect(booking!.cycleTimeSeconds!.median).toBeGreaterThan(0);
   });
 
+  it('names the costliest detour of each group, the first of its own detours', async () => {
+    const { h } = await imported();
+    const { groups } = await getLifecycleGroups(h.deps, { kind: 'type' }, h.ctx);
+    const withDetour = groups.filter((g) => g.costliestDetour);
+    expect(withDetour.length).toBeGreaterThan(0);
+    for (const g of withDetour) {
+      expect(g.costliestDetour!.cases).toBeGreaterThanOrEqual(5);
+      expect(g.costliestDetour!.share).toBeLessThanOrEqual(1);
+    }
+  });
+
   it('groups by work type too, where every task has one', async () => {
     const { h } = await imported();
     const result = await getLifecycleGroups(h.deps, { kind: 'type' }, h.ctx);

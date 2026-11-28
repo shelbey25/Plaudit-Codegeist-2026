@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ObservationSnapshot, StateObservation, WeeklyFlow } from '../../../../shared/schemas/api';
-import { backlogTrend, findings, hasSeriousWarnings, headline, spokenDuration, timeShares, weeklyRates } from './insights';
+import { backlogTrend, findings, flowTrend, hasSeriousWarnings, headline, sameSplit, spokenDuration, timeShares, weeklyRates } from './insights';
 
 const d = (median: number, n: number, mean = median) => ({ n, mean, median, p90: median * 3, min: 0, max: median * 5 });
 const state = (id: string, name: string, category: StateObservation['state']['category'], elapsed: ReturnType<typeof d> | null): StateObservation => ({
@@ -95,5 +95,22 @@ describe('durations in sentences', () => {
     expect(spokenDuration(3600)).toBe('1 hour');
     expect(spokenDuration(5400)).toBe('1.5 hours');
     expect(spokenDuration(86_400 * 3)).toBe('3 days');
+  });
+});
+
+describe('demand over the period', () => {
+  const week = (arrivals: number, completions: number, partial = false) => ({ weekStart: '2026-09-07T00:00:00.000Z', arrivals, completions, openAtEnd: 0, partial });
+  it('averages the first and last full weeks, up to four at each end, never overlapping', () => {
+    expect(flowTrend([week(10, 9), week(20, 19), week(30, 29), week(5, 5, true)])).toEqual({ weeks: 1, created: { first: 10, last: 30 }, finished: { first: 9, last: 29 } });
+    expect(flowTrend(Array.from({ length: 12 }, (_, i) => week(i, i)))!.created).toEqual({ first: 1.5, last: 9.5 });
+    expect(flowTrend([week(10, 9)])).toBeNull();
+  });
+});
+
+describe('breakdowns that repeat one another', () => {
+  it('matches on counts, whatever the names', () => {
+    expect(sameSplit([{ count: 3 }, { count: 5 }], [{ count: 5 }, { count: 3 }])).toBe(true);
+    expect(sameSplit([{ count: 8 }], [{ count: 5 }, { count: 3 }])).toBe(false);
+    expect(sameSplit([], [])).toBe(false);
   });
 });

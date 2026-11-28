@@ -42,31 +42,47 @@ const MEASURES: { value: Measure; label: string }[] = [
   { value: 'median', label: 'Median resolution time' },
 ];
 
+/** How resolution time moves across the values tried, for runs where money cannot change. */
+export function timeSummary(p: SensitivityParameter): string {
+  const first = p.points[0];
+  const last = p.points[p.points.length - 1];
+  if (!first || !last) return p.summary;
+  const show = (v: number) => formatSensitivityValue(p.unit, v, p.key);
+  const from = first.medianResolutionHours;
+  const to = last.medianResolutionHours;
+  const range = `from ${show(first.value)} to ${show(last.value)}`;
+  return Math.abs(to - from) < Math.max(0.02 * Math.abs(from), 0.05)
+    ? `Barely moves median resolution, about ${formatHours(from)} at every value ${range}.`
+    : `Median resolution goes from ${formatHours(from)} to ${formatHours(to)} as it goes ${range}.`;
+}
+
 /** One input varied at a time, with where the first year turns positive (FR-022). */
 export function SensitivityCard({ sensitivity, savingsRealization, summary }: { sensitivity: SensitivityResult; savingsRealization: number; summary?: string }) {
   const [selected, setSelected] = useState(sensitivity.parameters[0]?.key);
-  // With no savings counted, net benefit is only the cost, so start with time.
-  const [measure, setMeasure] = useState<Measure>(savingsRealization > 0 ? 'net' : 'median');
+  // With no savings counted, net benefit is only the cost and the same at every value, so only time is shown.
+  const timeOnly = savingsRealization === 0;
+  const [measure, setMeasure] = useState<Measure>(timeOnly ? 'median' : 'net');
   const [asTable, setAsTable] = useState(false);
   const group = useId();
   const parameter = sensitivity.parameters.find((p) => p.key === selected) ?? sensitivity.parameters[0];
   if (!parameter) return null;
   const measureLabel = MEASURES.find((m) => m.value === measure)!.label;
+  const describe = (p: SensitivityParameter) => (timeOnly ? timeSummary(p) : p.summary);
 
   return (
     <Card
       summary={summary}
       title="What the result depends on"
-      subtitle={`Each input is changed on its own while the others stay as entered, over ${sensitivity.replicationsPerPoint} runs per value with the same random arrivals. Annual net benefit is the first year, after implementation. Median resolution time is with the technology.`}
+      subtitle={`Each input is changed on its own while the others stay as entered, over ${sensitivity.replicationsPerPoint} runs per value with the same random arrivals.${timeOnly ? '' : ' Annual net benefit is the first year, after implementation.'} Median resolution time is with the technology.`}
       action={
         <Button appearance="subtle" spacing="compact" onClick={() => setAsTable(!asTable)}>
           {asTable ? 'View as chart' : 'View as table'}
         </Button>
       }
     >
-      {savingsRealization === 0 && (
+      {timeOnly && (
         <p className="sensitivity-note">
-          Released time counts as $0 of savings in this run, so net benefit reflects only technology costs and cannot turn positive. To find break-even values, set{' '}
+          No freed time counts as savings in this run, so the money is the technology's cost whatever the inputs, and only resolution time is shown. To find break-even values, set{' '}
           <strong>Released time that becomes savings</strong> above 0% and run again.
         </p>
       )}
@@ -78,13 +94,13 @@ export function SensitivityCard({ sensitivity, savingsRealization, summary }: { 
               <input type="radio" name={group} value={p.key} checked={p.key === parameter.key} onChange={() => setSelected(p.key)} />
               <span>
                 <strong>{p.label}</strong>
-                <span className="muted">{p.summary}</span>
+                <span className="muted">{describe(p)}</span>
               </span>
             </label>
           ))}
         </fieldset>
         <div className="sensitivity-detail">
-          {!asTable && (
+          {!asTable && !timeOnly && (
             <fieldset className="segmented">
               <legend className="visually-hidden">Measure to chart</legend>
               {MEASURES.map((m) => (
@@ -98,14 +114,15 @@ export function SensitivityCard({ sensitivity, savingsRealization, summary }: { 
           <h3 className="section-title sensitivity-title">
             {asTable ? 'Results' : measureLabel} by {parameter.label.toLowerCase()}
           </h3>
-          {asTable ? <PointsTable parameter={parameter} /> : <PointsChart parameter={parameter} measure={measure} />}
+          {asTable ? <PointsTable parameter={parameter} timeOnly={timeOnly} /> : <PointsChart parameter={parameter} measure={measure} timeOnly={timeOnly} />}
         </div>
       </div>
     </Card>
   );
 }
 
-function PointsChart({ parameter, measure }: { parameter: SensitivityParameter; measure: Measure }) {
+function PointsChart({ parameter, measure, timeOnly }: { parameter: SensitivityParameter; measure: Measure; timeOnly: boolean }) {
+  const said = timeOnly ? timeSummary(parameter) : parameter.summary;
   const show = (v: number) => formatSensitivityValue(parameter.unit, v, parameter.key);
   const data = parameter.points;
   const key = measure === 'net' ? 'annualNetBenefit' : 'medianResolutionHours';
@@ -114,7 +131,7 @@ function PointsChart({ parameter, measure }: { parameter: SensitivityParameter; 
   const width = 16 + 7 * Math.max(...ticks.map((t) => format(t).length));
   return (
     <>
-      <div className="chart" role="img" aria-label={`Line chart of ${measure === 'net' ? 'annual net benefit' : 'median resolution time'} by ${parameter.label.toLowerCase()}. ${parameter.summary} The table view lists every value.`}>
+      <div className="chart" role="img" aria-label={`Line chart of ${measure === 'net' ? 'annual net benefit' : 'median resolution time'} by ${parameter.label.toLowerCase()}. ${said} The table view lists every value.`}>
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data} margin={{ top: 20, right: 24, bottom: 0, left: 0 }}>
             <CartesianGrid vertical={false} stroke="var(--pl-grid)" />
@@ -122,7 +139,7 @@ function PointsChart({ parameter, measure }: { parameter: SensitivityParameter; 
             <YAxis {...axis} axisLine={false} tickFormatter={format} width={width} ticks={ticks} domain={[ticks[0]!, ticks[ticks.length - 1]!]} interval={0} />
             {measure === 'net' && <ReferenceLine y={0} stroke="var(--pl-axis)" strokeDasharray="4 3" label={{ value: 'Break-even', position: 'insideTopLeft', fill: 'var(--pl-ink-2)', fontSize: 12 }} />}
             <ReferenceLine x={parameter.current} stroke="var(--pl-axis)" label={{ value: 'Your input', position: 'top', fill: 'var(--pl-ink-2)', fontSize: 12 }} />
-            <Tooltip content={<PointTooltip parameter={parameter} />} cursor={{ stroke: 'var(--pl-axis)' }} />
+            <Tooltip content={<PointTooltip parameter={parameter} timeOnly={timeOnly} />} cursor={{ stroke: 'var(--pl-axis)' }} />
             <Line
               dataKey={key}
               name={measure === 'net' ? 'Annual net benefit' : 'Median resolution time'}
@@ -135,12 +152,12 @@ function PointsChart({ parameter, measure }: { parameter: SensitivityParameter; 
           </LineChart>
         </ResponsiveContainer>
       </div>
-      <p className="muted">{parameter.summary}</p>
+      <p className="muted">{said}</p>
     </>
   );
 }
 
-function PointTooltip({ active, payload, parameter }: { active?: boolean; payload?: readonly { payload?: SensitivityPoint }[]; parameter: SensitivityParameter }) {
+function PointTooltip({ active, payload, parameter, timeOnly }: { active?: boolean; payload?: readonly { payload?: SensitivityPoint }[]; parameter: SensitivityParameter; timeOnly: boolean }) {
   const point = active ? payload?.[0]?.payload : undefined;
   if (!point) return null;
   return (
@@ -149,17 +166,28 @@ function PointTooltip({ active, payload, parameter }: { active?: boolean; payloa
         {parameter.label}: {formatSensitivityValue(parameter.unit, point.value, parameter.key)}
         {Math.abs(point.value - parameter.current) < 1e-9 ? ' (your input)' : ''}
       </div>
-      <div className="chart-tooltip-row">
-        <span className="chart-tooltip-key" style={{ background: 'var(--pl-series-1)' }} />
-        <strong>{formatMoney(point.annualNetBenefit)}</strong> <span>annual net benefit</span>
-      </div>
-      <div>{formatHours(point.medianResolutionHours)} median resolution with the technology</div>
+      {timeOnly ? (
+        <div className="chart-tooltip-row">
+          <span className="chart-tooltip-key" style={{ background: 'var(--pl-series-1)' }} />
+          <strong>{formatHours(point.medianResolutionHours)}</strong> <span>median resolution with the technology</span>
+        </div>
+      ) : (
+        <>
+          <div className="chart-tooltip-row">
+            <span className="chart-tooltip-key" style={{ background: 'var(--pl-series-1)' }} />
+            <strong>{formatMoney(point.annualNetBenefit)}</strong> <span>annual net benefit</span>
+          </div>
+          <div>{formatHours(point.medianResolutionHours)} median resolution with the technology</div>
+        </>
+      )}
       {point.probabilityOfSuccess !== null && <div>{formatPercent(point.probabilityOfSuccess)} of runs meet every criterion</div>}
     </div>
   );
 }
 
-function PointsTable({ parameter }: { parameter: SensitivityParameter }) {
+function PointsTable({ parameter, timeOnly }: { parameter: SensitivityParameter; timeOnly: boolean }) {
+  // A column that is the same at every value says nothing about this input.
+  const varies = new Set(parameter.points.map((p) => p.probabilityOfSuccess)).size > 1;
   return (
     <DataTable
       label={`Results by ${parameter.label.toLowerCase()}`}
@@ -174,9 +202,9 @@ function PointsTable({ parameter }: { parameter: SensitivityParameter }) {
           heading: true,
           cell: (p) => `${formatSensitivityValue(parameter.unit, p.value, parameter.key)}${Math.abs(p.value - parameter.current) < 1e-9 ? ' (your input)' : ''}`,
         },
-        { key: 'net', label: 'Annual net benefit', numeric: true, cell: (p) => formatMoney(p.annualNetBenefit) },
+        ...(timeOnly ? [] : [{ key: 'net', label: 'Annual net benefit', numeric: true, cell: (p: SensitivityPoint) => formatMoney(p.annualNetBenefit) }]),
         { key: 'median', label: 'Median resolution with technology', numeric: true, cell: (p) => formatHours(p.medianResolutionHours) },
-        { key: 'success', label: 'Runs meeting every criterion', numeric: true, cell: (p) => (p.probabilityOfSuccess === null ? 'No criteria' : formatPercent(p.probabilityOfSuccess)) },
+        ...(varies ? [{ key: 'success', label: 'Runs meeting every criterion', numeric: true, cell: (p: SensitivityPoint) => (p.probabilityOfSuccess === null ? 'No criteria' : formatPercent(p.probabilityOfSuccess)) }] : []),
       ]}
     />
   );

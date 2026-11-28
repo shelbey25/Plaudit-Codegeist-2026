@@ -171,6 +171,11 @@ export interface ObservationSnapshot {
   weekly: WeeklyFlow[];
   caseTypes: NamedCount[];
   priorities: NamedCount[];
+  /**
+   * Creation to completion for tasks finished in the window, by priority, most finished first.
+   * Absent on imports made before it existed.
+   */
+  priorityTimes?: { name: string; finished: number; cycleTimeSeconds: DistributionSummary | null }[];
   quality: {
     warnings: QualityWarning[];
     missing: MissingField[];
@@ -381,6 +386,8 @@ export interface LifecycleGroup {
   /** The route most finished tasks took. */
   commonPath: { path: NamedState[]; share: number; cases: number } | null;
   distinctPaths: number;
+  /** The group's costliest detour from its usual route, null when none is common. Absent on imports made before detours. */
+  costliestDetour?: Detour | null;
 }
 
 export interface LifecycleGroups {

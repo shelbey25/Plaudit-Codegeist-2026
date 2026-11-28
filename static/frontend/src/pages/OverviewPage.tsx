@@ -9,8 +9,8 @@ import { QualityPanel } from '../components/QualityPanel';
 import { Disclosure, Section } from '../components/Section';
 import { StateDurationsCard } from '../components/StateDurations';
 import { StatTile } from '../components/StatTile';
-import { formatCount, formatDate, formatDateTime, formatDuration, formatPercent } from '../utils/format';
-import { backlogTrend, hasSeriousWarnings, weeklyRates } from '../utils/insights';
+import { formatCount, formatDate, formatDateTime, formatPercent } from '../utils/format';
+import { flowTrend, hasSeriousWarnings, type FlowTrend } from '../utils/insights';
 
 /**
  * Answer first, then evidence, then detail: a summary, four headline figures,
@@ -36,32 +36,20 @@ export function OverviewPage({
   onTest: () => void;
   onLoadSample: () => void;
 }) {
-  const { totals, coverage, cycleTimeSeconds: cycle, activity } = snapshot;
-  const rates = weeklyRates(snapshot.weekly);
-  const trend = backlogTrend(snapshot.weekly);
+  const { totals, coverage, activity } = snapshot;
+  // The summary already gives time to finish, the backlog, and rework. The tiles add what it does not: how demand moved.
+  const flow = flowTrend(snapshot.weekly);
   return (
     <div className="stack overview">
       {readiness?.ready !== false && <Guide />}
       <OverviewSummary snapshot={snapshot} scope={scope} readiness={readiness} canAdminister={canAdminister} onTest={onTest} onLoadSample={onLoadSample} />
 
-      <div className="tiles tiles-4">
-        <StatTile label="Time to finish" value={cycle ? formatDuration(cycle.median) : 'Unknown'} note={cycle ? `Median. 1 in 10 take over ${formatDuration(cycle.p90)}` : 'No issue was completed'} />
-        <StatTile
-          label="Finished per week"
-          value={rates ? formatCount(Math.round(rates.completed)) : 'Unknown'}
-          note={rates ? `${formatCount(Math.round(rates.created))} created per week, over ${formatCount(rates.weeks)} full ${rates.weeks === 1 ? 'week' : 'weeks'}` : 'No full week was observed'}
-        />
-        <StatTile
-          label="Open at the end"
-          value={formatCount(totals.openAtWindowEnd)}
-          note={!trend ? 'Too few full weeks for a trend' : `Last full week ${formatCount(trend.to)}, ${trend.weeks === 1 ? 'the week' : `${formatCount(trend.weeks)} weeks`} before ${formatCount(trend.from)}`}
-        />
-        <StatTile
-          label="Reopened"
-          value={totals.casesCompleted > 0 ? formatPercent(totals.casesReopened / totals.casesCompleted) : formatCount(totals.casesReopened)}
-          note={`${formatCount(totals.casesReopened)} of ${formatCount(totals.casesCompleted)} finished issues`}
-        />
-      </div>
+      {flow && (
+        <div className="tiles tiles-2">
+          <StatTile label="New requests a week" value={`${formatCount(Math.round(flow.created.first))} → ${formatCount(Math.round(flow.created.last))}`} note={changeNote(flow.created.first, flow.created.last, flow.weeks)} />
+          <StatTile label="Finished a week" value={`${formatCount(Math.round(flow.finished.first))} → ${formatCount(Math.round(flow.finished.last))}`} note={keepingUp(flow)} />
+        </div>
+      )}
 
       <Section title="How work flows" description="Issues created and finished each week, and how many were still open at the end of each week.">
         <div className="grid-2">
@@ -108,8 +96,6 @@ export function OverviewPage({
               <Fact term={scope ? 'Issues imported, whole project' : 'Issues imported'} value={job?.jobId === snapshot.importJobId ? formatCount(job.importedCases) : 'See latest import'} />
               <Fact term="Issues observed" value={formatCount(totals.cases)} />
               <Fact term="Status changes" value={formatCount(totals.transitions)} />
-              <Fact term="Events in total" value={formatCount(totals.events)} />
-              <Fact term="Reassignments" value={formatCount(totals.assignmentChanges)} />
               <Fact term="People active" value={formatCount(totals.distinctActors)} />
               <Fact term="Last synchronized" value={formatDateTime(snapshot.generatedAt)} />
               <Fact term="Monitoring" value={monitoring.message} />
@@ -129,4 +115,20 @@ function Fact({ term, value }: { term: string; value: string }) {
       <dd>{value}</dd>
     </div>
   );
+}
+
+/** How demand moved from the first full weeks to the last, in words. */
+function changeNote(first: number, last: number, weeks: number): string {
+  const span = weeks === 1 ? 'the first full week to the last' : `the first ${weeks} full weeks to the last ${weeks}`;
+  if (first <= 0) return `From ${span}`;
+  const change = (last - first) / first;
+  return Math.abs(change) < 0.1 ? `About the same from ${span}` : `${change > 0 ? 'Up' : 'Down'} ${formatPercent(Math.abs(change))} from ${span}`;
+}
+
+/** Whether the team finished as much as came in, over the last full weeks. */
+function keepingUp(flow: FlowTrend): string {
+  const gap = flow.created.last - flow.finished.last;
+  return gap > Math.max(1, flow.created.last * 0.05)
+    ? `Falling behind: ${formatCount(Math.round(gap))} more created than finished a week lately`
+    : 'Keeping up with new requests lately';
 }

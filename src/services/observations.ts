@@ -72,6 +72,7 @@ export function summarizeObserved(observed: readonly ObservedCase[], job: Import
   const actors = new Set<string>();
   const activeDays = new Set<number>();
   const cycleSeconds: number[] = [];
+  const cycleByPriority = new Map<string, number[]>();
   const completions: number[] = [];
   const reliableVisitSeconds: number[] = [];
   let unreliableVisits = 0;
@@ -105,7 +106,14 @@ export function summarizeObserved(observed: readonly ObservedCase[], job: Import
     const finishedAt = completionTime(timeline);
     if (finishedAt !== null && inWindow(finishedAt)) {
       completions.push(finishedAt);
-      if (finishedAt >= timeline.createdAt) cycleSeconds.push((finishedAt - timeline.createdAt) / 1000);
+      if (finishedAt >= timeline.createdAt) {
+        const seconds = (finishedAt - timeline.createdAt) / 1000;
+        cycleSeconds.push(seconds);
+        const priority = bundle.case.priority?.name ?? 'Not set';
+        const times = cycleByPriority.get(priority);
+        if (times) times.push(seconds);
+        else cycleByPriority.set(priority, [seconds]);
+      }
     }
 
     let reopened = false;
@@ -217,6 +225,9 @@ export function summarizeObserved(observed: readonly ObservedCase[], job: Import
     weekly: weeklyFlow(observed.map((o) => o.timeline), completions, from, to),
     caseTypes: countBy(observedBundles.map((b) => b.case.caseType?.name ?? 'Not set')),
     priorities: countBy(observedBundles.map((b) => b.case.priority?.name ?? 'Not set')),
+    priorityTimes: [...cycleByPriority]
+      .map(([name, seconds]) => ({ name, finished: seconds.length, cycleTimeSeconds: summarize(seconds) }))
+      .sort((a, b) => b.finished - a.finished || a.name.localeCompare(b.name)),
     quality: assessQuality({
       bundles: observedBundles,
       job,

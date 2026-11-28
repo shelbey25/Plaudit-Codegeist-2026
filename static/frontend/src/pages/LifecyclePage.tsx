@@ -3,11 +3,13 @@ import { IssueKey } from '../components/IssueKey';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { CaseLifecycle, Detour, GroupIndex, GroupKind, LifecycleGroup, LifecycleGroups, LifecyclePage as Page, NamedState, ObservationSnapshot, PathSummary } from '../../../../shared/schemas/api';
 import { Card } from '../components/Card';
+import { WorkflowSections } from './WorkflowPage';
 import { DataTable } from '../components/DataTable';
 import { LoadingRegion, SkeletonLine, useDelayed } from '../components/Loading';
 import { StatusTag } from '../components/StatusTag';
 import { api, type ApiRequestError } from '../services/api';
 import { formatCount, formatDateTime, formatDuration, formatPercent } from '../utils/format';
+import { repeatsWorkTypes } from '../utils/insights';
 
 type GroupBy = GroupKind | 'none';
 const KIND_LABEL: Record<GroupKind, { option: string; noun: string; plural: string; none: string }> = {
@@ -33,7 +35,8 @@ export function LifecyclePage({
   /** Shows only that group's tasks on every tab. */
   onPick?: (groupId: string) => void;
 }) {
-  const kinds = KIND_ORDER.filter((kind) => groups?.groups.some((g) => g.kind === kind));
+  // A grouping that splits the work exactly as work types do would show the same groups twice under other names.
+  const kinds = KIND_ORDER.filter((kind) => groups?.groups.some((g) => g.kind === kind) && !(groups && repeatsWorkTypes(groups, kind)));
   const [by, setBy] = useState<GroupBy>(kinds[0] ?? 'none');
   const [paths, setPaths] = useState<PathSummary | null>(null);
   // A tag chosen above already narrows every tab, so its tasks are listed one by one.
@@ -42,6 +45,7 @@ export function LifecyclePage({
       <div className="stack">
         {paths && <SlowdownCard paths={paths} scope={scope} />}
         <TaskList projectId={snapshot.projectId} jobId={snapshot.importJobId} groupId={groupId} scope={scope} sample={snapshot.sample} onPaths={setPaths} />
+        <WorkflowSections snapshot={snapshot} filtered={groupId !== null} />
       </div>
     );
   }
@@ -56,6 +60,7 @@ export function LifecyclePage({
       ) : (
         <GroupedLifecycles projectId={snapshot.projectId} jobId={snapshot.importJobId} kind={by} sample={snapshot.sample} onPick={onPick} />
       )}
+      <WorkflowSections snapshot={snapshot} filtered={false} />
     </div>
   );
 }
@@ -230,8 +235,17 @@ function GroupRow({
             <dt>Usual route</dt>
             <dd>
               <PathChips path={g.commonPath.path} />
-              <span className="muted">
-                {formatPercent(g.commonPath.share)} of finished tasks{g.distinctPaths > 1 ? `, ${formatCount(g.distinctPaths - 1)} other ${g.distinctPaths - 1 === 1 ? 'route' : 'routes'}` : ''}
+              <span className="muted">{formatPercent(g.commonPath.share)} of finished tasks</span>
+            </dd>
+          </div>
+        )}
+        {g.costliestDetour && (
+          <div>
+            <dt>Costliest detour</dt>
+            <dd>
+              <span>
+                <strong>{detourName(g.costliestDetour)}</strong>
+                <span className="muted">{`: ${formatPercent(g.costliestDetour.share)} of finished tasks, ${againstUsual(g.costliestDetour.timesUsual).toLowerCase()}`}</span>
               </span>
             </dd>
           </div>
@@ -413,6 +427,8 @@ function TaskList({ projectId, jobId, groupId, scope, sample, onPaths }: { proje
   return (
     <Card
       title="Each task's lifecycle"
+      // The evidence behind the figures above, so it waits until asked for.
+      summary={`Every task, newest first (${scope}), with how long each step took.`}
       subtitle={`Newest first (${scope}). Each bar splits one task's own time, so bar lengths cannot be compared between tasks. Only tasks you have permission to see are listed.`}
     >
       <TaskPages pages={pages} sample={sample} />
