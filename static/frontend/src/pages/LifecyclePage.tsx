@@ -1,8 +1,9 @@
 import Button from '@atlaskit/button/new';
 import { IssueKey } from '../components/IssueKey';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import type { CaseLifecycle, GroupIndex, GroupKind, LifecycleGroup, LifecycleGroups, LifecyclePage as Page, NamedState, ObservationSnapshot, PathSummary } from '../../../../shared/schemas/api';
+import type { CaseLifecycle, Detour, GroupIndex, GroupKind, LifecycleGroup, LifecycleGroups, LifecyclePage as Page, NamedState, ObservationSnapshot, PathSummary } from '../../../../shared/schemas/api';
 import { Card } from '../components/Card';
+import { DataTable } from '../components/DataTable';
 import { LoadingRegion, SkeletonLine, useDelayed } from '../components/Loading';
 import { StatusTag } from '../components/StatusTag';
 import { api, type ApiRequestError } from '../services/api';
@@ -39,7 +40,7 @@ export function LifecyclePage({
   if (groupId !== null || kinds.length === 0) {
     return (
       <div className="stack">
-        {paths && <CommonPaths paths={paths} scope={scope} />}
+        {paths && <SlowdownCard paths={paths} scope={scope} />}
         <TaskList projectId={snapshot.projectId} jobId={snapshot.importJobId} groupId={groupId} scope={scope} sample={snapshot.sample} onPaths={setPaths} />
       </div>
     );
@@ -49,7 +50,7 @@ export function LifecyclePage({
       <GroupByControl kinds={kinds} value={by} onChange={setBy} />
       {by === 'none' ? (
         <>
-          {paths && <CommonPaths paths={paths} scope={scope} />}
+          {paths && <SlowdownCard paths={paths} scope={scope} />}
           <TaskList projectId={snapshot.projectId} jobId={snapshot.importJobId} groupId={null} scope={scope} sample={snapshot.sample} onPaths={setPaths} />
         </>
       ) : (
@@ -153,7 +154,7 @@ function GroupedLifecycles({ projectId, jobId, kind, sample, onPick }: { project
           </ul>
         )}
       </Card>
-      {data?.paths && <CommonPaths paths={data.paths} scope="all tasks" />}
+      {data?.paths && <SlowdownCard paths={data.paths} scope="all tasks" />}
     </>
   );
 }
@@ -272,34 +273,80 @@ function GroupsLoading() {
   );
 }
 
-function CommonPaths({ paths, scope }: { paths: PathSummary; scope: string }) {
+/** Matches MIN_DETOUR_CASES on the server. */
+const MIN_DETOUR_TASKS = 5;
+
+const detourName = (d: Detour) => (d.kind === 'extra' ? d.state.name : d.state.category === 'done' ? `Reopened after ${d.state.name}` : `${d.state.name} again`);
+const detourMeaning = (d: Detour) => (d.kind === 'extra' ? 'Not on the usual route' : d.state.category === 'done' ? 'Finished, then reopened' : 'A second time, with only usual steps between');
+/** How a median compares with the usual route's, in words. */
+function againstUsual(times: number | null): string {
+  if (times === null) return 'Unknown';
+  if (times >= 1.95) return `${Math.round(times * 10) / 10} times as long`;
+  if (times >= 1.05) return `${Math.round((times - 1) * 100)}% longer`;
+  if (times > 0.95) return 'About as long';
+  return `${Math.round((1 - times) * 100)}% shorter`;
+}
+
+/**
+ * What slows work down: the usual route and how long it takes, then each detour
+ * from it with how many tasks took it and how much longer they took. Costliest
+ * first, so the first row answers the question.
+ */
+function SlowdownCard({ paths, scope }: { paths: PathSummary; scope: string }) {
+  const usual = paths.variants[0];
+  const top = paths.detours?.[0];
+  const tasks = `${formatCount(paths.completedCases)} finished ${paths.completedCases === 1 ? 'task' : 'tasks'}`;
   return (
     <Card
-      title="Most common lifecycles"
-      subtitle={`Routes taken by ${formatCount(paths.completedCases)} completed ${paths.completedCases === 1 ? 'task' : 'tasks'} (${scope}). Tasks still open are left out because their route is unfinished.`}
+      title="What slows work down"
+      subtitle={`Detours from the usual route, for ${tasks} (${scope}). A task can take more than one detour, so the groups overlap. Tasks still open are left out because their route is unfinished.`}
     >
-      {paths.variants.length === 0 ? (
+      {!usual ? (
         <p className="muted">No task was completed in this period.</p>
+      ) : !paths.detours ? (
+        <p className="muted">Import again to see what slows work down. This import was made before it existed.</p>
       ) : (
-        <>
-          <ol className="paths">
-            {paths.variants.map((variant, index) => (
-              <li key={index}>
-                <PathChips path={variant.path} />
-                <div className="path-facts">
-                  <strong>{formatPercent(variant.share)}</strong>
-                  <span className="muted">
-                    {formatCount(variant.cases)} {variant.cases === 1 ? 'task' : 'tasks'}
-                    {variant.cycleTimeSeconds && `, median ${formatDuration(variant.cycleTimeSeconds.median)} from start to finish`}
-                  </span>
-                </div>
-              </li>
-            ))}
-          </ol>
-          {paths.distinctPaths > paths.variants.length && (
-            <p className="muted">{formatCount(paths.distinctPaths - paths.variants.length)} less common routes are not shown.</p>
+        <div className="stack slowdown">
+          <p className="slowdown-answer">
+            {`${formatPercent(usual.share)} of finished tasks take the usual route${usual.cycleTimeSeconds ? ` and finish in a median of ${formatDuration(usual.cycleTimeSeconds.median)}` : ''}. `}
+            {top
+              ? `The costliest detour is ${detourName(top)}: ${formatPercent(top.share)} of tasks ${top.kind === 'extra' ? 'go through it' : top.state.category === 'done' ? 'are reopened' : 'go through it again'}, and they take ${againstUsual(top.timesUsual).toLowerCase()}.`
+              : 'No detour was taken often enough to compare.'}
+          </p>
+          <div className="slowdown-usual">
+            <span className="slowdown-usual-label">Usual route</span>
+            <PathChips path={usual.path} />
+          </div>
+          {paths.detours.length > 0 ? (
+            <DataTable
+              label="Detours from the usual route"
+              rows={paths.detours}
+              rowKey={(d) => `${d.kind}:${d.state.name}`}
+              stack="medium"
+              pageSize={10}
+              columns={[
+                {
+                  key: 'detour',
+                  label: 'Detour',
+                  heading: true,
+                  cell: (d) => (
+                    <span className="slowdown-detour">
+                      <span>{detourName(d)}</span> <span className="muted slowdown-meaning">{detourMeaning(d)}</span>
+                    </span>
+                  ),
+                },
+                { key: 'tasks', label: 'Tasks that took it', numeric: true, cell: (d) => `${formatPercent(d.share)} (${formatCount(d.cases)})` },
+                { key: 'median', label: 'Median, start to finish', numeric: true, cell: (d) => (d.cycleTimeSeconds ? formatDuration(d.cycleTimeSeconds.median) : 'Unknown') },
+                { key: 'against', label: 'Against the usual route', numeric: true, cell: (d) => againstUsual(d.timesUsual) },
+              ]}
+            />
+          ) : (
+            <p className="muted">{`Almost every task takes the usual route: no detour was taken by ${MIN_DETOUR_TASKS} or more tasks.`}</p>
           )}
-        </>
+          {(paths.rareDetours ?? 0) > 0 && (
+            <p className="muted">{`${formatCount(paths.rareDetours!)} rarer ${paths.rareDetours === 1 ? 'detour, taken' : 'detours, each taken'} by fewer than ${MIN_DETOUR_TASKS} tasks, ${paths.rareDetours === 1 ? 'is' : 'are'} not shown.`}</p>
+          )}
+        </div>
       )}
     </Card>
   );

@@ -47,7 +47,14 @@ const lifecycles = (extra: Partial<LifecyclePage> = {}): LifecyclePage => ({
     steps: [{ state: OPEN, seconds: 86_400, ongoing: false }, { state: DONE, seconds: null, ongoing: false }],
   }],
   nextOffset: null, total: 1,
-  paths: { completedCases: 80, distinctPaths: 12, variants: [{ path: [OPEN, DONE], cases: 60, share: 0.75, cycleTimeSeconds: summary }] },
+  paths: {
+    completedCases: 80, distinctPaths: 12, variants: [{ path: [OPEN, DONE], cases: 60, share: 0.75, cycleTimeSeconds: summary }],
+    detours: [
+      { kind: 'extra', state: { name: 'Waiting for customer', category: 'todo' }, cases: 16, share: 0.2, cycleTimeSeconds: { ...summary, median: 32_400 }, timesUsual: 6 },
+      { kind: 'again', state: { name: 'Resolved', category: 'done' }, cases: 6, share: 0.075, cycleTimeSeconds: { ...summary, median: 6_480 }, timesUsual: 1.2 },
+    ],
+    rareDetours: 3,
+  },
   ...extra,
 });
 const noGroups = { kind: 'tag', groups: [], total: 0, omitted: 0, ungrouped: 0, paths: null };
@@ -291,14 +298,20 @@ describe('tags', () => {
     expect(await screen.findByText('777')).toBeTruthy();
   });
 
-  it('shows each task step by step, and the common routes', async () => {
+  it('shows each task step by step, and what slows work down', async () => {
     respond(tagged);
     render(<App />);
     await pickTag();
     await userEvent.click(await screen.findByRole('tab', { name: 'Lifecycles' }));
     expect(await screen.findByText('SUP-9')).toBeTruthy();
-    expect(screen.getByText('75%')).toBeTruthy();
-    expect(screen.getByText(/11 less common routes/)).toBeTruthy();
+    const card = screen.getByRole('region', { name: 'What slows work down' });
+    // The answer first, from the costliest detour.
+    expect(within(card).getByText('75% of finished tasks take the usual route and finish in a median of 1.5 h. The costliest detour is Waiting for customer: 20% of tasks go through it, and they take 6 times as long.')).toBeTruthy();
+    const table = within(card).getByRole('table', { name: 'Detours from the usual route' });
+    const reopened = within(table).getByText('Reopened after Resolved').closest('tr')!;
+    expect(within(reopened).getByText('8% (6)')).toBeTruthy();
+    expect(within(reopened).getByText('20% longer')).toBeTruthy();
+    expect(within(card).getByText('3 rarer detours, each taken by fewer than 5 tasks, are not shown.')).toBeTruthy();
     expect(calls('getLifecycles').at(-1)).toEqual({ projectId: '10042', offset: 0, groupId: BOOKING.id });
   });
 
@@ -320,7 +333,18 @@ describe('tags', () => {
     await userEvent.click(await screen.findByRole('button', { name: /Load more/ }));
     expect(await screen.findByText('SUP-10')).toBeTruthy();
     expect(screen.getAllByText('SUP-9')).toHaveLength(1);
-    expect(screen.getByText('75%')).toBeTruthy();
+    // What slows work down comes with the first page and stays.
+    expect(screen.getByText(/^75% of finished tasks take the usual route/)).toBeTruthy();
+  });
+
+  it('asks for a new import when the stored routes predate what slows work down', async () => {
+    const older = lifecycles();
+    const { detours: _d, rareDetours: _r, ...paths } = older.paths!;
+    respond({ ...tagged, getLifecycles: { ...older, paths } });
+    render(<App />);
+    await userEvent.click(await screen.findByRole('tab', { name: 'Lifecycles' }));
+    await userEvent.click(await screen.findByLabelText('No grouping'));
+    expect(await screen.findByText(/Import again to see what slows work down/)).toBeTruthy();
   });
 
   it('says when a time is unknown or a task is still open', async () => {

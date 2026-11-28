@@ -299,8 +299,36 @@ export interface PathVariant {
 export interface PathSummary {
   completedCases: number;
   distinctPaths: number;
-  /** Most common first. */
+  /** Most common first. The first is the usual route that detours are measured against. */
   variants: PathVariant[];
+  /**
+   * What slows work down: detours from the usual route taken by at least MIN_DETOUR_CASES
+   * finished tasks, costliest first. Absent on imports made before it existed.
+   */
+  detours?: Detour[];
+  /** Detours taken by fewer tasks than that, left out. */
+  rareDetours?: number;
+}
+
+/**
+ * A way a finished task's route differed from the usual route. A task can take
+ * several, so the groups overlap.
+ */
+export interface Detour {
+  /**
+   * extra: went through a status the usual route does not visit.
+   * again: went through a status a second time with only usual steps in between,
+   * such as being sent back to a check, or reopened after done.
+   */
+  kind: 'extra' | 'again';
+  state: NamedState;
+  cases: number;
+  /** Of finished tasks. */
+  share: number;
+  /** Creation to done, for the tasks that took it. */
+  cycleTimeSeconds: DistributionSummary | null;
+  /** Their median over the usual route's median, or null when either is unknown. */
+  timesUsual: number | null;
 }
 
 export interface GroupDetail {

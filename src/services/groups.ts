@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { GroupIndex, GroupKind, GroupSummary, ObservationSnapshot, PathSummary } from '../../shared/schemas/api';
+import type { Detour, GroupIndex, GroupKind, GroupSummary, ObservationSnapshot, PathSummary } from '../../shared/schemas/api';
 import { completionTime } from './caseTimeline';
 import type { ImportJob } from './importJob';
 import { summarizeObserved, type ObservedCase } from './observations';
@@ -25,6 +25,8 @@ export const MAX_TYPES = 20;
 export const MAX_COMPONENTS = 20;
 export const MAX_REQUEST_TYPES = 20;
 const MAX_VARIANTS = 8;
+/** Fewer tasks than this make a median too unsteady to compare. */
+export const MIN_DETOUR_CASES = 5;
 
 export function buildGroups(
   observed: readonly ObservedCase[],
@@ -93,28 +95,86 @@ export function summarizePaths(observed: readonly ObservedCase[], job: ImportJob
   const from = Date.parse(job.window.from);
   const to = Date.parse(job.window.to);
   const paths = new Map<string, { path: ObservedCase['timeline']['visits']; seconds: number[]; cases: number }>();
-  let completedCases = 0;
+  const finished: { visits: ObservedCase['timeline']['visits']; seconds: number | null }[] = [];
   for (const { timeline } of observed) {
     const finishedAt = completionTime(timeline);
     if (finishedAt === null || finishedAt < from || finishedAt > to) continue;
-    completedCases += 1;
+    const seconds = finishedAt >= timeline.createdAt ? (finishedAt - timeline.createdAt) / 1000 : null;
+    finished.push({ visits: timeline.visits, seconds });
     const key = timeline.visits.map((visit) => visit.state.id).join('>');
     const entry = paths.get(key) ?? { path: timeline.visits, seconds: [], cases: 0 };
     entry.cases += 1;
-    if (finishedAt >= timeline.createdAt) entry.seconds.push((finishedAt - timeline.createdAt) / 1000);
+    if (seconds !== null) entry.seconds.push(seconds);
     paths.set(key, entry);
   }
+  const completedCases = finished.length;
+  const ranked = [...paths.entries()].sort((a, b) => b[1].cases - a[1].cases || (a[0] < b[0] ? -1 : 1));
+  const usual = ranked[0]?.[1];
   return {
     completedCases,
     distinctPaths: paths.size,
-    variants: [...paths.entries()]
-      .sort((a, b) => b[1].cases - a[1].cases || (a[0] < b[0] ? -1 : 1))
-      .slice(0, MAX_VARIANTS)
-      .map(([, { path, seconds, cases }]) => ({
-        path: path.map(({ state }) => ({ name: state.name, category: state.category })),
+    variants: ranked.slice(0, MAX_VARIANTS).map(([, { path, seconds, cases }]) => ({
+      path: path.map(({ state }) => ({ name: state.name, category: state.category })),
+      cases,
+      share: cases / completedCases,
+      cycleTimeSeconds: summarize(seconds),
+    })),
+    ...(usual ? findDetours(finished, usual.path, summarize(usual.seconds)?.median ?? null) : { detours: [], rareDetours: 0 }),
+  };
+}
+
+/**
+ * How finished tasks' routes differed from the usual route, and how long the
+ * tasks that took each detour took. Costliest first: by tasks times the extra
+ * median time, so a common small delay can outrank a rare long one.
+ */
+function findDetours(
+  finished: readonly { visits: ObservedCase['timeline']['visits']; seconds: number | null }[],
+  usualRoute: ObservedCase['timeline']['visits'],
+  usualMedian: number | null,
+): { detours: Detour[]; rareDetours: number } {
+  const onRoute = new Map<string, number>();
+  for (const { state } of usualRoute) onRoute.set(state.id, (onRoute.get(state.id) ?? 0) + 1);
+  const found = new Map<string, { kind: Detour['kind']; state: ObservedCase['timeline']['visits'][number]['state']; seconds: number[]; cases: number }>();
+  for (const { visits, seconds } of finished) {
+    const taken = new Map<string, { kind: Detour['kind']; state: (typeof visits)[number]['state'] }>();
+    visits.forEach(({ state }, index) => {
+      if (!onRoute.has(state.id)) taken.set(`extra:${state.id}`, { kind: 'extra', state });
+      // A second visit counts only when nothing off the route came between: returning from a detour is not another one.
+      // Work reopened after done counts once, as done again, not also as the step it reopened into.
+      const before = visits.slice(0, index).map((visit) => visit.state.id).lastIndexOf(state.id);
+      const between = visits.slice(before + 1, index);
+      const reopenedInto = state.category !== 'done' && between.some((visit) => visit.state.category === 'done');
+      if (before >= 0 && (onRoute.get(state.id) ?? 0) < 2 && !reopenedInto && between.every((visit) => onRoute.has(visit.state.id))) {
+        taken.set(`again:${state.id}`, { kind: 'again', state });
+      }
+    });
+    for (const [key, { kind, state }] of taken) {
+      const entry = found.get(key) ?? { kind, state, seconds: [], cases: 0 };
+      entry.cases += 1;
+      if (seconds !== null) entry.seconds.push(seconds);
+      found.set(key, entry);
+    }
+  }
+  const total = finished.length;
+  const all = [...found.values()].map(({ kind, state, seconds, cases }) => {
+    const cycleTimeSeconds = summarize(seconds);
+    const median = cycleTimeSeconds?.median ?? null;
+    return {
+      detour: {
+        kind,
+        state: { name: state.name, category: state.category },
         cases,
-        share: cases / completedCases,
-        cycleTimeSeconds: summarize(seconds),
-      })),
+        share: cases / total,
+        cycleTimeSeconds,
+        timesUsual: median !== null && usualMedian !== null && usualMedian > 0 ? median / usualMedian : null,
+      } satisfies Detour,
+      cost: cases * Math.max(0, (median ?? 0) - (usualMedian ?? 0)),
+    };
+  });
+  const shown = all.filter(({ detour }) => detour.cases >= MIN_DETOUR_CASES);
+  return {
+    detours: shown.sort((a, b) => b.cost - a.cost || b.detour.cases - a.detour.cases || a.detour.state.name.localeCompare(b.detour.state.name)).map(({ detour }) => detour),
+    rareDetours: all.length - shown.length,
   };
 }

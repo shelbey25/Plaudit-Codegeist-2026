@@ -262,3 +262,58 @@ describe('tags end to end', () => {
     });
   });
 });
+
+describe('what slows work down', () => {
+  const CHECK: StateRef = { id: '7', name: 'Quality check', category: 'in_progress' };
+  const WAIT: StateRef = { id: '8', name: 'Waiting for client', category: 'todo' };
+  const ESCALATED: StateRef = { id: '9', name: 'Escalated', category: 'in_progress' };
+  const routes = (day: number, n: number, steps: [number, StateRef][]) =>
+    Array.from({ length: n }, (_, i) => makeCase(`${day}-${i}`, at(day + i), steps.map(([hour, to]) => [at(day + i, hour), to] as [string, StateRef])));
+  const bundles = [
+    // The usual route: 10 hours.
+    ...routes(1, 6, [[2, WORK], [10, DONE]]),
+    // Waits for the client, then returns to work. Returning is not a second detour.
+    ...routes(8, 5, [[2, WORK], [4, WAIT], [20, WORK], [40, DONE]]),
+    // Through a check twice, with only usual work between.
+    ...routes(14, 5, [[2, WORK], [6, CHECK], [12, WORK], [16, CHECK], [22, DONE]]),
+    // Reopened after done: counted once, as done again.
+    ...routes(20, 5, [[2, WORK], [6, DONE], [12, WORK], [16, DONE]]),
+    // Too few to show.
+    ...routes(26, 1, [[2, WORK], [4, ESCALATED], [8, WORK], [12, DONE]]),
+  ];
+  const paths = groups(bundles).records.get('all')!.paths;
+  const named = (d: { kind: string; state: { name: string } }) => `${d.kind} ${d.state.name}`;
+
+  it('measures each detour against the usual route, costliest first, with rare ones left out', () => {
+    expect(paths.variants[0]!.path.map((s) => s.name)).toEqual(['Open', 'In progress', 'Resolved']);
+    const detours = paths.detours!;
+    // Waiting: 5 tasks 30 h over the usual; each check detour: 5 tasks 12 h over; reopened: 5 tasks 6 h over.
+    expect(detours.map(named)[0]).toBe('extra Waiting for client');
+    expect(detours.map(named).slice(1, 3).sort()).toEqual(['again Quality check', 'extra Quality check']);
+    expect(detours.map(named)[3]).toBe('again Resolved');
+    expect(detours).toHaveLength(4);
+    expect(detours.every((d) => d.cases === 5 && d.share === 5 / 22)).toBe(true);
+    // 22 h against the usual 10 h.
+    expect(detours.find((d) => named(d) === 'extra Quality check')!.timesUsual).toBeCloseTo(2.2, 10);
+    expect(paths.rareDetours).toBe(1);
+  });
+
+  it('never counts returning from a detour, or the step reopened into, as a detour of its own', () => {
+    expect(paths.detours!.map(named)).not.toContain('again In progress');
+  });
+});
+
+describe('what slows work down, on the sample history', () => {
+  it('finds waiting for the client the costliest detour, several times the usual route', async () => {
+    const { loadSampleHistory } = await import('../../src/resolvers/handlers');
+    const h = createHarness(smallProject(5));
+    await loadSampleHistory(h.deps, {}, h.ctx);
+    await h.drain();
+    const paths = (await getLifecycles(h.deps, {}, h.ctx)).paths!;
+    expect(paths.variants[0]!.path.map((s) => s.name)).toEqual(['New request', 'Triage', 'In progress', 'Done']);
+    const [first] = paths.detours!;
+    expect(first).toMatchObject({ kind: 'extra', state: { name: 'Waiting for client' } });
+    expect(first!.timesUsual!).toBeGreaterThan(3);
+    expect(paths.detours!.some((d) => d.kind === 'again' && d.state.category === 'done')).toBe(true);
+  });
+});
