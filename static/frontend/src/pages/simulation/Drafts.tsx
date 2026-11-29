@@ -13,7 +13,7 @@ export function DraftsCard({ drafts, setup, onReview, onDelete }: { drafts: Tech
         label="Drafts from Plaudit Analyst"
         rows={drafts}
         rowKey={(d) => d.id}
-        stack="medium"
+        stack="wide"
         pageSize={10}
         columns={[
           {

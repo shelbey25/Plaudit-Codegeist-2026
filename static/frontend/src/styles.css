@@ -138,6 +138,8 @@ html, body { background: var(--ds-surface, #ffffff); color: var(--pl-ink); }
 .card-header > .card-title:only-child, .card-header > .card-subtitle { grid-column: 1 / -1; }
 .card-header button { margin-top: -6px; }
 .card-collapsible { border-top: 1px solid var(--ds-border, #e4e6ea); padding-top: 16px; }
+/* The Simulate list: a line between Test a technology, Your simulations, and the drafts. */
+.sim-list > .card + .card { border-top: 1px solid var(--ds-border, #e4e6ea); padding-top: 24px; }
 .card-collapsible + .card-collapsible { margin-top: -8px; }
 .card-collapsible .card-header > .card-title { grid-column: 1 / -1; }
 .card-collapsible:not(.card-open) .card-header { margin-bottom: 0; }

@@ -127,7 +127,7 @@ Put this under Access on Devpost.
 
 1. Install with the link, open any Jira project, and select **Plaudit**. Allow access when asked.
 2. Select **Load sample history** (under a minute). Every tab is labelled as sample.
-3. **Overview:** three steps across the top say where you are; the summary answers first. **Lifecycles:** every section starts closed; open **What slows work down** for the costliest detours, and **Common lifecycles** to see each tag in full.
+3. **Overview:** three steps across the top say where you are; the summary answers first. **Lifecycles:** every section starts closed; open **Common lifecycles** to see each tag in full, and **What slows work down** for the costliest detours.
 4. Select **Test a technology**. Describe one in your own words and select **Fill in with AI**, or select **Start from a blank form**. Only the essentials are open; the rest is filled in from history. Select **Review inputs**, then **Run simulation** (a minute or two).
 5. Read the answer at the top: the recommendation, why, four facts, how far to trust it, and what would change it. Open any part below it for the detail.
 6. Optional: ask **Plaudit Analyst** "Walk through our flow with an AI receptionist and find the new work it adds."

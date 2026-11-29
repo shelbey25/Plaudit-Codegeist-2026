@@ -39,10 +39,6 @@ export function LifecyclePage({
   const listed = nouns.length > 1 ? `${nouns.slice(0, -1).join(', ')}, or ${nouns[nouns.length - 1]}` : nouns[0];
   return (
     <div className="stack">
-      {/* For the tasks shown, whichever are chosen above. Fetched only once opened. */}
-      <Disclosure lazy title="What slows work down" description="Where tasks leave the usual route, and how much longer they take.">
-        <Slowdown projectId={snapshot.projectId} jobId={snapshot.importJobId} groupId={groupId} scope={scope} />
-      </Disclosure>
       {/* A tag chosen above already narrows every tab, so there is nothing to group. */}
       {groupId === null && by && (
         <Disclosure lazy title="Common lifecycles" description={`How each ${listed} moves from start to finish.`}>
@@ -52,6 +48,10 @@ export function LifecyclePage({
           </div>
         </Disclosure>
       )}
+      {/* For the tasks shown, whichever are chosen above. Fetched only once opened. */}
+      <Disclosure lazy title="What slows work down" description="Where tasks leave the usual route, and how much longer they take.">
+        <Slowdown projectId={snapshot.projectId} jobId={snapshot.importJobId} groupId={groupId} scope={scope} />
+      </Disclosure>
       <WorkflowSections snapshot={snapshot} filtered={groupId !== null} />
     </div>
   );

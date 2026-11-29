@@ -94,7 +94,7 @@ export function SimulatePage({
   }, [startRequests]);
 
   return (
-    <div className="stack">
+    <div className={view.kind === 'list' ? 'stack sim-list' : 'stack'}>
       {filtered && <p className="muted">Simulations always cover all tasks in the project, whichever tag is selected above.</p>}
       {error && <SectionMessage appearance="error" title="Simulation is not available"><p>{error}</p></SectionMessage>}
       {setup?.readiness && !setup.readiness.ready && (
