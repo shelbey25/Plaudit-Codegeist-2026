@@ -101,7 +101,7 @@ Talk over the screen; keep the cursor slow. Each line is what to say; brackets a
 "Plaudit rebuilt this team's workflow from 648 work items. Half finish within 14 hours. Most time goes to In progress, then waiting for clients. And demand rose through the quarter, from about 43 to 55 new requests a week, and the team is only just keeping up." [Point to the summary, then the two tiles under it.] "This is sample history so you can try it on any site. On your project, it is your own."
 
 **0:55 to 1:20. Each kind of work, separately.**
-[Lifecycles tab.] "Grouped by tag, bookings take under 7 hours, billing is reopened most, and onboarding takes 56 hours, mostly waiting on the client. Plaudit models each kind of work separately, which is why its baseline matches history within 3%." [Open onboarding briefly to show its tasks.]
+[Lifecycles tab.] "Grouped by tag, bookings take under 7 hours, billing is reopened most, and onboarding takes 56 hours, mostly waiting on the client. Plaudit models each kind of work separately, which is why its baseline matches history within 3%." [Open the onboarding row.]
 
 **1:20 to 2:00. Describe the technology.**
 [Overview, **Test a technology**.] Paste into **What it does**: "AI receptionist that answers calls, books and triages requests, and hands anything unusual to a person. Vendor says it handles 70% of requests at 90% accuracy, $900 a month plus setup." [Fill in with AI.] "Forge LLMs fill in the simulation. Every figure the AI chose is tagged as an estimate." [Under Fine-tune, open **Team and workload**.] "Everything else is filled in from history and folded away. Plaudit found the roles from history: a front desk, a back office, one person in both. It also holds blocked work and parent items, as history shows." [Set the inputs to A, run, cut to the result.]
@@ -127,7 +127,7 @@ Put this under Access on Devpost.
 
 1. Install with the link, open any Jira project, and select **Plaudit**. Allow access when asked.
 2. Select **Load sample history** (under a minute). Every tab is labelled as sample.
-3. **Overview:** three steps across the top say where you are; the summary answers first. **Lifecycles:** open a tag.
+3. **Overview:** three steps across the top say where you are; the summary answers first. **Lifecycles:** open a tag; each one's closed row already says how long it takes and what slows it.
 4. Select **Test a technology**. Describe one in your own words and select **Fill in with AI**, or select **Start from a blank form**. Only the essentials are open; the rest is filled in from history. Select **Review inputs**, then **Run simulation** (a minute or two).
 5. Read the answer at the top: the recommendation, why, four facts, how far to trust it, and what would change it. Open any part below it for the detail.
 6. Optional: ask **Plaudit Analyst** "Walk through our flow with an AI receptionist and find the new work it adds."

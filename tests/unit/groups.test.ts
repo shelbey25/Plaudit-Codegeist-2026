@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { canonicalizeEvents, type CaseBundle, type StateRef, type WorkflowEvent } from '../../shared/schemas/workflow';
 import { jiraIssueSchema } from '../../src/integrations/jira/schemas';
 import { dispatch } from '../../src/resolvers/dispatch';
@@ -304,6 +304,20 @@ describe('what slows work down', () => {
 });
 
 describe('what slows work down, on the sample history', () => {
+  it('returns the routes and detours alone, reading no task, when asked for none', async () => {
+    const { loadSampleHistory } = await import('../../src/resolvers/handlers');
+    const h = createHarness(smallProject(5));
+    await loadSampleHistory(h.deps, {}, h.ctx);
+    await h.drain();
+    const getCases = vi.spyOn(h.store, 'getCases');
+    const getSnapshot = vi.spyOn(h.store, 'getSnapshot');
+    const page = await getLifecycles(h.deps, { limit: 0 }, h.ctx);
+    expect(page).toMatchObject({ items: [], nextOffset: null, total: 648 });
+    expect(page.paths!.detours!.length).toBeGreaterThan(0);
+    expect(getCases).not.toHaveBeenCalled();
+    expect(getSnapshot).not.toHaveBeenCalled();
+  });
+
   it('finds waiting for the client the costliest detour, several times the usual route', async () => {
     const { loadSampleHistory } = await import('../../src/resolvers/handlers');
     const h = createHarness(smallProject(5));

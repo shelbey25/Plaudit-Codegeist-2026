@@ -27,8 +27,8 @@ export function Disclosure({ title, description, defaultOpen = false, children }
       <div className="dash-section-head">
         <h2 className="dash-section-title" id={`${id}-title`}>
           <button type="button" className="disclosure-toggle" aria-expanded={open} aria-controls={`${id}-body`} onClick={() => setOpen(!open)}>
+            <span className="disclosure-label">{title}</span>
             <span className="disclosure-chevron" aria-hidden="true" />
-            {title}
           </button>
         </h2>
         {description && <p className="muted">{description}</p>}

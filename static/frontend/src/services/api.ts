@@ -47,8 +47,9 @@ export const api = {
   cancelImport: (projectId?: string) => call<{ requested: boolean }>('cancelImport', scoped(projectId)),
   recentTransitions: (projectId?: string) => call<RecentTransition[]>('getRecentTransitions', { ...scoped(projectId), limit: 25 }),
   group: (projectId: string, groupId: string) => call<GroupDetail>('getGroup', { projectId, groupId }),
-  lifecycles: (projectId: string, groupId: string | null, offset: number) =>
-    call<LifecyclePage>('getLifecycles', { projectId, offset, ...(groupId ? { groupId } : {}) }),
+  /** Routes and detours for all tasks or one group, reading no task. */
+  routes: (projectId: string, groupId: string | null) =>
+    call<LifecyclePage>('getLifecycles', { projectId, offset: 0, limit: 0, ...(groupId ? { groupId } : {}) }).then((page) => page.paths),
   lifecycleGroups: (projectId: string, kind: GroupKind) => call<LifecycleGroups>('getLifecycleGroups', { projectId, kind }),
   simulationSetup: (projectId: string) => call<SimulationSetup>('getSimulationSetup', { projectId }),
   simulations: (projectId: string) => call<SimulationSummary[]>('listSimulations', { projectId }),

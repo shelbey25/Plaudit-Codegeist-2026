@@ -42,8 +42,8 @@ export function Card({
       <header className="card-header">
         <Heading className="card-title">
           <button type="button" className="disclosure-toggle" aria-expanded={open} aria-controls={body} onClick={() => setOpen(!open)}>
+            <span className="disclosure-label">{title}</span>
             <span className="disclosure-chevron" aria-hidden="true" />
-            {title}
           </button>
         </Heading>
         {open && action}

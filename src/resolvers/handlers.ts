@@ -76,6 +76,8 @@ const groupInput = projectInput.extend({ groupId });
 const lifecycleInput = projectInput.extend({
   groupId: z.union([z.literal(ALL_CASES), groupId]).default(ALL_CASES),
   offset: z.number().int().min(0).max(100_000).default(0),
+  /** 0 returns only the routes and detours, reading no task. */
+  limit: z.number().int().min(0).max(LIFECYCLE_PAGE).default(LIFECYCLE_PAGE),
 });
 
 const lifecycleGroupsInput = projectInput.extend({ kind: z.enum(['tag', 'type', 'component', 'request_type']) });
@@ -200,20 +202,27 @@ export const getLifecycles: Handler<LifecyclePage> = async (deps, payload, ctx) 
   const input = parse(lifecycleInput, payload);
   const id = resolveProjectId(input.projectId, ctx);
   await requireView(deps.userClient, id);
-  const [stored, snapshot] = await Promise.all([deps.store.getGroup(id, input.groupId), deps.store.getSnapshot(id)]);
-  if (!stored || !snapshot) {
+  const stored = await deps.store.getGroup(id, input.groupId);
+  if (!stored) {
     throw new AppError('NOT_FOUND', 'Task lifecycles are not available yet. Import again to create them.');
   }
-  const caseIds = stored.caseIds.slice(input.offset, input.offset + LIFECYCLE_PAGE);
+  const paths = input.offset === 0 ? stored.paths : null;
+  // Asked only for the routes and detours: no case, snapshot, or permission check is needed.
+  if (input.limit === 0) return { items: [], nextOffset: null, total: stored.caseIds.length, paths };
+  const snapshot = await deps.store.getSnapshot(id);
+  if (!snapshot) {
+    throw new AppError('NOT_FOUND', 'Task lifecycles are not available yet. Import again to create them.');
+  }
+  const caseIds = stored.caseIds.slice(input.offset, input.offset + input.limit);
   const visible = await visibleCases(deps, caseIds);
   const bundles = await deps.store.getCases(id, caseIds.filter((caseId) => visible.has(caseId)));
   const until = Date.parse(snapshot.window.to);
-  const nextOffset = input.offset + LIFECYCLE_PAGE;
+  const nextOffset = input.offset + input.limit;
   return {
     items: bundles.flatMap((bundle) => toLifecycle(bundle, until) ?? []),
     nextOffset: nextOffset < stored.caseIds.length ? nextOffset : null,
     total: stored.caseIds.length,
-    paths: input.offset === 0 ? stored.paths : null,
+    paths,
   };
 };
 
