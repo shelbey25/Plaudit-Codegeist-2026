@@ -1,7 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import type { Detour, GroupIndex, GroupKind, LifecycleGroup, LifecycleGroups, NamedState, ObservationSnapshot, PathSummary } from '../../../../shared/schemas/api';
-import { Card } from '../components/Card';
-import { Section } from '../components/Section';
+import { Disclosure } from '../components/Section';
 import { WorkflowSections } from './WorkflowPage';
 import { DataTable } from '../components/DataTable';
 import { LoadingRegion, SkeletonLine, useDelayed } from '../components/Loading';
@@ -10,7 +9,6 @@ import { api, type ApiRequestError } from '../services/api';
 import { formatCount, formatDuration, formatPercent } from '../utils/format';
 import { repeatsWorkTypes } from '../utils/insights';
 
-type GroupBy = GroupKind | 'none';
 const KIND_LABEL: Record<GroupKind, { option: string; noun: string; plural: string; none: string }> = {
   tag: { option: 'Tag', noun: 'tag', plural: 'tags', none: 'have no tag' },
   type: { option: 'Work type', noun: 'work type', plural: 'work types', none: 'have no work type' },
@@ -36,25 +34,25 @@ export function LifecyclePage({
 }) {
   // A grouping that splits the work exactly as work types do would show the same groups twice under other names.
   const kinds = KIND_ORDER.filter((kind) => groups?.groups.some((g) => g.kind === kind) && !(groups && repeatsWorkTypes(groups, kind)));
-  const [by, setBy] = useState<GroupBy>(kinds[0] ?? 'none');
-  // A tag chosen above already narrows every tab, so there is nothing to group.
-  if (groupId !== null || kinds.length === 0) {
-    return (
-      <div className="stack">
-        <Slowdown projectId={snapshot.projectId} jobId={snapshot.importJobId} groupId={groupId} scope={scope} />
-        <WorkflowSections snapshot={snapshot} filtered={groupId !== null} />
-      </div>
-    );
-  }
+  const [by, setBy] = useState<GroupKind | undefined>(kinds[0]);
+  const nouns = kinds.map((kind) => KIND_LABEL[kind].noun);
+  const listed = nouns.length > 1 ? `${nouns.slice(0, -1).join(', ')}, or ${nouns[nouns.length - 1]}` : nouns[0];
   return (
     <div className="stack">
-      <GroupByControl kinds={kinds} value={by} onChange={setBy} />
-      {by === 'none' ? (
-        <Slowdown projectId={snapshot.projectId} jobId={snapshot.importJobId} groupId={null} scope={scope} />
-      ) : (
-        <GroupedLifecycles projectId={snapshot.projectId} jobId={snapshot.importJobId} kind={by} onPick={onPick} />
+      {/* For the tasks shown, whichever are chosen above. Fetched only once opened. */}
+      <Disclosure lazy title="What slows work down" description="Where tasks leave the usual route, and how much longer they take.">
+        <Slowdown projectId={snapshot.projectId} jobId={snapshot.importJobId} groupId={groupId} scope={scope} />
+      </Disclosure>
+      {/* A tag chosen above already narrows every tab, so there is nothing to group. */}
+      {groupId === null && by && (
+        <Disclosure lazy title="Common lifecycles" description={`How each ${listed} moves from start to finish.`}>
+          <div className="stack">
+            {kinds.length > 1 && <GroupByControl kinds={kinds} value={by} onChange={setBy} />}
+            <GroupedLifecycles projectId={snapshot.projectId} jobId={snapshot.importJobId} kind={by} onPick={onPick} />
+          </div>
+        </Disclosure>
       )}
-      <WorkflowSections snapshot={snapshot} filtered={false} />
+      <WorkflowSections snapshot={snapshot} filtered={groupId !== null} />
     </div>
   );
 }
@@ -84,7 +82,7 @@ function Slowdown({ projectId, jobId, groupId, scope }: { projectId: string; job
       </LoadingRegion>
     ) : null;
   }
-  return <SlowdownCard paths={paths} scope={scope} />;
+  return <SlowdownBody paths={paths} scope={scope} />;
 }
 
 function CardSkeletonLines() {
@@ -97,15 +95,15 @@ function CardSkeletonLines() {
   );
 }
 
-function GroupByControl({ kinds, value, onChange }: { kinds: GroupKind[]; value: GroupBy; onChange: (by: GroupBy) => void }) {
+function GroupByControl({ kinds, value, onChange }: { kinds: GroupKind[]; value: GroupKind; onChange: (by: GroupKind) => void }) {
   const name = useId();
   return (
     <fieldset className="segmented group-by">
       <legend className="field-label">Group tasks by</legend>
-      {[...kinds, 'none' as const].map((kind) => (
+      {kinds.map((kind) => (
         <label key={kind} className={value === kind ? 'segmented-on' : undefined}>
           <input type="radio" name={name} value={kind} checked={value === kind} onChange={() => onChange(kind)} />
-          {kind === 'none' ? 'No grouping' : KIND_LABEL[kind].option}
+          {KIND_LABEL[kind].option}
         </label>
       ))}
     </fieldset>
@@ -113,7 +111,7 @@ function GroupByControl({ kinds, value, onChange }: { kinds: GroupKind[]; value:
 }
 
 /** One card per kind: each group with how its tasks typically move, opening to the tasks themselves. */
-/** How tasks with each tag, work type, request type, or component move: one closed row per group, largest first, like the other sections. */
+/** Every group's figures in full, largest first, inside the one closed Lifecycles section. */
 function GroupedLifecycles({ projectId, jobId, kind, onPick }: { projectId: string; jobId: string; kind: GroupKind; onPick?: (groupId: string) => void }) {
   const [data, setData] = useState<LifecycleGroups | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -137,51 +135,41 @@ function GroupedLifecycles({ projectId, jobId, kind, onPick }: { projectId: stri
 
   return (
     <>
-      <Section
-        title={`Lifecycles by ${label.noun}`}
-        description={`How tasks with each ${label.noun} move from start to finish, largest first. Open one for its figures. Times are elapsed, including nights, weekends, and waiting.`}
-      >
-        {error && <p className="muted">{error}</p>}
-        {!data && !error && <GroupsLoading />}
-        {data && groups.length === 0 && <p className="muted">No task has a {label.noun}.</p>}
-        {groups.length > 0 && (
-          <div className="lgroups fade-in">
-            {groups.map((g) => (
-              <Card key={g.id} title={g.name} summary={groupSummary(g)} subtitle={groupCounts(g)}>
-                <GroupFacts group={g} slowest={slowest} onPick={onPick} />
-              </Card>
-            ))}
-          </div>
-        )}
-        {data && groups.length > 0 && (
-          <ul className="limitations muted">
-            {data.ungrouped > 0 && <li>{`${formatCount(data.ungrouped)} of ${formatCount(data.total)} tasks ${label.none}${data.omitted > 0 ? ' shown here' : ''}.`}</li>}
-            {kind !== 'type' && kind !== 'request_type' && <li>{`A task with several ${label.plural} is counted in each.`}</li>}
-            {data.omitted > 0 && <li>{`${formatCount(data.omitted)} smaller ${label.plural} are not listed. Pick one under Show tasks with to see it.`}</li>}
-          </ul>
-        )}
-      </Section>
-      {data?.paths && <SlowdownCard paths={data.paths} scope="all tasks" />}
+      {error && <p className="muted">{error}</p>}
+      {!data && !error && <GroupsLoading />}
+      {data && groups.length === 0 && <p className="muted">No task has a {label.noun}.</p>}
+      {groups.length > 0 && (
+        <div className="lgroups fade-in">
+          {groups.map((g) => (
+            <section key={g.id} className="lgroup" aria-label={g.name}>
+              <div className="lgroup-head">
+                <h3 className="lgroup-title">{g.name}</h3>
+                <span className="muted">{groupCounts(g)}</span>
+              </div>
+              <GroupFacts group={g} slowest={slowest} onPick={onPick} />
+            </section>
+          ))}
+        </div>
+      )}
+      {data && groups.length > 0 && (
+        <ul className="limitations muted">
+          {data.ungrouped > 0 && <li>{`${formatCount(data.ungrouped)} of ${formatCount(data.total)} tasks ${label.none}${data.omitted > 0 ? ' shown here' : ''}.`}</li>}
+          {kind !== 'type' && kind !== 'request_type' && <li>{`A task with several ${label.plural} is counted in each.`}</li>}
+          {data.omitted > 0 && <li>{`${formatCount(data.omitted)} smaller ${label.plural} are not listed. Pick one under Show tasks with to see it.`}</li>}
+        </ul>
+      )}
     </>
   );
-}
-
-/** One line a closed group answers with: how many, how long, and what slows it most. */
-function groupSummary(g: LifecycleGroup): string {
-  const tasks = `${formatCount(g.cases)} ${g.cases === 1 ? 'task' : 'tasks'}`;
-  const time = g.cycleTimeSeconds ? `, median ${formatDuration(g.cycleTimeSeconds.median)} to finish` : ', none finished';
-  const detour = g.costliestDetour ? `. Costliest detour: ${detourName(g.costliestDetour)}, ${againstUsual(g.costliestDetour.timesUsual).toLowerCase()}` : '';
-  return `${tasks}${time}${detour}.`;
 }
 
 const groupCounts = (g: LifecycleGroup) =>
   `${formatCount(g.cases)} ${g.cases === 1 ? 'task' : 'tasks'}, ${formatCount(g.completed)} finished${g.reopened > 0 ? `, ${formatPercent(g.completed > 0 ? g.reopened / g.completed : 0)} reopened` : ''}`;
 
-/** One group's figures, inside its row. */
+/** One group's figures. */
 function GroupFacts({ group: g, slowest, onPick }: { group: LifecycleGroup; slowest: number; onPick?: (groupId: string) => void }) {
   const c = g.cycleTimeSeconds;
   return (
-    <div className="lgroup">
+    <>
       <dl className="lgroup-facts">
         <div>
           <dt>Time to finish</dt>
@@ -242,7 +230,7 @@ function GroupFacts({ group: g, slowest, onPick }: { group: LifecycleGroup; slow
           </button>
         </p>
       )}
-    </div>
+    </>
   );
 }
 
@@ -283,15 +271,13 @@ function againstUsual(times: number | null): string {
  * from it with how many tasks took it and how much longer they took. Costliest
  * first, so the first row answers the question.
  */
-function SlowdownCard({ paths, scope }: { paths: PathSummary; scope: string }) {
+function SlowdownBody({ paths, scope }: { paths: PathSummary; scope: string }) {
   const usual = paths.variants[0];
   const top = paths.detours?.[0];
   const tasks = `${formatCount(paths.completedCases)} finished ${paths.completedCases === 1 ? 'task' : 'tasks'}`;
+  const note = `For ${tasks} (${scope}). A task can take more than one detour, so the groups overlap. Tasks still open are left out because their route is unfinished.`;
   return (
-    <Card
-      title="What slows work down"
-      subtitle={`Detours from the usual route, for ${tasks} (${scope}). A task can take more than one detour, so the groups overlap. Tasks still open are left out because their route is unfinished.`}
-    >
+    <>
       {!usual ? (
         <p className="muted">No task was completed in this period.</p>
       ) : !paths.detours ? (
@@ -337,9 +323,10 @@ function SlowdownCard({ paths, scope }: { paths: PathSummary; scope: string }) {
           {(paths.rareDetours ?? 0) > 0 && (
             <p className="muted">{`${formatCount(paths.rareDetours!)} rarer ${paths.rareDetours === 1 ? 'detour, taken' : 'detours, each taken'} by fewer than ${MIN_DETOUR_TASKS} tasks, ${paths.rareDetours === 1 ? 'is' : 'are'} not shown.`}</p>
           )}
+          <p className="muted">{note}</p>
         </div>
       )}
-    </Card>
+    </>
   );
 }
 

@@ -30,9 +30,9 @@ Judges install Plaudit on sites with no history, so **Load sample history** is w
 | Demand | New requests rise from about 43 to 55 a week, first four full weeks against the last four, and the team keeps up | Overview tiles, Created and completed |
 | Time to finish | Median 14.2 h; 1 in 10 over 2.9 days | Overview summary |
 | Where time goes | In progress 33%, Waiting for client 21%, Triage 19% | Overview, Where time goes |
-| booking-client | 308 tasks, 6.8 h median, 2% reopened | Lifecycles by tag |
-| billing | 104 tasks, 25.4 h median, 14% reopened, the most of any tag | Lifecycles by tag |
-| onboarding | 87 tasks, 56.4 h median, 30% of its time waiting for the client | Lifecycles by tag |
+| booking-client | 308 tasks, 6.8 h median, 2% reopened | Common lifecycles |
+| billing | 104 tasks, 25.4 h median, 14% reopened, the most of any tag | Common lifecycles |
+| onboarding | 87 tasks, 56.4 h median, 30% of its time waiting for the client | Common lifecycles |
 | Roles | Front desk (New request, Triage, Waiting for client), back office (In progress, Quality check, Escalated), one person in both | Simulate, Team and workload |
 | Waiting work | 3% blocked by other work; 15% are parts of a larger onboarding item | Simulate, Team and workload |
 | Measured effort | 65% of items log work, 507 hours in all | Overview, Where logged work happens |
@@ -101,7 +101,7 @@ Talk over the screen; keep the cursor slow. Each line is what to say; brackets a
 "Plaudit rebuilt this team's workflow from 648 work items. Half finish within 14 hours. Most time goes to In progress, then waiting for clients. And demand rose through the quarter, from about 43 to 55 new requests a week, and the team is only just keeping up." [Point to the summary, then the two tiles under it.] "This is sample history so you can try it on any site. On your project, it is your own."
 
 **0:55 to 1:20. Each kind of work, separately.**
-[Lifecycles tab.] "Grouped by tag, bookings take under 7 hours, billing is reopened most, and onboarding takes 56 hours, mostly waiting on the client. Plaudit models each kind of work separately, which is why its baseline matches history within 3%." [Open the onboarding row.]
+[Lifecycles tab.] "Grouped by tag, bookings take under 7 hours, billing is reopened most, and onboarding takes 56 hours, mostly waiting on the client. Plaudit models each kind of work separately, which is why its baseline matches history within 3%." [Open Common lifecycles and scroll to onboarding.]
 
 **1:20 to 2:00. Describe the technology.**
 [Overview, **Test a technology**.] Paste into **What it does**: "AI receptionist that answers calls, books and triages requests, and hands anything unusual to a person. Vendor says it handles 70% of requests at 90% accuracy, $900 a month plus setup." [Fill in with AI.] "Forge LLMs fill in the simulation. Every figure the AI chose is tagged as an estimate." [Under Fine-tune, open **Team and workload**.] "Everything else is filled in from history and folded away. Plaudit found the roles from history: a front desk, a back office, one person in both. It also holds blocked work and parent items, as history shows." [Set the inputs to A, run, cut to the result.]
@@ -127,7 +127,7 @@ Put this under Access on Devpost.
 
 1. Install with the link, open any Jira project, and select **Plaudit**. Allow access when asked.
 2. Select **Load sample history** (under a minute). Every tab is labelled as sample.
-3. **Overview:** three steps across the top say where you are; the summary answers first. **Lifecycles:** open a tag; each one's closed row already says how long it takes and what slows it.
+3. **Overview:** three steps across the top say where you are; the summary answers first. **Lifecycles:** every section starts closed; open **What slows work down** for the costliest detours, and **Common lifecycles** to see each tag in full.
 4. Select **Test a technology**. Describe one in your own words and select **Fill in with AI**, or select **Start from a blank form**. Only the essentials are open; the rest is filled in from history. Select **Review inputs**, then **Run simulation** (a minute or two).
 5. Read the answer at the top: the recommendation, why, four facts, how far to trust it, and what would change it. Open any part below it for the detail.
 6. Optional: ask **Plaudit Analyst** "Walk through our flow with an AI receptionist and find the new work it adds."

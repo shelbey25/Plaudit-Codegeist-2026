@@ -304,9 +304,8 @@ html, body { background: var(--ds-surface, #ffffff); color: var(--pl-ink); }
 }
 /* Lifecycles grouped by tag, work type, request type, or component. */
 .group-by legend { margin-bottom: 6px; padding: 0; }
-/* Groups are closed rows like the other sections; a group's figures sit inside its row without a divider of their own. */
-.lgroups { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
-.lgroup, .lgroup:first-child { border-top: 0; padding-top: 0; }
+/* Every group in full inside the one Lifecycles section, a hairline between them. */
+.lgroups { display: flex; flex-direction: column; min-width: 0; }
 .lgroup { padding: 14px 0; border-top: 1px solid var(--ds-border, #e4e6ea); display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .lgroup:first-child { border-top: 0; padding-top: 4px; }
 .lgroup-head { display: flex; flex-wrap: wrap; gap: 2px 14px; align-items: baseline; }
