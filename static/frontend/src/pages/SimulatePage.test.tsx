@@ -201,6 +201,9 @@ describe('Simulate tab', () => {
     expect(screen.getByText('simulated')).toBeTruthy();
     await back();
     await open('Money, per month');
+    // The answer, then the same next step the answer gives.
+    expect(screen.getByText(/^It costs \$[\d,]+ a month more than it saves, because no freed time is counted as savings\.$/)).toBeTruthy();
+    expect(screen.getAllByText(/at least 80% of the freed time becomes savings/).length).toBeGreaterThan(0);
     expect(screen.getByText('Does not pay back')).toBeTruthy();
     // With no savings counted, the return is -100% by construction.
     expect(screen.queryByText('First-year return')).toBeNull();
@@ -285,6 +288,8 @@ describe('checks on a result', () => {
     const target = within(table).getByText('Resolved within target').closest('tr')!;
     expect(within(target).getByText('-8 pts')).toBeTruthy();
     expect(screen.getByText('Built from the first 60 days, then compared with the next 30.')).toBeTruthy();
+    // Rated as the confidence rating rates it, with what to do about it.
+    expect(screen.getByText(/^(Fair|Good|Poor) match: built from the first 60 days, it predicted the next 30 within 15%\.$/)).toBeTruthy();
   });
 
   it('says why the check is missing', async () => {
@@ -296,7 +301,7 @@ describe('checks on a result', () => {
     expect(await screen.findByText(/too short to split/)).toBeTruthy();
   });
 
-  it('shows where the first year turns positive for each input, as a chart or a table', async () => {
+  it('leads with the input that decides it, then shows each input as a chart with a table for screen readers', async () => {
     const counted = run('completed', { results: { ...results!, sensitivity } });
     counted.config = { ...counted.config, operations: { ...counted.config.operations, savingsRealization: 0.5 } };
     respond({ getSimulationSetup: setup, listSimulations: [run('completed')], getSimulation: counted });
@@ -306,6 +311,8 @@ describe('checks on a result', () => {
     await open('What the result depends on');
     const card = screen.getByRole('region', { name: 'What the result depends on' });
     expect(within(card).queryByText(/counts as \$0 of savings/)).toBeNull();
+    expect(within(card).getByText('It pays off in the first year only when cases it gets right is above 65%, with everything else as entered.')).toBeTruthy();
+    expect(within(card).getByText('Make "right at least 65% of the time" the pilot\'s success measure.')).toBeTruthy();
     expect(within(card).getAllByText(/above 65%/).length).toBeGreaterThan(0);
     expect(within(card).getByText(/no positive first year at any value tried/)).toBeTruthy();
     expect(within(card).getByRole('heading', { name: 'Annual net benefit by cases it gets right' })).toBeTruthy();
@@ -313,8 +320,9 @@ describe('checks on a result', () => {
     expect(within(card).getByRole('heading', { name: 'Annual net benefit by technology costs' })).toBeTruthy();
     await userEvent.click(within(card).getByLabelText('Median resolution time'));
     expect(within(card).getByRole('heading', { name: 'Median resolution time by technology costs' })).toBeTruthy();
-    await userEvent.click(within(card).getByRole('button', { name: 'View as table' }));
-    const table = within(card).getByRole('table');
+    expect(within(card).queryByRole('button', { name: 'View as table' })).toBeNull();
+    const table = within(card).getByRole('table', { name: 'Results by technology costs' });
+    expect(table.closest('.visually-hidden')).toBeTruthy();
     expect(within(table).getByText('100% (your input)')).toBeTruthy();
     expect(within(table).getByText('-$16,000')).toBeTruthy();
   });
@@ -430,7 +438,8 @@ describe('sensitivity with no savings counted', () => {
     expect(await screen.findByRole('button', { name: /^What the result depends on How each input changes resolution time\. No savings were counted\./ })).toBeTruthy();
     await open('What the result depends on');
     const card = screen.getByRole('region', { name: 'What the result depends on' });
-    expect(within(card).getByText(/No savings were counted, so only resolution time is shown/)).toBeTruthy();
+    expect(within(card).getByText(/^Cases it gets right matters most to resolution time\./)).toBeTruthy();
+    expect(within(card).getByText('Count some freed time as savings, under What it costs, to see where it breaks even.')).toBeTruthy();
     // Each input says how time moves, never that money cannot turn positive.
     // Beside the input, and again under its chart.
     expect(within(card).getAllByText('Median resolution goes from 18 h to 16 h as it goes from 50% to 100%.')).toHaveLength(2);
@@ -440,8 +449,7 @@ describe('sensitivity with no savings counted', () => {
     expect(within(card).getByRole('heading', { name: 'Median resolution time by cases it gets right' })).toBeTruthy();
     // In the table, money is gone, and so is a column that is the same at every value.
     await userEvent.click(within(card).getByLabelText(/Technology costs/));
-    await userEvent.click(within(card).getByRole('button', { name: 'View as table' }));
-    const table = within(card).getByRole('table');
+    const table = within(card).getByRole('table', { name: 'Results by technology costs' });
     expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Technology costs', 'Median resolution with technology']);
   });
 });
@@ -657,7 +665,7 @@ describe('how sure the results are, and what else they touch', () => {
     // Work stays in hours, never days.
     expect(within(table).getByText('-93.1 h')).toBeTruthy();
     expect(within(table).queryByText('Variance')).toBeNull();
-    await userEvent.click(within(card).getByRole('button', { name: 'Variance and standard error' }));
+    await userEvent.click(within(card).getByRole('button', { name: 'All statistics' }));
     expect(within(table).getByText('96.04 h²')).toBeTruthy();
     expect(within(table).getByText('231')).toBeTruthy();
     expect(within(card).getByText('0% to 4% (95% interval)')).toBeTruthy();
@@ -676,17 +684,24 @@ describe('how sure the results are, and what else they touch', () => {
     expect(await screen.findByRole('button', { name: 'What else it touches Group A get 15 hands-on hours a month back; blocked work closes 20 h sooner.' })).toBeTruthy();
     await open('What else it touches');
     const card = screen.getByRole('region', { name: 'What else it touches' });
-    expect(within(card).getByText(/also make 100% of the moves out of Waiting for support/)).toBeTruthy();
+    // The answer and what to do about it come first.
+    expect(within(card).getByText(/^Group A \(.+\) get 15 hands-on hours a month back, busy 10% of the time instead of 25%\. Group B is not affected\. Blocked work closes 20 h sooner\.$/)).toBeTruthy();
+    expect(within(card).getByText('Decide what Group A will do with 15 freed hours a month. Unless it avoids hiring or overtime, it saves no money.')).toBeTruthy();
     const roles = within(card).getByRole('table', { name: 'Roles' });
-    expect(within(roles).getByText('-15 (-15.5 to -14.5)')).toBeTruthy();
-    expect(within(roles).getByText('25% to 10%')).toBeTruthy();
+    expect(within(roles).getByText('25% → 10%')).toBeTruthy();
     // A group the technology does not touch says so, instead of a row of zeros.
-    const untouched = within(roles).getByText('Group B: In progress').closest('tr')!;
-    expect(within(untouched).getByText('Not affected')).toBeTruthy();
+    const untouched = within(roles).getByText('Group B').closest('tr')!;
+    expect(within(untouched).getByText(/not affected$/)).toBeTruthy();
     expect(within(untouched).getByText('30%')).toBeTruthy();
     const waiting = within(card).getByRole('table', { name: 'Work that waits on other work' });
-    expect(within(waiting).getByText('2.5 d to 1.7 d')).toBeTruthy();
+    expect(within(waiting).getByText('2.5 d → 1.7 d')).toBeTruthy();
+    // Intervals and the rest are there when asked for.
+    expect(within(roles).queryByText('-15.5 to -14.5')).toBeNull();
+    await userEvent.click(within(card).getByRole('button', { name: 'All figures' }));
+    expect(within(within(card).getByRole('table', { name: 'Roles' })).getByText('-15.5 to -14.5')).toBeTruthy();
     expect(within(card).getByText('Waiting on other work: 437 hours a month before, 414 after.')).toBeTruthy();
+    await userEvent.click(within(card).getByRole('button', { name: 'How this was calculated' }));
+    expect(within(card).getByText(/also make 100% of the moves out of Waiting for support/)).toBeTruthy();
   });
 
   it('leaves both out for runs saved before them', async () => {

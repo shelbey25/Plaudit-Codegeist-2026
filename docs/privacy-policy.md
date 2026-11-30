@@ -42,7 +42,7 @@ People who can browse a project in Jira can see Plaudit's figures for that proje
 
 ## Keeping and deleting data
 
-Data is kept until a new import replaces it or someone deletes it. A project administrator can remove all of Plaudit's data for a project with **Delete Plaudit data**, at the top right of every Plaudit page. When the app is uninstalled, Atlassian removes its hosted storage under Forge's data policies.
+Data is kept until a new import replaces it or someone deletes it. A project administrator can remove all of Plaudit's data for a project with **Delete Plaudit data**, in the **More actions** menu (•••) at the top right of every Plaudit page. When the app is uninstalled, Atlassian removes its hosted storage under Forge's data policies.
 
 ## Sharing
 

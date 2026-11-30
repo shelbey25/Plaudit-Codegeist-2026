@@ -1,8 +1,8 @@
-import Button from '@atlaskit/button/new';
 import { useId, useState } from 'react';
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { SensitivityParameter, SensitivityPoint, SensitivityResult } from '../../../../../shared/schemas/simulation';
 import { Card } from '../../components/Card';
+import { Takeaway } from '../../components/Takeaway';
 import { DataTable } from '../../components/DataTable';
 import { formatHours, formatMoney, formatPercent } from '../../utils/format';
 import { formatSensitivityValue } from './inputs';
@@ -56,13 +56,56 @@ export function timeSummary(p: SensitivityParameter): string {
     : `Median resolution goes from ${formatHours(from)} to ${formatHours(to)} as it goes ${range}.`;
 }
 
+/** The pilot measure that follows from a break-even, in the words of the form. */
+function pilotMeasure(p: SensitivityParameter, value: string): string {
+  switch (p.key) {
+    case 'successRate':
+      return `Make "right at least ${value} of the time" the pilot's success measure.`;
+    case 'adoptionRate':
+      return `Make "handles at least ${value} of cases" the pilot's success measure.`;
+    case 'costMultiplier':
+      return `Negotiate the price to below ${value} of what you entered before a pilot.`;
+    default:
+      return `Measure ${p.label.toLowerCase()} in the pilot: the answer turns on it.`;
+  }
+}
+
+/** The answer this page gives: which input decides the result, and what to do about it. */
+export function sensitivityTakeaway(sensitivity: SensitivityResult, savingsRealization: number): { answer: string; next: string; key?: string } | null {
+  const params = sensitivity.parameters;
+  if (params.length === 0) return null;
+  if (savingsRealization === 0) {
+    const span = (p: SensitivityParameter) => Math.abs((p.points[p.points.length - 1]?.medianResolutionHours ?? 0) - (p.points[0]?.medianResolutionHours ?? 0));
+    const top = [...params].sort((a, b) => span(b) - span(a))[0]!;
+    return {
+      key: top.key,
+      answer: `${top.label} matters most to resolution time. ${timeSummary(top)}`,
+      next: 'Count some freed time as savings, under What it costs, to see where it breaks even.',
+    };
+  }
+  const decisive = params.find((p) => p.breakEven !== null);
+  if (decisive) {
+    const value = formatSensitivityValue(decisive.unit, decisive.breakEven!.value, decisive.key);
+    return {
+      key: decisive.key,
+      answer: `It pays off in the first year only when ${decisive.label.toLowerCase()} is ${decisive.breakEven!.direction} ${value}, with everything else as entered.`,
+      next: pilotMeasure(decisive, value),
+    };
+  }
+  const positive = params.every((p) => p.points.every((point) => point.annualNetBenefit > 0));
+  return positive
+    ? { answer: 'It pays off in the first year at every value tried, so no single input changes the answer.', next: 'Pilot it, and measure the inputs that move the result most.' }
+    : { answer: 'No single input makes the first year positive within the values tried.', next: 'Change what it does or what it costs, then run it again.' };
+}
+
 /** One input varied at a time, with where the first year turns positive (FR-022). */
 export function SensitivityCard({ sensitivity, savingsRealization, summary }: { sensitivity: SensitivityResult; savingsRealization: number; summary?: string }) {
-  const [selected, setSelected] = useState(sensitivity.parameters[0]?.key);
   // With no savings counted, net benefit is only the cost and the same at every value, so only time is shown.
   const timeOnly = savingsRealization === 0;
+  const lead = sensitivityTakeaway(sensitivity, savingsRealization);
+  // The chart opens on the input the answer names.
+  const [selected, setSelected] = useState(lead?.key ?? sensitivity.parameters[0]?.key);
   const [measure, setMeasure] = useState<Measure>(timeOnly ? 'median' : 'net');
-  const [asTable, setAsTable] = useState(false);
   const group = useId();
   const parameter = sensitivity.parameters.find((p) => p.key === selected) ?? sensitivity.parameters[0];
   if (!parameter) return null;
@@ -74,17 +117,8 @@ export function SensitivityCard({ sensitivity, savingsRealization, summary }: { 
       summary={summary}
       title="What the result depends on"
       subtitle={`Each input varied on its own, ${sensitivity.replicationsPerPoint} runs per value.`}
-      action={
-        <Button appearance="subtle" spacing="compact" onClick={() => setAsTable(!asTable)}>
-          {asTable ? 'View as chart' : 'View as table'}
-        </Button>
-      }
     >
-      {timeOnly && (
-        <p className="sensitivity-note">
-          No savings were counted, so only resolution time is shown. For break-even values, set <strong>Released time that becomes savings</strong> above 0%.
-        </p>
-      )}
+      {lead && <Takeaway next={lead.next}>{lead.answer}</Takeaway>}
       <div className="sensitivity">
         <fieldset className="sensitivity-list">
           <legend className="visually-hidden">Input to show</legend>
@@ -99,7 +133,7 @@ export function SensitivityCard({ sensitivity, savingsRealization, summary }: { 
           ))}
         </fieldset>
         <div className="sensitivity-detail">
-          {!asTable && !timeOnly && (
+          {!timeOnly && (
             <fieldset className="segmented">
               <legend className="visually-hidden">Measure to chart</legend>
               {MEASURES.map((m) => (
@@ -111,9 +145,13 @@ export function SensitivityCard({ sensitivity, savingsRealization, summary }: { 
             </fieldset>
           )}
           <h3 className="section-title sensitivity-title">
-            {asTable ? 'Results' : measureLabel} by {parameter.label.toLowerCase()}
+            {measureLabel} by {parameter.label.toLowerCase()}
           </h3>
-          {asTable ? <PointsTable parameter={parameter} timeOnly={timeOnly} /> : <PointsChart parameter={parameter} measure={measure} timeOnly={timeOnly} />}
+          <PointsChart parameter={parameter} measure={measure} timeOnly={timeOnly} />
+          {/* The same values for screen readers, so the chart is never the only way to read them. */}
+          <div className="visually-hidden">
+            <PointsTable parameter={parameter} timeOnly={timeOnly} />
+          </div>
         </div>
       </div>
     </Card>

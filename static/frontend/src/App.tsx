@@ -3,6 +3,7 @@ import SectionMessage from '@atlaskit/section-message';
 import Tabs, { Tab, TabList, TabPanel } from '@atlaskit/tabs';
 import { useMemo, useState } from 'react';
 import { AskAnalyst } from './components/AskAnalyst';
+import { MoreActions } from './components/MoreActions';
 import { DeleteDataDialog } from './components/DeleteDataDialog';
 import { FullPageContext } from './components/FullPage';
 import { CardSkeleton, LoadingRegion, OverviewSkeleton, SkeletonLine, useDelayed, UpdatingNote } from './components/Loading';
@@ -94,10 +95,9 @@ export function App() {
             hasData={projectSnapshot !== null}
             onImport={() => attempt(async () => setImportJob(await api.startImport({ projectId: project!.id, ...importRange(period) })))}
           />
+          {/* A destructive action stays out of the way, as in Atlassian's own products; its dialog is where it turns red. */}
           {data && canAdminister && (projectSnapshot || job) && (
-            <Button appearance="danger" isDisabled={running} onClick={() => setDeleting('open')}>
-              Delete Plaudit data
-            </Button>
+            <MoreActions actions={[{ label: 'Delete Plaudit data', disabled: running, onSelect: () => setDeleting('open') }]} />
           )}
         </div>
       </header>

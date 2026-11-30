@@ -254,7 +254,8 @@ describe('errors and deletion', () => {
       },
     });
     render(<App />);
-    await userEvent.click(await screen.findByRole('button', { name: /Delete Plaudit data/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'More actions' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete Plaudit data' }));
     expect(calls('deleteProjectData')).toHaveLength(0);
     await userEvent.click(await screen.findByRole('button', { name: 'Delete data' }));
     await waitFor(() => expect(calls('deleteProjectData')).toEqual([{ projectId: '10042' }]));
@@ -517,6 +518,18 @@ describe('loading', () => {
     expect(await screen.findByText('777')).toBeTruthy();
   });
 
+  it('keeps deleting in a menu that closes with Escape and returns focus', async () => {
+    respond({ getOverview: overview() });
+    render(<App />);
+    const more = await screen.findByRole('button', { name: 'More actions' });
+    await userEvent.click(more);
+    const item = screen.getByRole('menuitem', { name: 'Delete Plaudit data' });
+    expect(document.activeElement).toBe(item);
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(more);
+  });
+
   it('keeps the figures readable while they refresh, with a note instead of dimming', async () => {
     let calls = 0;
     let finish: (value: unknown) => void = () => {};
@@ -529,7 +542,8 @@ describe('loading', () => {
     });
     render(<App />);
     expect(await screen.findByText('3,456')).toBeTruthy();
-    await userEvent.click(screen.getByRole('button', { name: /Delete Plaudit data/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete Plaudit data' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Delete data' }));
     expect(await screen.findByText('Updating figures')).toBeTruthy();
     expect(screen.getByText('3,456')).toBeTruthy();
@@ -617,8 +631,8 @@ describe('the header and its choices', () => {
     const actions = (await screen.findByRole('button', { name: 'Ask Plaudit Analyst' })).closest('.header-actions')!;
     expect(within(actions as HTMLElement).getByRole('button', { name: 'Import again' })).toBeTruthy();
     expect(actions.closest('.app-header')!.querySelector('h1')!.textContent).toBe('Plaudit');
-    // Deleting sits last, after importing, and nothing is pinned to the foot of the page any more.
-    expect(within(actions as HTMLElement).getAllByRole('button').map((b) => b.textContent)).toEqual(['Ask Plaudit Analyst', 'Import again', 'Delete Plaudit data']);
+    // Deleting sits last, in a menu of its own, and nothing is pinned to the foot of the page any more.
+    expect(within(actions as HTMLElement).getAllByRole('button').map((b) => b.textContent || b.getAttribute('aria-label'))).toEqual(['Ask Plaudit Analyst', 'Import again', 'More actions']);
     expect(document.querySelector('.app-footer')).toBeNull();
     const bar = screen.getByRole('group', { name: 'What Plaudit shows' });
     expect([...bar.querySelectorAll('label.scope-label')].map((l) => l.textContent)).toEqual(['Project', 'Period to import', 'Filter']);

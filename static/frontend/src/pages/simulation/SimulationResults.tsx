@@ -1,14 +1,17 @@
+import Button from '@atlaskit/button/new';
 import SectionMessage from '@atlaskit/section-message';
+import { useState } from 'react';
 import type { HoldoutMeasure, HoldoutValidation, ScenarioResult, SimulationResults as Results, SimulationRunView, Spread } from '../../../../../shared/schemas/simulation';
 import { MethodNotes } from '../../components/MethodNotes';
 import { Card } from '../../components/Card';
 import { DetailPages, type Detail } from '../../components/DetailPages';
 import { DataTable } from '../../components/DataTable';
 import { SourceTag } from '../../components/SourceTag';
+import { Takeaway } from '../../components/Takeaway';
 import { formatHours, formatMoney, formatPercent } from '../../utils/format';
 import { SensitivityCard } from './Sensitivity';
 import { ConfidenceCard } from './Confidence';
-import { Answer } from './Answer';
+import { Answer, whatWouldChange } from './Answer';
 import { DependenciesCard } from './Dependencies';
 
 
@@ -57,7 +60,6 @@ const unchanged = (row: (typeof ROWS)[number], d: number) => {
 
 export function SimulationResults({ run }: { run: SimulationRunView }) {
   const r = run.results!;
-  const f = r.financial;
 
   const aiFields = run.aiEstimatedFields ?? [];
   // Runs saved before these checks existed have neither field.
@@ -82,66 +84,13 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
     id: 'compare',
     title: 'Baseline and with technology',
     summary: 'Every measure, with and without it.',
-    page: (
-      <Card
-        title="Baseline and with technology"
-        subtitle={`Means of ${run.config.run.replications} runs of ${run.config.run.days} days. Ranges hold the middle 90%.`}
-      >
-        <DataTable
-          label="Baseline and with technology"
-          rows={shownRows}
-          rowKey={(row) => row.key}
-          stack="wide"
-          pageSize={20}
-          columns={[
-            { key: 'metric', label: 'Measure', heading: true, cell: (row) => row.label },
-            { key: 'baseline', label: 'Baseline', numeric: true, cell: (row) => row.format(r.baseline[row.key].mean) },
-            { key: 'technology', label: 'With technology', numeric: true, cell: (row) => row.format(r.technology[row.key].mean) },
-            {
-              key: 'change',
-              label: 'Change',
-              numeric: true,
-              cell: (row) => {
-                const d = r.difference[row.key];
-                const better = row.lowerIsBetter ? d.mean < 0 : d.mean > 0;
-                const format = row.diff ?? signed(row.format);
-                const text = format(d.mean);
-                // A change that rounds to nothing is shown without colour.
-                const none = !Number.isFinite(d.mean) || text === format(0);
-                return <span className={none ? undefined : better ? 'better' : 'worse'}>{text}</span>;
-              },
-            },
-            { key: 'range', label: 'Change, 90% of runs', numeric: true, cell: (row) => range(r.difference[row.key], row.diff ?? signed(row.format)) },
-          ]}
-        />
-        {leftOut.length > 0 && <p className="muted">{`Unchanged, so not listed: ${leftOut.join(', ')}.`}</p>}
-      </Card>
-    ),
+    page: <CompareCard run={run} rows={shownRows} leftOut={leftOut} />,
   });
   details.push({
     id: 'money',
     title: 'Money, per month',
     summary: moneySummary(r),
-    page: (
-      <Card title="Money, per month" subtitle="Only the share of freed time you count as savings is a benefit.">
-        <dl className="review">
-          <Row term="Hands-on hours released" value={count(f.releasedHoursPerMonth.mean)} />
-          <Row term="Value of that time" value={formatMoney(f.releasedValuePerMonth.mean)} />
-          <Row term="Counted as savings" value={`${formatMoney(f.releasedValuePerMonth.mean * run.config.operations.savingsRealization)} (${formatPercent(run.config.operations.savingsRealization)})`} />
-          <Row term="Technology cost" value={formatMoney(f.techCostPerMonth.mean)} />
-          {(f.trainingHours ?? 0) > 0 && <Row term="Training, once" value={`${count(f.trainingHours!)} hours, ${formatMoney(f.trainingCost ?? 0)}`} />}
-          <Row term="Net benefit a month" value={formatMoney(f.monthlyNetBenefit.mean)} />
-          <Row
-            term={`First year, after ${formatMoney(run.config.technology.implementationCost)} to implement${(f.trainingCost ?? 0) > 0 ? ' and training' : ''}`}
-            value={formatMoney(f.annualNetBenefit.mean)}
-          />
-          {/* With no savings counted the return is -100% by construction, so it says nothing. */}
-          {run.config.operations.savingsRealization > 0 && <Row term="First-year return" value={f.firstYearRoi ? formatPercent(f.firstYearRoi.mean) : 'Not defined, no technology cost'} />}
-          <Row term="Payback" value={f.paybackMonths === null ? 'Does not pay back' : `${Math.round(f.paybackMonths * 10) / 10} months`} />
-          <Row term="Runs with a positive first year" value={formatPercent(f.probabilityPositive)} />
-        </dl>
-      </Card>
-    ),
+    page: <MoneyCard run={run} />,
   });
   details.push({
     id: 'history',
@@ -149,8 +98,9 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
     summary: baselineSummary(r),
     page: (
       <Card title="Does the baseline match history?" subtitle="It should reproduce history before its predictions are trusted.">
+        <HistoryTakeaway r={r} />
         <dl className="review">
-          <Row term="Median cycle time, observed" value={r.validation.observedMedianCycleHours === null ? 'Unknown' : formatHours(r.validation.observedMedianCycleHours)} />
+          <Row term="Median resolution time, observed" value={r.validation.observedMedianCycleHours === null ? 'Unknown' : formatHours(r.validation.observedMedianCycleHours)} />
           <Row term="Median resolution time, simulated" value={`${formatHours(r.validation.simulatedMedianResolutionHours)}${relative(r.validation.medianError)}`} />
           <Row term="Resolved per day, observed" value={count(r.validation.observedCompletionsPerDay)} />
           <Row term="Resolved per day, simulated" value={`${count(r.validation.simulatedCompletionsPerDay)}${relative(r.validation.throughputError)}`} />
@@ -168,6 +118,9 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
       summary: newTimeSummary(r),
       page: (
         <Card title="New time it adds" subtitle="Already in every figure. Ranges hold the middle 90% of runs.">
+          <Takeaway tone="warning" next="Plan for it in the pilot: it lands on the team from the first day.">
+            {`It adds about ${count((r.sideEffects ?? []).reduce((sum, e) => sum + (e.hoursPerMonth?.mean ?? 0), 0))} hands-on hours a month, and every figure already includes it.`}
+          </Takeaway>
           <DataTable
             label="New time it adds"
             rows={r.sideEffects}
@@ -192,6 +145,14 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
       summary: r.criteriaUsed.join('; '),
       page: (
         <Card title="Success criteria">
+          {typeof r.probabilityOfSuccess === 'number' && (
+            <Takeaway
+              tone={r.probabilityOfSuccess >= 0.8 ? 'good' : r.probabilityOfSuccess < 0.5 ? 'warning' : 'neutral'}
+              next={r.probabilityOfSuccess >= 0.8 ? 'Judge the pilot by the same criteria.' : 'See What would change the answer, above, for what it would take.'}
+            >
+              {`Every criterion is met in ${formatPercent(r.probabilityOfSuccess)} of runs.`}
+            </Takeaway>
+          )}
           <ul className="reasons">
             {r.criteriaUsed.map((c) => (
               <li key={c}>{c}</li>
@@ -207,8 +168,9 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
     summary: assumptionsSummary(r),
     page: (
       <Card title="Assumptions">
+        <Takeaway next="Change any of them with Change inputs and run again.">{assumptionsLead(r)}</Takeaway>
         <ul className="assumptions">
-          {r.assumptions.map((a) => (
+          {[...r.assumptions].sort((a, b) => CHECK_FIRST.indexOf(a.source) - CHECK_FIRST.indexOf(b.source)).map((a) => (
             <li key={a.label}>
               <SourceTag source={a.source} />
               <span>
@@ -283,6 +245,135 @@ function assumptionsSummary(r: Results): string {
   const n = (source: string) => r.assumptions.filter((a) => a.source === source).length;
   const ai = n('ai_estimate');
   return `${r.assumptions.length} inputs: ${n('measured')} measured, ${n('assumed')} assumed${ai > 0 ? `, ${ai} with AI estimates` : ''}${n('atlassian') > 0 ? `, ${n('atlassian')} from Atlassian` : ''}.`;
+}
+
+/** AI estimates first, then assumptions, then what history and Atlassian measured. */
+const CHECK_FIRST = ['ai_estimate', 'assumed', 'atlassian', 'measured'];
+
+function assumptionsLead(r: Results): string {
+  const n = (source: string) => r.assumptions.filter((a) => a.source === source).length;
+  const check = [n('ai_estimate') > 0 ? `${n('ai_estimate')} with AI estimates` : '', n('assumed') > 0 ? `${n('assumed')} assumed` : ''].filter(Boolean);
+  const known = n('measured') + n('atlassian');
+  return `${check.length > 0 ? `Check the ${check.join(' and the ')} first.` : 'Every input is measured.'}${known > 0 ? ` ${known} come from your history${n('atlassian') > 0 ? ' and Atlassian' : ''}.` : ''}`;
+}
+
+/** How well the baseline reproduced history, rated as the confidence rating rates it. */
+function HistoryTakeaway({ r }: { r: Results }) {
+  const v = r.validation;
+  const holdout = v.holdout;
+  const error = holdout?.measures[0]?.error ?? null;
+  const level =
+    r.confidence?.data.factors.find((f) => f.label === 'Baseline against history')?.level ??
+    (error === null && v.medianError === null ? 'poor' : Math.abs(error ?? v.medianError!) <= 0.1 ? 'good' : Math.abs(error ?? v.medianError!) <= 0.35 ? 'fair' : 'poor');
+  const word = { good: 'Good match', fair: 'Fair match', poor: 'Poor match' }[level];
+  const answer =
+    holdout && error !== null
+      ? `${word}: built from the first ${holdout.trainingDays} days, it predicted the next ${holdout.holdoutDays} within ${formatPercent(Math.abs(error))}.`
+      : v.medianError !== null
+        ? `${word}: within ${formatPercent(Math.abs(v.medianError))} of the history it was built from. It could not be checked against later history.`
+        : 'The baseline could not be compared with history.';
+  const next =
+    level === 'good' ? undefined : level === 'fair' ? 'Good enough to compare options. A longer import would tighten it.' : 'Import a longer period, or check hands-on minutes and team size, before relying on it.';
+  return (
+    <Takeaway tone={level === 'good' ? 'good' : level === 'poor' ? 'warning' : 'neutral'} next={next}>
+      {answer}
+    </Takeaway>
+  );
+}
+
+/** Every measure with and without the technology, led by the ones that move most. */
+function CompareCard({ run, rows, leftOut }: { run: SimulationRunView; rows: typeof ROWS; leftOut: string[] }) {
+  const r = run.results!;
+  const [more, setMore] = useState(false);
+  const relative = (row: (typeof ROWS)[number]) => {
+    const base = r.baseline[row.key].mean;
+    return Number.isFinite(base) && base !== 0 ? r.difference[row.key].mean / Math.abs(base) : 0;
+  };
+  const moving = rows.filter((row) => !row.diff && !unchanged(row, r.difference[row.key].mean)).sort((a, b) => Math.abs(relative(b)) - Math.abs(relative(a)));
+  const phrase = (row: (typeof ROWS)[number]) => `${row.label.toLowerCase()} ${signed(row.format)(r.difference[row.key].mean)} (${relative(row) > 0 ? '+' : ''}${Math.round(relative(row) * 100)}%)`;
+  const top = moving.slice(0, 2);
+  return (
+    <Card
+      title="Baseline and with technology"
+      subtitle={`Means of ${run.config.run.replications} runs of ${run.config.run.days} days.`}
+      action={
+        <Button appearance="subtle" spacing="compact" aria-pressed={more} onClick={() => setMore(!more)}>
+          {more ? 'Key figures only' : 'All statistics'}
+        </Button>
+      }
+    >
+      {top.length > 0 ? (
+        <Takeaway next={`Use ${top[0]!.label.toLowerCase()} as the pilot's yardstick: it moves the most.`}>{`Biggest changes: ${top.map(phrase).join(', and ')}.`}</Takeaway>
+      ) : (
+        <Takeaway>Nothing changes enough to measure.</Takeaway>
+      )}
+      <DataTable
+        label="Baseline and with technology"
+        rows={rows}
+        rowKey={(row) => row.key}
+        stack="wide"
+        pageSize={20}
+        columns={[
+          { key: 'metric', label: 'Measure', heading: true, cell: (row) => row.label },
+          { key: 'baseline', label: 'Baseline', numeric: true, cell: (row) => row.format(r.baseline[row.key].mean) },
+          { key: 'technology', label: 'With technology', numeric: true, cell: (row) => row.format(r.technology[row.key].mean) },
+          {
+            key: 'change',
+            label: 'Change',
+            numeric: true,
+            cell: (row) => {
+              const d = r.difference[row.key];
+              const better = row.lowerIsBetter ? d.mean < 0 : d.mean > 0;
+              const format = row.diff ?? signed(row.format);
+              const text = format(d.mean);
+              // A change that rounds to nothing is shown without colour.
+              const none = !Number.isFinite(d.mean) || text === format(0);
+              return <span className={none ? undefined : better ? 'better' : 'worse'}>{text}</span>;
+            },
+          },
+          ...(more ? [{ key: 'range', label: 'Change, 90% of runs', numeric: true, cell: (row: (typeof ROWS)[number]) => range(r.difference[row.key], row.diff ?? signed(row.format)) }] : []),
+        ]}
+      />
+      {leftOut.length > 0 && <p className="muted">{`Unchanged, so not listed: ${leftOut.join(', ')}.`}</p>}
+    </Card>
+  );
+}
+
+/** From freed time to cash, one step a line, with the answer and what would change it first. */
+function MoneyCard({ run }: { run: SimulationRunView }) {
+  const f = run.results!.financial;
+  const realization = run.config.operations.savingsRealization;
+  const monthly = f.monthlyNetBenefit.mean;
+  const payback = f.paybackMonths === null ? null : Math.round(f.paybackMonths * 10) / 10;
+  const answer =
+    monthly >= 0
+      ? `It saves ${formatMoney(monthly)} a month after costs${payback !== null ? ` and pays back in ${payback} months` : ''}.`
+      : `It costs ${formatMoney(-monthly)} a month more than it saves${realization === 0 ? ', because no freed time is counted as savings' : ''}.`;
+  const next = whatWouldChange(run)[0] ?? (monthly >= 0 ? 'Pilot it, and confirm the savings are real: a hire avoided or overtime cut.' : 'Change what it does or what it costs, then run it again.');
+  const minus = (n: number) => (formatMoney(n) === '$0' ? '$0' : `-${formatMoney(n)}`);
+  return (
+    <Card title="Money, per month" subtitle="Only the share of freed time you count as savings is a benefit.">
+      <Takeaway tone={monthly >= 0 ? 'good' : 'warning'} next={next}>
+        {answer}
+      </Takeaway>
+      <dl className="review">
+        <Row term="Hands-on hours freed" value={count(f.releasedHoursPerMonth.mean)} />
+        <Row term="What that time is worth" value={formatMoney(f.releasedValuePerMonth.mean)} />
+        <Row term={`Counted as savings (${formatPercent(realization)})`} value={formatMoney(f.releasedValuePerMonth.mean * realization)} />
+        <Row term="Technology cost" value={minus(f.techCostPerMonth.mean)} />
+        {(f.trainingHours ?? 0) > 0 && <Row term="Training, once" value={`${count(f.trainingHours!)} hours, ${formatMoney(f.trainingCost ?? 0)}`} />}
+        <Row term="Net a month" value={formatMoney(monthly)} />
+        <Row
+          term={`First year, after ${formatMoney(run.config.technology.implementationCost)} to implement${(f.trainingCost ?? 0) > 0 ? ' and training' : ''}`}
+          value={formatMoney(f.annualNetBenefit.mean)}
+        />
+        {/* With no savings counted the return is -100% by construction, so it says nothing. */}
+        {realization > 0 && <Row term="First-year return" value={f.firstYearRoi ? formatPercent(f.firstYearRoi.mean) : 'Not defined, no technology cost'} />}
+        <Row term="Payback" value={payback === null ? 'Does not pay back' : `${payback} months`} />
+        <Row term="Runs with a positive first year" value={formatPercent(f.probabilityPositive)} />
+      </dl>
+    </Card>
+  );
 }
 
 function Holdout({ holdout }: { holdout: HoldoutValidation }) {
