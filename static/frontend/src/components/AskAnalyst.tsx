@@ -22,9 +22,10 @@ export function AskAnalyst({ projectKey, tag, onError }: { projectKey: string; t
 
   return (
     <Button
+      appearance="primary"
       onClick={() =>
         void rovo
-          .open({ type: 'forge', ...ANALYST, prompt: `Where does time accumulate in project ${projectKey}${tag ? ` for tasks with the tag "${tag}"` : ''}, and how reliable is that finding?` })
+          .open({ type: 'forge', ...ANALYST, prompt: `Where does time accumulate in project ${projectKey}${tag ? ` for work items with the tag "${tag}"` : ''}, and how reliable is that finding?` })
           .catch(() => onError('Rovo chat could not be opened. You can find Plaudit Analyst in the Rovo chat panel.'))
       }
     >

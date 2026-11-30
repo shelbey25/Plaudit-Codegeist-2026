@@ -1,5 +1,4 @@
-import Button from '@atlaskit/button/new';
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { formatCount } from '../utils/format';
 import { Card } from './Card';
 import { DataTable, type Column } from './DataTable';
@@ -9,20 +8,17 @@ export interface TableData {
   rows: (string | number)[][];
 }
 
-/** Every chart has a table with the same numbers. */
+/**
+ * A chart with no table switch on screen. The same numbers stay in a table for
+ * screen readers, so the chart is never the only way to read them.
+ */
 export function ChartCard({ title, subtitle, table, children }: { title: string; subtitle: string; table: TableData; children: ReactNode }) {
-  const [asTable, setAsTable] = useState(false);
   return (
-    <Card
-      title={title}
-      subtitle={subtitle}
-      action={
-        <Button appearance="subtle" spacing="compact" onClick={() => setAsTable(!asTable)}>
-          {asTable ? 'View as chart' : 'View as table'}
-        </Button>
-      }
-    >
-      {asTable ? <SimpleTable label={title} {...table} /> : children}
+    <Card title={title} subtitle={subtitle}>
+      {children}
+      <div className="visually-hidden">
+        <SimpleTable label={`${title}, as a table`} {...table} />
+      </div>
     </Card>
   );
 }

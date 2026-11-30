@@ -145,16 +145,19 @@ describe('observations', () => {
     respond({ getOverview: overview() });
     render(<App />);
     const card = await screen.findByRole('region', { name: 'Time spent in each status' });
-    expect(within(card).getByText('Open')).toBeTruthy();
+    // In the bars, and again in the table kept for screen readers.
+    expect(within(card).getAllByText('Open')).toHaveLength(2);
     expect(within(card).queryByText('Resolved')).toBeNull();
   });
 
-  it('offers the chart numbers as a table', async () => {
+  it('keeps the chart numbers in a table for screen readers, with no switch on screen', async () => {
     respond({ getOverview: overview() });
     render(<App />);
     const card = await screen.findByRole('region', { name: 'Created and completed' });
-    await userEvent.click(within(card).getByRole('button', { name: 'View as table' }));
-    expect(within(card).getByText('Partial')).toBeTruthy();
+    expect(within(card).queryByRole('button', { name: 'View as table' })).toBeNull();
+    const table = within(card).getByRole('table', { name: 'Created and completed, as a table' });
+    expect(table.closest('.visually-hidden')).toBeTruthy();
+    expect(within(table).getByText('Partial')).toBeTruthy();
   });
 
   it('keeps how work moves between statuses at the foot of Lifecycles, closed until asked for', async () => {

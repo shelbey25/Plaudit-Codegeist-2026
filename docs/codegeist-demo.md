@@ -4,11 +4,35 @@ This guide covers the demo data, the test case that guarantees it, a video scrip
 
 ## The pitch
 
-**Every AI vendor says its product pays for itself. Plaudit tests that claim against your own Jira history before you spend a quarter and a budget on a pilot.**
+**Every AI vendor says its product pays for itself. Plaudit tests that claim against your own Jira history before you pay for a pilot.**
+
+### One person, one number
+
+Dana runs a client services desk: 9 people, 648 requests a quarter in Jira Service Management. A vendor pitches an AI receptionist: "handles 70% of requests at 90% accuracy, $900 a month plus $8,000 setup." The quarter's budget allows one pilot.
+
+Plaudit runs that pitch, exactly as sold, against Dana's own history. **It loses about $13,000 in its first year, in every one of 100 simulated runs.** The reason is in the data: the front desk it would relieve is only 5% busy, so the hours it frees were never the bottleneck. Add the costs the pitch left out, callers it gets wrong who complain and a new console to learn, and the loss grows to about $19,000. A $400-a-month drafting assistant for the busier back office pays for itself in 7 months, in every run. Dana pilots that one, and the pilot's success criterion is the break-even Plaudit found: right at least 76% of the time.
+
+Dana is illustrative. The desk is Plaudit's sample history, which any judge can load, and every figure above comes from the test case below, so the app shows the same numbers.
+
+### Why it matters now
+
+Teams are buying AI on claims they cannot check, and the record is poor:
+
+| Evidence | Source |
+|---|---|
+| 42% of companies abandoned most of their AI initiatives before production, up from 17% a year earlier. The average company scrapped 46% of its proofs of concept. | [S&P Global Market Intelligence, Voice of the Enterprise: AI & ML 2025](https://www.spglobal.com/market-intelligence/en/news-insights/research/ai-experiences-rapid-adoption-but-with-mixed-outcomes-highlights-from-vote-ai-machine-learning) |
+| Gartner expects over 40% of agentic AI projects to be cancelled by the end of 2027, for escalating costs, unclear business value, or inadequate risk controls. It estimates only about 130 of thousands of "agentic" vendors are genuinely agentic. | [Gartner, June 2025](https://www.gartner.com/en/newsroom/press-releases/2025-06-25-gartner-predicts-over-40-percent-of-agentic-ai-projects-will-be-canceled-by-end-of-2027) |
+| Gartner expects half of organizations that planned to cut customer service staff because of AI to abandon those plans by 2027. By December 2025 only 20% of service leaders had reduced staffing because of AI. | [Gartner, June 2025](https://www.gartner.com/en/newsroom/press-releases/2025-06-10-gartner-predicts-50-percent-of-organizations-will-abandon-plans-to-reduce-customer-service-workforce-due-to-ai); [Gartner, December 2025](https://www.gartner.com/en/newsroom/press-releases/2025-12-02-gartner-survey-finds-only-20-percent-of-customer-service-leaders-report-ai-driven-headcount-reduction) |
+| Klarna went back to hiring human service agents in 2025. Its CEO said cost had been weighted too heavily and the result was lower quality. | [Bloomberg, May 2025](https://www.bloomberg.com/news/articles/2025-05-08/klarna-turns-from-ai-to-real-person-customer-service) |
+| In a randomized trial, experienced developers were 19% slower with AI tools, yet believed they had been 20% faster. What people feel and what the workflow shows can point opposite ways. | [METR, July 2025](https://metr.org/blog/2025-07-10-early-2025-ai-experienced-os-dev-study/) |
+
+Use one or two of these in the video, not all. The S&P Global and Gartner figures are the strongest, because they come from large surveys. MIT NANDA's widely quoted "95% of generative AI pilots fail" comes from a small, preliminary study, so leave it out.
+
+### Who it is for, and what it does
 
 - **Who it is for:** the person in a service or operations team who has to say yes or no to an AI tool: a support lead, a client services manager, an operations director.
 - **The problem:** pilots are slow and costly, vendor figures are optimistic, and the hidden costs are easy to miss: complaints when the AI is wrong, slower work while people learn it, training, and work landing on people who are already busy.
-- **What Plaudit does:** it rebuilds the team's workflow from Jira history, simulates it with and without the technology, and says whether to pilot, revise, or gather more evidence, and how far to trust that answer.
+- **What Plaudit does:** it rebuilds the team's workflow from Jira history, simulates it with and without the technology, and says whether to pilot, revise, or gather more evidence, how far to trust that answer, and what would change it.
 
 ## What to enter
 
@@ -90,36 +114,61 @@ It asserts every beat of the story and prints these figures.
 7. **Screen:** 1440 px wide, browser zoom 110%, notifications off, light theme. Hide bookmarks.
 8. **Fill in with AI** calls Forge LLMs, which bills your Forge account about one cent a fill. Run it once before recording to warm it up.
 
-## The video, 4:45
+## The video, 4:50
 
-Talk over the screen; keep the cursor slow. Each line is what to say; brackets are what to do.
+About 530 spoken words, under four minutes at a calm pace; the rest is screen time. Each line is what to say; brackets are what to do; **Caption** is text to put on screen. Keep the cursor slow and pause a beat after each number.
 
-**0:00 to 0:25. The problem.**
-"Every AI vendor says their product pays for itself. Before a support team spends $8,000 and a quarter on a pilot, Plaudit tests that claim against their own Jira history." [Plaudit Overview, sample banner visible.]
+**What each judging criterion sees, and where**
 
-**0:25 to 0:55. The baseline, measured.**
-"Plaudit rebuilt this team's workflow from 648 work items. Half finish within 14 hours. Most time goes to In progress, then waiting for clients. And demand rose through the quarter, from about 43 to 55 new requests a week, and the team is only just keeping up." [Point to the summary, then the two tiles under it.] "This is sample history so you can try it on any site. On your project, it is your own."
+| Criterion | Where the video answers it |
+|---|---|
+| Presentation | Problem, who has it, and why it matters in the first 30 seconds; then one story, Dana's, from her data to her decision |
+| Potential impact | Real failure rates in the opening; a specific person and a specific number: $13,000 not spent, a pilot that pays back in 7 months |
+| Innovation | Testing a purchase against your own history, the hidden costs a vendor leaves out, and a model that checks itself against history it never saw |
+| Technological implementation | Forge LLMs filling the form, a hundred simulated months with and without the AI, a Rovo agent with eight actions, Teamwork Graph |
+| Design | The answer first, one line per detail, every detail one click away, nothing changed in Jira |
 
-**0:55 to 1:20. Each kind of work, separately.**
-[Lifecycles tab.] "Grouped by tag, bookings take under 7 hours, billing is reopened most, and onboarding takes 56 hours, mostly waiting on the client. Plaudit models each kind of work separately, which is why its baseline matches history within 3%." [Open Common lifecycles and scroll to onboarding.]
+**0:00 to 0:30. The problem, and who has it.**
+[Title card for three seconds: **Plaudit. Test the AI before you pay for the pilot.** Then the Overview, sample banner visible.]
+"S&P Global found that 42% of companies abandoned most of their AI projects before production. Gartner expects over 40% of AI agent projects to be cancelled by 2027, for unclear value. Behind each one is someone like Dana. She runs a 9-person client services desk, and a vendor says its AI receptionist will pay for itself. She has one pilot budget and no way to check the claim. Plaudit checks it against her own Jira history, before she spends anything."
+**Caption:** "Sources: S&P Global Market Intelligence 2025; Gartner, June 2025"
 
-**1:20 to 2:00. Describe the technology.**
-[Overview, **Test a technology**.] Paste into **What it does**: "AI receptionist that answers calls, books and triages requests, and hands anything unusual to a person. Vendor says it handles 70% of requests at 90% accuracy, $900 a month plus setup." [Fill in with AI.] "Forge LLMs fill in the simulation. Every figure the AI chose is tagged as an estimate." [Under Fine-tune, open **Team and workload**.] "Everything else is filled in from history and folded away. Plaudit found the roles from history: a front desk, a back office, one person in both. It also holds blocked work and parent items, as history shows." [Set the inputs to A, run, cut to the result.]
+**0:30 to 1:00. Her workflow, measured.**
+[Point to the summary headline, then the two tiles under it.]
+"Plaudit is a Forge app inside Jira Service Management. It read 648 work items and every status change. Half finish within 14 hours; one in ten takes almost three days. Demand is up about a quarter, and the team is only just keeping up. This is sample history, so you can try it on any site. On a real project, it's your own."
 
-**2:00 to 2:45. The answer, and why.**
-"The answer comes first: revise it. It loses money in every run, about $13,000 a year. It frees 16 hours a month for the front desk, and here is what would change the answer: it only pays below 30% of its price." [Point to the answer's facts, then **What would change the answer**.] "Everything behind it is one line each, open when you want it." [Open **What else it touches**; it opens as its own page.] "The front desk was only 5% busy, so those hours were never the problem." [**Back to the answer**.]
+**1:00 to 1:25. What slows it down.**
+[Lifecycles tab. Open **What slows work down**, then **Common lifecycles**.]
+"Nearly a third of requests wait on the client, and those take about six times as long. And each kind of work is modelled on its own: bookings close in under seven hours, onboarding takes more than two days."
+
+**1:25 to 2:05. Describe the technology.**
+[Overview, **Test a technology**. Paste into **What it does**: "AI receptionist that answers calls, books and triages requests, and hands anything unusual to a person. Vendor says it handles 70% of requests at 90% accuracy, $900 a month plus $8,000 setup." Select **Fill in with AI**.]
+"Dana pastes the vendor's pitch. Forge LLMs turn it into a simulation, and every figure the AI chose is tagged, so nothing goes in unchecked." [Under Fine-tune, open **Team and workload**.] "Everything else comes from history. Plaudit found two groups from who moved the work: a front desk and a back office." [Set the inputs to A. **Review inputs**, **Run simulation**. Cut to the finished result.] "One click to review, one to run: a hundred simulated months, with and without the AI."
+
+**2:05 to 2:45. The answer.**
+[Result A. Point to the recommendation, the money fact, then **What would change the answer**.]
+"The answer comes first: revise it. It loses about $13,000 in its first year, in every run. Why? The front desk it relieves is only 5% busy, so the hours it frees were never the bottleneck. And Plaudit says what would change the answer: it pays only below 30% of its price." [Open **What else it touches**; it fills the page. Then **Back to the answer**.] "Every detail is one line until you open it."
 
 **2:45 to 3:20. The hidden costs, with Rovo.**
-[Ask Plaudit Analyst.] "Walk through our flow with the AI receptionist and find the new work it adds." [Show it proposing complaints and learning time, then confirming.] "Callers it gets wrong complain, and people learn a new console. Run with those" [cut to B] "and the front desk's savings disappear."
+[Select **Ask Plaudit Analyst**. Type: "Walk through our flow with the AI receptionist and find the new work it adds." Show it proposing complaints and learning time, then confirming.]
+"Vendors leave things out. Plaudit Analyst, a Rovo agent with eight actions, walks the workflow and drafts the new work the AI creates: callers it gets wrong will complain, and the team has to learn a new console. Dana confirms, and the drafts land in Plaudit." [Cut to result B.] "Run with them, and the loss grows to $19,000. The front desk's time savings all but vanish."
+**Caption:** "Rovo agent: Plaudit Analyst, eight actions"
 
-**3:20 to 4:05. What to buy instead.**
-[Open C.] "A drafting assistant for the back office is less exciting: pilot it. It pays for itself in the first year, frees 33 hours a month for the back office, and works in every run. The 95% interval is $2,000 to $2,450 a year." [Point to the answer's facts.] "And what would change the answer becomes the pilot's success criterion: it must be right at least 76% of the time." [Point to **What would change the answer**, then Compare A and C side by side.]
+**3:20 to 4:00. What to buy instead.**
+[Open result C. Point to the recommendation and the money fact.]
+"So what should she pilot? A $400-a-month drafting assistant for the busier back office. Pilot it: it pays back in seven months, in every run, between about $2,000 and $2,450 a year at 95% confidence. And the break-even becomes the pilot's success measure: it must be right at least 76% of the time." [**All simulations**, **Compare**, A beside C.] "Compare puts the two side by side."
 
-**4:05 to 4:30. Why you can trust it.**
-"Built from the first two months, the model predicted the last month within 19%, and it says so. Data confidence is medium until a pilot measures the technology, and the rating is labelled a heuristic, not a probability." [The trust line under the answer, then open **How sure these results are**.] "Teams come from Atlassian's Teamwork Graph, read as you, never stored." [Overview, Teams and goals.]
+**4:00 to 4:35. Why she can trust it.**
+[The trust line under the answer, then open **How sure these results are**. Then Overview, **Teams and goals**, **Load from Atlassian**.]
+"Can she trust it? Plaudit rebuilt the model from the first two months and predicted the third within 19%, and it shows that check on every result. Confidence stays medium until a pilot measures the AI, and it says why. Team size comes from Atlassian's Teamwork Graph, read as Dana and never stored. Nothing in Jira is ever changed."
+**Caption:** "Teamwork Graph: linked teams and team size"
 
-**4:30 to 4:45. Close.**
-"Plaudit: test the AI before you pay for the pilot. Built on Forge with Jira, Jira Service Management, a Rovo agent, Teamwork Graph, and Forge LLMs."
+**4:35 to 4:50. Close.**
+[Title card.]
+"Dana didn't spend $13,000 on a tool that wouldn't pay. She piloted one that pays back in seven months. Plaudit: test the AI before you pay for the pilot. Built on Forge with Jira Service Management, a Rovo agent, Teamwork Graph, and Forge LLMs."
+**Caption:** "Plaudit · Forge · Jira Service Management · Rovo · Teamwork Graph · Forge LLMs"
+
+**Check before recording.** The test case fixes A, B, and C. Three figures come from the sample itself and can move a little with the weekday it was loaded: demand "up about a quarter" (the New requests tile), "nearly a third wait on the client, about six times as long" (What slows work down), and "under seven hours" and "more than two days" (Common lifecycles). Read them off the screen first and adjust the words if they have moved.
 
 ## The judges' path
 
@@ -134,6 +183,10 @@ Put this under Access on Devpost.
 7. To try real data instead: **Import history** on a project with status changes.
 
 ## Submission text
+
+**Inspiration:** Teams are being asked to buy AI on the vendor's word. 42% of companies abandoned most of their AI initiatives before production last year (S&P Global), and Gartner expects over 40% of agentic AI projects to be cancelled by 2027 for unclear value. The people who decide, support leads and operations managers, already have the evidence they need: years of Jira history showing exactly how their work moves. Nothing let them test a claim against it.
+
+**What it does, in one story:** A client services desk of 9 people is pitched an AI receptionist: 70% of requests handled, 90% accuracy, $900 a month. Plaudit simulates it on the desk's own 648 work items. It loses about $13,000 in its first year in every run, because the front desk it relieves is only 5% busy. A cheaper drafting assistant for the back office pays back in 7 months. The team pilots that one, with a success criterion Plaudit found: right at least 76% of the time.
 
 **How it meets the technology requirement:** Plaudit is a Forge app with a Jira project page in Custom UI and a backend of resolvers and asynchronous queue consumers. It reads Jira and Jira Service Management history through the REST API: issues, changelogs, worklogs, comments, links, request types, and SLAs. It keeps each item's status history in Forge storage with people pseudonymized, and never stores descriptions or comment text. It runs a discrete-event simulation with paired random numbers inside Forge functions, checks the baseline against later history it never saw, and reports 95% confidence intervals. A Rovo agent, Plaudit Analyst, answers through eight actions and can draft technologies and their hidden costs for the person to check. The Teamwork Graph API supplies linked teams, team size, goals, and engineering work, read as the viewer and never stored. Forge LLMs turn a plain description into simulation inputs, labelled as AI estimates.
 

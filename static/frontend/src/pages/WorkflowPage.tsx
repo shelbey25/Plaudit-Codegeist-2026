@@ -18,6 +18,7 @@ export function WorkflowSections({ snapshot, filtered }: { snapshot: Observation
   return (
     <>
       <Disclosure title="Moves between statuses" description="Every status change in the period, and the work items in each status.">
+        <div className="stack">
         <Card title="Transitions" subtitle="Median time is calendar time in the status before the change.">
           <DataTable
             label="Observed transitions"
@@ -44,6 +45,7 @@ export function WorkflowSections({ snapshot, filtered }: { snapshot: Observation
             rows={snapshot.states.map((s) => [s.state.name, s.caseVolume, s.state.category === 'done' ? 'Finished' : s.ongoingVisits])}
           />
         </Card>
+        </div>
       </Disclosure>
 
       <PriorityTimes snapshot={snapshot} />
