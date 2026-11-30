@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react';
-import type { Detour, GroupIndex, GroupKind, LifecycleGroup, LifecycleGroups, NamedState, ObservationSnapshot, PathSummary } from '../../../../shared/schemas/api';
+import type { GroupIndex, GroupKind, LifecycleGroup, LifecycleGroups, NamedState, ObservationSnapshot, PathSummary } from '../../../../shared/schemas/api';
 import { Disclosure } from '../components/Section';
 import { WorkflowSections } from './WorkflowPage';
 import { DataTable } from '../components/DataTable';
@@ -7,7 +7,9 @@ import { LoadingRegion, SkeletonLine, useDelayed } from '../components/Loading';
 import { StatusTag } from '../components/StatusTag';
 import { api, type ApiRequestError } from '../services/api';
 import { formatCount, formatDuration, formatPercent } from '../utils/format';
+import { againstUsual, detourMeaning, detourName } from '../utils/detours';
 import { repeatsWorkTypes } from '../utils/insights';
+import { GroupCompare, type CompareMeasure } from '../components/GroupCompare';
 
 const KIND_LABEL: Record<GroupKind, { option: string; noun: string; plural: string; none: string }> = {
   tag: { option: 'Tag', noun: 'tag', plural: 'tags', none: 'have no tag' },
@@ -115,6 +117,8 @@ function GroupByControl({ kinds, value, onChange }: { kinds: GroupKind[]; value:
 function GroupedLifecycles({ projectId, jobId, kind, onPick }: { projectId: string; jobId: string; kind: GroupKind; onPick?: (groupId: string) => void }) {
   const [data, setData] = useState<LifecycleGroups | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Kept when the grouping changes, so the same comparison shows for the new groups.
+  const [measure, setMeasure] = useState<CompareMeasure>('time');
 
   useEffect(() => {
     let stopped = false;
@@ -131,13 +135,20 @@ function GroupedLifecycles({ projectId, jobId, kind, onPick }: { projectId: stri
 
   const label = KIND_LABEL[kind];
   const groups = data ? [...data.groups].sort((a, b) => b.cases - a.cases || a.name.localeCompare(b.name)) : [];
-  const slowest = Math.max(1, ...groups.map((g) => g.cycleTimeSeconds?.median ?? 0));
 
   return (
     <>
       {error && <p className="muted">{error}</p>}
       {!data && !error && <GroupsLoading />}
       {data && groups.length === 0 && <p className="muted">No work item has a {label.noun}.</p>}
+      {data && groups.length > 0 && (data.ungrouped > 0 || data.omitted > 0 || (kind !== 'type' && kind !== 'request_type')) && (
+        <ul className="limitations muted lgroup-notes">
+          {data.ungrouped > 0 && <li>{`${formatCount(data.ungrouped)} of ${formatCount(data.total)} work items ${label.none}${data.omitted > 0 ? ' shown here' : ''}.`}</li>}
+          {kind !== 'type' && kind !== 'request_type' && <li>{`A work item with several ${label.plural} counts in each.`}</li>}
+          {data.omitted > 0 && <li>{`${formatCount(data.omitted)} smaller ${label.plural} are not listed. Use Filter to see one.`}</li>}
+        </ul>
+      )}
+      {groups.length > 0 && <GroupCompare groups={groups} noun={label.option} plural={label.plural} measure={measure} onMeasure={setMeasure} />}
       {groups.length > 0 && (
         <div className="lgroups fade-in">
           {groups.map((g) => (
@@ -146,17 +157,10 @@ function GroupedLifecycles({ projectId, jobId, kind, onPick }: { projectId: stri
                 <h3 className="lgroup-title">{g.name}</h3>
                 <span className="muted">{groupCounts(g)}</span>
               </div>
-              <GroupFacts group={g} slowest={slowest} onPick={onPick} />
+              <GroupFacts group={g} onPick={onPick} />
             </section>
           ))}
         </div>
-      )}
-      {data && groups.length > 0 && (
-        <ul className="limitations muted">
-          {data.ungrouped > 0 && <li>{`${formatCount(data.ungrouped)} of ${formatCount(data.total)} work items ${label.none}${data.omitted > 0 ? ' shown here' : ''}.`}</li>}
-          {kind !== 'type' && kind !== 'request_type' && <li>{`A work item with several ${label.plural} counts in each.`}</li>}
-          {data.omitted > 0 && <li>{`${formatCount(data.omitted)} smaller ${label.plural} are not listed. Use Filter to see one.`}</li>}
-        </ul>
       )}
     </>
   );
@@ -166,7 +170,7 @@ const groupCounts = (g: LifecycleGroup) =>
   `${formatCount(g.cases)} ${g.cases === 1 ? 'work item' : 'work items'}, ${formatCount(g.completed)} finished${g.reopened > 0 ? `, ${formatPercent(g.completed > 0 ? g.reopened / g.completed : 0)} reopened` : ''}`;
 
 /** One group's figures. */
-function GroupFacts({ group: g, slowest, onPick }: { group: LifecycleGroup; slowest: number; onPick?: (groupId: string) => void }) {
+function GroupFacts({ group: g, onPick }: { group: LifecycleGroup; onPick?: (groupId: string) => void }) {
   const c = g.cycleTimeSeconds;
   return (
     <>
@@ -176,9 +180,6 @@ function GroupFacts({ group: g, slowest, onPick }: { group: LifecycleGroup; slow
           <dd>
             {c ? (
               <span className="lgroup-time">
-                <span className="lgroup-track" aria-hidden="true">
-                  <span className="bar-fill" style={{ width: `${(c.median / slowest) * 100}%` }} />
-                </span>
                 <strong>{formatDuration(c.median)}</strong>
                 <span className="muted">median, 1 in 10 over {formatDuration(c.p90)}</span>
               </span>
@@ -255,16 +256,6 @@ function GroupsLoading() {
 /** Matches MIN_DETOUR_CASES on the server. */
 const MIN_DETOUR_TASKS = 5;
 
-const detourName = (d: Detour) => (d.kind === 'extra' ? d.state.name : d.state.category === 'done' ? `Reopened after ${d.state.name}` : `${d.state.name} again`);
-const detourMeaning = (d: Detour) => (d.kind === 'extra' ? 'Extra step' : d.state.category === 'done' ? 'Reopened' : 'Repeated step');
-/** How a median compares with the usual route's, in words. */
-function againstUsual(times: number | null): string {
-  if (times === null) return 'Unknown';
-  if (times >= 1.95) return `${Math.round(times * 10) / 10} times as long`;
-  if (times >= 1.05) return `${Math.round((times - 1) * 100)}% longer`;
-  if (times > 0.95) return 'About as long';
-  return `${Math.round((1 - times) * 100)}% shorter`;
-}
 
 /**
  * What slows work down: the usual route and how long it takes, then each detour

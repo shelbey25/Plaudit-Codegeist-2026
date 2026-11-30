@@ -563,7 +563,7 @@ describe('lifecycles by group', () => {
   const grouped = {
     kind: 'tag', total: 1234, omitted: 0, ungrouped: 1070,
     groups: [
-      { ...group(BOOKING.id, 'booking-client', 124, 36_000), costliestDetour: { kind: 'extra' as const, state: { name: 'Waiting for customer', category: 'in_progress' as const }, cases: 20, share: 0.164, cycleTimeSeconds: null, timesUsual: 4.1 } },
+      { ...group(BOOKING.id, 'booking-client', 124, 36_000), costliestDetour: { kind: 'extra' as const, state: { name: 'Waiting for customer', category: 'in_progress' as const }, cases: 20, share: 0.164, cycleTimeSeconds: { n: 20, mean: 41_000, median: 41_000, p90: 90_000, min: 600, max: 100_000 }, timesUsual: 4.1 } },
       group(ONBOARDING.id, 'onboarding', 40, 90_000),
     ],
     paths: lifecycles().paths,
@@ -591,7 +591,18 @@ describe('lifecycles by group', () => {
     expect(within(section).getByRole('group', { name: 'Group by' })).toBeTruthy();
     expect(within(section).queryByLabelText('No grouping')).toBeNull();
     expect(await within(section).findByRole('heading', { level: 3, name: 'booking-client' })).toBeTruthy();
-    expect(within(section).getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['booking-client', 'onboarding']);
+    expect(within(section).getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Compare tags', 'booking-client', 'onboarding']);
+    // The notes sit under the grouping choice, above the chart and the groups.
+    const note = within(section).getByText(/1,070 of 1,234 work items have no tag/);
+    expect(note.compareDocumentPosition(within(section).getByRole('heading', { name: 'Compare tags' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The chart compares time to finish first, slowest first; each group's own figures are text only.
+    const rows = () => within(within(section).getByRole('table', { name: 'Compare tags, as a table' })).getAllByRole('row').map((row) => row.textContent);
+    expect(rows()).toEqual(['TagFinishedMedian1 in 10 over', 'onboarding3825 h3.1 d', 'booking-client12210 h30 h']);
+    expect(section.querySelector('.lgroup .bar-fill')).toBeNull();
+    await userEvent.click(within(section).getByLabelText('Where time goes'));
+    expect(rows()).toEqual(['TagOpenWaiting for customer', 'booking-client70%30%', 'onboarding70%30%']);
+    await userEvent.click(within(section).getByLabelText('Costliest detour'));
+    expect(rows()).toEqual(['TagCostliest detourShare of finishedExtra time', 'booking-clientWaiting for customer16%+8.6 h', 'onboardingNone commonUnknown']);
     // Each group in full, with no arrow of its own.
     expect(within(section).queryByRole('button', { name: 'booking-client' })).toBeNull();
     expect(within(section).getByText('124 work items, 122 finished, 2% reopened')).toBeTruthy();
