@@ -89,7 +89,7 @@ const runId = z.string().regex(/^[0-9a-zA-Z-]{1,64}$/, 'must be a simulation ID'
 const runInput = projectInput.extend({ runId });
 const draftId = z.string().regex(/^[0-9a-zA-Z-]{1,64}$/, 'must be a draft ID');
 const draftInput = projectInput.extend({ draftId });
-const describeInput = projectInput.extend({ description: z.string().trim().min(10, 'Describe the technology in at least a sentence.').max(MAX_DESCRIPTION), useConfluence: z.boolean().default(false) });
+const describeInput = projectInput.extend({ description: z.string().trim().min(10, 'Describe the technology in at least a sentence.').max(MAX_DESCRIPTION), useConfluence: z.boolean().default(true) });
 /** Leaves time for the permission check and saving the draft inside a resolver's 25 seconds. */
 const DESCRIBE_BUDGET_MS = 17_000;
 const PAGES_BUDGET_MS = 3_000;

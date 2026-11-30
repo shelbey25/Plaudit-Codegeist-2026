@@ -752,7 +752,9 @@ describe('describe it', () => {
     expect(screen.getByRole('button', { name: 'Fill in with AI' }).hasAttribute('disabled')).toBe(true);
     await userEvent.type(box, 'Sorts new requests by topic before anyone reads them.');
     await userEvent.click(screen.getByRole('button', { name: 'Fill in with AI' }));
-    expect(calls('describeTechnology')).toEqual([{ projectId: '10042', description: 'Sorts new requests by topic before anyone reads them.', useConfluence: true }]);
+    // Linked Confluence pages are always read, by the server's default, with no option to tick.
+    expect(calls('describeTechnology')).toEqual([{ projectId: '10042', description: 'Sorts new requests by topic before anyone reads them.' }]);
+    expect(screen.queryByRole('checkbox')).toBeNull();
     expect(await screen.findByText('Filled in by AI from your description')).toBeTruthy();
     expect(screen.getByText(/It also read: How we triage/)).toBeTruthy();
     expect(screen.getByText(/Left out a new time cost/)).toBeTruthy();
@@ -765,11 +767,9 @@ describe('describe it', () => {
     draw();
     const box = await screen.findByLabelText('What it does');
     await userEvent.type(box, 'A long description of a bot.');
-    await userEvent.click(screen.getByLabelText(/Also read linked Confluence pages/));
     await userEvent.click(screen.getByRole('button', { name: 'Fill in with AI' }));
     expect(await screen.findByText('The AI took too long. Try a shorter description.')).toBeTruthy();
     expect((box as HTMLTextAreaElement).value).toBe('A long description of a bot.');
-    expect(calls('describeTechnology')[0]).toMatchObject({ useConfluence: false });
   });
 
   it('is not offered when the history cannot be simulated', async () => {
@@ -795,10 +795,10 @@ describe('waiting, in words', () => {
 
   it('tells the person what the AI is doing as the wait goes on', async () => {
     const { waitMessage } = await import('./simulation/DescribeCard');
-    expect(waitMessage(0, true)).toMatch(/^Reading the Confluence pages/);
-    expect(waitMessage(0, false)).toMatch(/^Asking the AI/);
-    expect(waitMessage(8, true)).toMatch(/^Choosing cautious figures/);
-    expect(waitMessage(14, false)).toBe('Still working, 14 seconds so far. A long description can take up to 20 seconds.');
+    expect(waitMessage(0)).toMatch(/^Reading the Confluence pages/);
+    expect(waitMessage(3)).toMatch(/^Asking the AI/);
+    expect(waitMessage(8)).toMatch(/^Choosing cautious figures/);
+    expect(waitMessage(14)).toBe('Still working, 14 seconds so far. A long description can take up to 20 seconds.');
   });
 
   it('shows the shape of the list while simulations load, but not for a quick answer', async () => {

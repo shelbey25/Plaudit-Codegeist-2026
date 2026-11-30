@@ -15,7 +15,6 @@ const MAX = 4000;
  */
 export function DescribeCard({ projectId, onFilled, onBlank }: { projectId: string; onFilled: (draft: TechnologyDraft, notes: string[], pagesUsed: string[]) => void; onBlank: () => void }) {
   const [text, setText] = useState('');
-  const [useConfluence, setUseConfluence] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const id = useId();
@@ -26,7 +25,7 @@ export function DescribeCard({ projectId, onFilled, onBlank }: { projectId: stri
     setBusy(true);
     setError(null);
     try {
-      const result = await api.describe(projectId, text.trim(), useConfluence);
+      const result = await api.describe(projectId, text.trim());
       onFilled(result.draft, result.notes, result.pagesUsed);
     } catch (cause) {
       setError((cause as ApiRequestError).message);
@@ -52,9 +51,6 @@ export function DescribeCard({ projectId, onFilled, onBlank }: { projectId: stri
         />
         <span className="field-hint">{`${text.length.toLocaleString('en-US')} of ${MAX.toLocaleString('en-US')} characters.`}</span>
       </div>
-      <label className="schedule-toggle describe-option">
-        <input type="checkbox" checked={useConfluence} onChange={(e) => setUseConfluence(e.target.checked)} /> Also read linked Confluence pages
-      </label>
       {error && (
         <SectionMessage appearance="warning" title="It could not be filled in">
           <p>{error}</p>
@@ -77,20 +73,20 @@ export function DescribeCard({ projectId, onFilled, onBlank }: { projectId: stri
             <span aria-hidden="true">
               <Spinner size="small" />
             </span>
-            {waitMessage(seconds, useConfluence)}
+            {waitMessage(seconds)}
           </p>
         )}
       </div>
       <p className="muted list-hint">
-        Runs on Forge LLMs, so your description stays on Atlassian. You can also ask Plaudit Analyst in Rovo.
+        Runs on Forge LLMs, so your description stays on Atlassian. It also reads the titles of Confluence pages linked to your recent work. You can also ask Plaudit Analyst in Rovo.
       </p>
     </Card>
   );
 }
 
 /** What is happening, in the order it happens, without pretending to know a percentage. */
-export function waitMessage(seconds: number, useConfluence: boolean): string {
-  if (useConfluence && seconds < 2) return 'Reading the Confluence pages linked to your recent work…';
+export function waitMessage(seconds: number): string {
+  if (seconds < 2) return 'Reading the Confluence pages linked to your recent work…';
   if (seconds < 6) return 'Asking the AI to fill in the inputs…';
   if (seconds < 12) return 'Choosing cautious figures, and the new time it might bring…';
   return `Still working, ${seconds} seconds so far. A long description can take up to 20 seconds.`;

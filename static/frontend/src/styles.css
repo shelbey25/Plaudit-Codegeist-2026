@@ -335,7 +335,6 @@ span.summary-headline { display: block; }
 .text-area { box-sizing: border-box; width: 100%; min-height: 96px; resize: vertical; padding: 8px 10px; font: inherit; color: var(--pl-ink); background: var(--ds-background-input, #ffffff); border: 1px solid var(--ds-border-input, #8c8f97); border-radius: 4px; }
 .text-area:focus-visible { outline: 2px solid var(--ds-border-focused, #4688ec); outline-offset: 0; border-color: transparent; }
 .text-area::placeholder { color: var(--ds-text-subtlest, #6b6e76); }
-.describe-option { margin: 12px 0; font-weight: 400; }
 /* Loading: placeholders in the shape of what is coming, pulsing between the two skeleton tokens. */
 .sk { display: block; max-width: 100%; border-radius: 4px; background-color: var(--ds-skeleton, #091e420f); animation: sk-pulse 1.6s ease-in-out infinite; }
 .sk-small { height: 10px; margin: 3px 0; }

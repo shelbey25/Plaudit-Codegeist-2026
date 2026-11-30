@@ -100,7 +100,7 @@ Teamwork Graph is in Preview. If it cannot be read, the rest of the tab and of P
 
 ### Test a technology: describe it
 
-The Simulate tab opens on **Test a technology**, which takes a description in your own words, or what a vendor says, and **Fill in with AI** opens the form with every figure filled in. Figures the AI chose are tagged AI estimate until you change them; a note above the form lists anything it left out and the Confluence pages it read. With **Also read Confluence pages linked to this project**, it also reads the titles of Confluence pages linked to your 25 newest work items, as you can see them.
+The Simulate tab opens on **Test a technology**, which takes a description in your own words, or what a vendor says, and **Fill in with AI** opens the form with every figure filled in. Figures the AI chose are tagged AI estimate until you change them; a note above the form lists anything it left out and the Confluence pages it read. It also reads, every time, the titles of Confluence pages linked to your 25 newest work items, as you can see them.
 
 It fills in inputs only. It never predicts results, and nothing runs until you review and run it. Each fill uses Forge LLMs, billed to the app's Forge account at about one cent.
 

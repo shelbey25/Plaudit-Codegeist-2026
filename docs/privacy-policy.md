@@ -33,7 +33,7 @@ In the browser, Plaudit keeps one setting: that the first-visit guide was dismis
 
 ## AI features
 
-- **Fill in with AI** sends the description a person types, the names of the workflow's statuses, and, if they choose, the titles of Confluence pages linked to recent work items, to a Claude model through Atlassian's Forge LLMs. Atlassian processes it under its own terms. Plaudit uses the response only to fill in the simulation form.
+- **Fill in with AI** sends the description a person types, the names of the workflow's statuses, and the titles of Confluence pages linked to recent work items (titles only, as that person can see them), to a Claude model through Atlassian's Forge LLMs. Atlassian processes it under its own terms. Plaudit uses the response only to fill in the simulation form.
 - **Plaudit Analyst**, the Rovo agent, answers with figures Plaudit has calculated. Rovo handles the conversation under Atlassian's terms.
 
 ## Who can see it

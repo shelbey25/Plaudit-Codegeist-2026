@@ -64,8 +64,7 @@ export const api = {
   organization: (projectId: string) => call<OrganizationContextResponse>('getOrganizationContext', { projectId }),
   drafts: (projectId: string) => call<TechnologyDraft[]>('listDrafts', { projectId }),
   /** Fills a draft from a description with Forge LLMs. The draft is saved. */
-  describe: (projectId: string, description: string, useConfluence: boolean) =>
-    call<{ draft: TechnologyDraft; notes: string[]; pagesUsed: string[] }>('describeTechnology', { projectId, description, useConfluence }),
+  describe: (projectId: string, description: string) => call<{ draft: TechnologyDraft; notes: string[]; pagesUsed: string[] }>('describeTechnology', { projectId, description }),
   deleteDraft: (projectId: string, draftId: string) => call<{ deleted: boolean }>('deleteDraft', { projectId, draftId }),
   cancelSimulation: (projectId: string, runId: string) => call<{ cancelled: boolean }>('cancelSimulation', { projectId, runId }),
   deleteSimulation: (projectId: string, runId: string) => call<{ deleted: boolean }>('deleteSimulation', { projectId, runId }),

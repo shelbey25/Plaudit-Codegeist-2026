@@ -146,15 +146,15 @@ describe('Confluence pages as context', () => {
     return { h: { ...h, deps: { ...h.deps, llm } }, llm };
   }
 
-  it('gives the AI the titles of pages linked to recent work, most linked first', async () => {
+  it('gives the AI the titles of pages linked to recent work, most linked first, without being asked', async () => {
     const { h, llm } = await withLinks();
-    const result = await describeTechnology(h.deps, { description: 'A bot that answers the phone.', useConfluence: true }, h.ctx);
+    const result = await describeTechnology(h.deps, { description: 'A bot that answers the phone.' }, h.ctx);
     expect(result.pagesUsed).toEqual(['Triage guide', 'Refund process']);
     expect(llm.requests[0]!.user).toMatch(/<page title="Triage guide">\nLinked from 6 of the 25 most recent work items/);
     expect(llm.requests[0]!.user).not.toMatch(/PR 12/);
   });
 
-  it('reads only what the person can see, and nothing when not asked', async () => {
+  it('reads only what the person can see, and nothing when told not to', async () => {
     const { h, llm } = await withLinks();
     await describeTechnology(h.deps, { description: 'A bot that answers the phone.', useConfluence: false }, h.ctx);
     expect(h.userJira.calls.some((c) => c.op === 'remoteLinks')).toBe(false);
