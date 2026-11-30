@@ -56,9 +56,9 @@ describe('what would change the answer', () => {
 
 describe('trust', () => {
   it('gives the data rating, then the strongest check against history there is', () => {
-    expect(trust(results({ confidence: { data: { level: 'medium' } } as never }))).toBe('Medium data confidence, a heuristic rating. The simulated baseline came within 19% of a later period it was not built from.');
-    expect(trust(results({ validation: { medianError: -0.03, holdout: null } as never }))).toBe('The simulated baseline is within 3% of the history it was built from.');
-    expect(trust(results({ validation: { medianError: null, holdout: null } as never }))).toBe('The simulated baseline could not be checked against history.');
+    expect(trust(results({ confidence: { data: { level: 'medium' } } as never }))).toBe('Medium data confidence. Baseline within 19% of a later period it never saw.');
+    expect(trust(results({ validation: { medianError: -0.03, holdout: null } as never }))).toBe('Baseline within 3% of the history it was built from.');
+    expect(trust(results({ validation: { medianError: null, holdout: null } as never }))).toBe('The baseline could not be checked against history.');
   });
 });
 
@@ -87,7 +87,7 @@ describe('the answer', () => {
   it('says money is the same in every run instead of quoting an interval of a few dollars', () => {
     const narrow = { annualNetBenefit: s(-13_346, -13_352, -13_340, [-13_350, -13_342]) };
     const { unmount } = render(<Answer run={run(results({}, narrow), 0)} />);
-    expect(screen.getByText('the same in every run: with no savings counted, it is the cost of the technology')).toBeTruthy();
+    expect(screen.getByText("the technology's cost, with no savings counted")).toBeTruthy();
     expect(screen.queryByText(/95% interval/)).toBeNull();
     unmount();
     render(<Answer run={run(results({}, narrow), 0.5)} />);

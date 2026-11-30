@@ -29,7 +29,7 @@ export function LifecyclePage({
   scope: string;
   /** Which tags, work types, request types, and components exist. Null for imports made before groups. */
   groups?: GroupIndex | null;
-  /** Shows only that group's tasks on every tab. */
+  /** Shows only that group's work items on every tab. */
   onPick?: (groupId: string) => void;
 }) {
   // A grouping that splits the work exactly as work types do would show the same groups twice under other names.
@@ -48,8 +48,8 @@ export function LifecyclePage({
           </div>
         </Disclosure>
       )}
-      {/* For the tasks shown, whichever are chosen above. Fetched only once opened. */}
-      <Disclosure lazy title="What slows work down" description="Where tasks leave the usual route, and how much longer they take.">
+      {/* For the work items shown, whichever are chosen above. Fetched only once opened. */}
+      <Disclosure lazy title="What slows work down" description="Where work leaves the usual route, and what it costs.">
         <Slowdown projectId={snapshot.projectId} jobId={snapshot.importJobId} groupId={groupId} scope={scope} />
       </Disclosure>
       <WorkflowSections snapshot={snapshot} filtered={groupId !== null} />
@@ -57,7 +57,7 @@ export function LifecyclePage({
   );
 }
 
-/** What slows work down for all tasks or one group, fetched on its own without reading any task. */
+/** What slows work down for all work items or one group, fetched on its own without reading any work item. */
 function Slowdown({ projectId, jobId, groupId, scope }: { projectId: string; jobId: string; groupId: string | null; scope: string }) {
   const [paths, setPaths] = useState<PathSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -99,7 +99,7 @@ function GroupByControl({ kinds, value, onChange }: { kinds: GroupKind[]; value:
   const name = useId();
   return (
     <fieldset className="segmented group-by">
-      <legend className="field-label">Group tasks by</legend>
+      <legend className="field-label">Group by</legend>
       {kinds.map((kind) => (
         <label key={kind} className={value === kind ? 'segmented-on' : undefined}>
           <input type="radio" name={name} value={kind} checked={value === kind} onChange={() => onChange(kind)} />
@@ -110,7 +110,7 @@ function GroupByControl({ kinds, value, onChange }: { kinds: GroupKind[]; value:
   );
 }
 
-/** One card per kind: each group with how its tasks typically move, opening to the tasks themselves. */
+/** Each group of one kind, with how its work items typically move. */
 /** Every group's figures in full, largest first, inside the one closed Lifecycles section. */
 function GroupedLifecycles({ projectId, jobId, kind, onPick }: { projectId: string; jobId: string; kind: GroupKind; onPick?: (groupId: string) => void }) {
   const [data, setData] = useState<LifecycleGroups | null>(null);
@@ -137,7 +137,7 @@ function GroupedLifecycles({ projectId, jobId, kind, onPick }: { projectId: stri
     <>
       {error && <p className="muted">{error}</p>}
       {!data && !error && <GroupsLoading />}
-      {data && groups.length === 0 && <p className="muted">No task has a {label.noun}.</p>}
+      {data && groups.length === 0 && <p className="muted">No work item has a {label.noun}.</p>}
       {groups.length > 0 && (
         <div className="lgroups fade-in">
           {groups.map((g) => (
@@ -153,9 +153,9 @@ function GroupedLifecycles({ projectId, jobId, kind, onPick }: { projectId: stri
       )}
       {data && groups.length > 0 && (
         <ul className="limitations muted">
-          {data.ungrouped > 0 && <li>{`${formatCount(data.ungrouped)} of ${formatCount(data.total)} tasks ${label.none}${data.omitted > 0 ? ' shown here' : ''}.`}</li>}
-          {kind !== 'type' && kind !== 'request_type' && <li>{`A task with several ${label.plural} is counted in each.`}</li>}
-          {data.omitted > 0 && <li>{`${formatCount(data.omitted)} smaller ${label.plural} are not listed. Pick one under Show tasks with to see it.`}</li>}
+          {data.ungrouped > 0 && <li>{`${formatCount(data.ungrouped)} of ${formatCount(data.total)} work items ${label.none}${data.omitted > 0 ? ' shown here' : ''}.`}</li>}
+          {kind !== 'type' && kind !== 'request_type' && <li>{`A work item with several ${label.plural} counts in each.`}</li>}
+          {data.omitted > 0 && <li>{`${formatCount(data.omitted)} smaller ${label.plural} are not listed. Use Filter to see one.`}</li>}
         </ul>
       )}
     </>
@@ -163,7 +163,7 @@ function GroupedLifecycles({ projectId, jobId, kind, onPick }: { projectId: stri
 }
 
 const groupCounts = (g: LifecycleGroup) =>
-  `${formatCount(g.cases)} ${g.cases === 1 ? 'task' : 'tasks'}, ${formatCount(g.completed)} finished${g.reopened > 0 ? `, ${formatPercent(g.completed > 0 ? g.reopened / g.completed : 0)} reopened` : ''}`;
+  `${formatCount(g.cases)} ${g.cases === 1 ? 'work item' : 'work items'}, ${formatCount(g.completed)} finished${g.reopened > 0 ? `, ${formatPercent(g.completed > 0 ? g.reopened / g.completed : 0)} reopened` : ''}`;
 
 /** One group's figures. */
 function GroupFacts({ group: g, slowest, onPick }: { group: LifecycleGroup; slowest: number; onPick?: (groupId: string) => void }) {
@@ -207,7 +207,7 @@ function GroupFacts({ group: g, slowest, onPick }: { group: LifecycleGroup; slow
             <dt>Usual route</dt>
             <dd>
               <PathChips path={g.commonPath.path} />
-              <span className="muted">{formatPercent(g.commonPath.share)} of finished tasks</span>
+              <span className="muted">{formatPercent(g.commonPath.share)} of finished</span>
             </dd>
           </div>
         )}
@@ -217,7 +217,7 @@ function GroupFacts({ group: g, slowest, onPick }: { group: LifecycleGroup; slow
             <dd>
               <span>
                 <strong>{detourName(g.costliestDetour)}</strong>
-                <span className="muted">{`: ${formatPercent(g.costliestDetour.share)} of finished tasks, ${againstUsual(g.costliestDetour.timesUsual).toLowerCase()}`}</span>
+                <span className="muted">{`: ${formatPercent(g.costliestDetour.share)} of finished, ${againstUsual(g.costliestDetour.timesUsual).toLowerCase()}`}</span>
               </span>
             </dd>
           </div>
@@ -226,7 +226,7 @@ function GroupFacts({ group: g, slowest, onPick }: { group: LifecycleGroup; slow
       {onPick && (
         <p className="list-hint">
           <button type="button" className="link-button" onClick={() => onPick(g.id)}>
-            Show only these tasks on every tab
+            Filter to {g.name}
           </button>
         </p>
       )}
@@ -256,7 +256,7 @@ function GroupsLoading() {
 const MIN_DETOUR_TASKS = 5;
 
 const detourName = (d: Detour) => (d.kind === 'extra' ? d.state.name : d.state.category === 'done' ? `Reopened after ${d.state.name}` : `${d.state.name} again`);
-const detourMeaning = (d: Detour) => (d.kind === 'extra' ? 'Not on the usual route' : d.state.category === 'done' ? 'Finished, then reopened' : 'A second time, with only usual steps between');
+const detourMeaning = (d: Detour) => (d.kind === 'extra' ? 'Extra step' : d.state.category === 'done' ? 'Reopened' : 'Repeated step');
 /** How a median compares with the usual route's, in words. */
 function againstUsual(times: number | null): string {
   if (times === null) return 'Unknown';
@@ -268,26 +268,25 @@ function againstUsual(times: number | null): string {
 
 /**
  * What slows work down: the usual route and how long it takes, then each detour
- * from it with how many tasks took it and how much longer they took. Costliest
+ * from it with how many work items took it and how much longer they took. Costliest
  * first, so the first row answers the question.
  */
 function SlowdownBody({ paths, scope }: { paths: PathSummary; scope: string }) {
   const usual = paths.variants[0];
   const top = paths.detours?.[0];
-  const tasks = `${formatCount(paths.completedCases)} finished ${paths.completedCases === 1 ? 'task' : 'tasks'}`;
-  const note = `For ${tasks} (${scope}). A task can take more than one detour, so the groups overlap. Tasks still open are left out because their route is unfinished.`;
+  const note = `${formatCount(paths.completedCases)} finished work items (${scope}). One item can take several detours. Open items are left out.`;
   return (
     <>
       {!usual ? (
-        <p className="muted">No task was completed in this period.</p>
+        <p className="muted">Nothing was finished in this period.</p>
       ) : !paths.detours ? (
         <p className="muted">Import again to see what slows work down. This import was made before it existed.</p>
       ) : (
         <div className="stack slowdown">
           <p className="slowdown-answer">
-            {`${formatPercent(usual.share)} of finished tasks take the usual route${usual.cycleTimeSeconds ? ` and finish in a median of ${formatDuration(usual.cycleTimeSeconds.median)}` : ''}. `}
+            {`${formatPercent(usual.share)} of finished work takes the usual route${usual.cycleTimeSeconds ? `, a median of ${formatDuration(usual.cycleTimeSeconds.median)}` : ''}. `}
             {top
-              ? `The costliest detour is ${detourName(top)}: ${formatPercent(top.share)} of tasks ${top.kind === 'extra' ? 'go through it' : top.state.category === 'done' ? 'are reopened' : 'go through it again'}, and they take ${againstUsual(top.timesUsual).toLowerCase()}.`
+              ? `The costliest detour is ${detourName(top)}: ${formatPercent(top.share)} ${top.kind === 'extra' ? 'go through it' : top.state.category === 'done' ? 'are reopened' : 'go through it again'} and take ${againstUsual(top.timesUsual).toLowerCase()}.`
               : 'No detour was taken often enough to compare.'}
           </p>
           <div className="slowdown-usual">
@@ -312,16 +311,16 @@ function SlowdownBody({ paths, scope }: { paths: PathSummary; scope: string }) {
                     </span>
                   ),
                 },
-                { key: 'tasks', label: 'Tasks that took it', numeric: true, cell: (d) => `${formatPercent(d.share)} (${formatCount(d.cases)})` },
-                { key: 'median', label: 'Median, start to finish', numeric: true, cell: (d) => (d.cycleTimeSeconds ? formatDuration(d.cycleTimeSeconds.median) : 'Unknown') },
-                { key: 'against', label: 'Against the usual route', numeric: true, cell: (d) => againstUsual(d.timesUsual) },
+                { key: 'tasks', label: 'Share that took it', numeric: true, cell: (d) => `${formatPercent(d.share)} (${formatCount(d.cases)})` },
+                { key: 'median', label: 'Median to finish', numeric: true, cell: (d) => (d.cycleTimeSeconds ? formatDuration(d.cycleTimeSeconds.median) : 'Unknown') },
+                { key: 'against', label: 'Against usual', numeric: true, cell: (d) => againstUsual(d.timesUsual) },
               ]}
             />
           ) : (
-            <p className="muted">{`Almost every task takes the usual route: no detour was taken by ${MIN_DETOUR_TASKS} or more tasks.`}</p>
+            <p className="muted">{`Almost everything takes the usual route: no detour was taken ${MIN_DETOUR_TASKS} or more times.`}</p>
           )}
           {(paths.rareDetours ?? 0) > 0 && (
-            <p className="muted">{`${formatCount(paths.rareDetours!)} rarer ${paths.rareDetours === 1 ? 'detour, taken' : 'detours, each taken'} by fewer than ${MIN_DETOUR_TASKS} tasks, ${paths.rareDetours === 1 ? 'is' : 'are'} not shown.`}</p>
+            <p className="muted">{`${formatCount(paths.rareDetours!)} rarer ${paths.rareDetours === 1 ? 'detour' : 'detours'} (under ${MIN_DETOUR_TASKS} work items each) not shown.`}</p>
           )}
           <p className="muted">{note}</p>
         </div>

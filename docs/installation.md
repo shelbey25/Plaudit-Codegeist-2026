@@ -62,7 +62,7 @@ Then open an issue's history and compare it with **Lifecycles > Latest changes**
 |---|---|
 | An unexpected error occurred, right after creating a demo site | The site is still settling. Wait a minute and run the install again |
 | Plaudit cannot browse this project | The app's account lacks Browse Projects. Give apps access in the project's permissions |
-| Plaudit imported fewer issues than you can see | Issue security hides some issues from the app |
+| Plaudit imported fewer work items than you can see | Security levels hide some work items from the app |
 | Only project administrators can import | Your account lacks Administer Projects |
 | Not logged in | Run `forge login` |
 

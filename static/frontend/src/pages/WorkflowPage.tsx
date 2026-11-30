@@ -17,8 +17,8 @@ import { formatCount, formatDateTime, formatDuration, formatPercent } from '../u
 export function WorkflowSections({ snapshot, filtered }: { snapshot: ObservationSnapshot; filtered: boolean }) {
   return (
     <>
-      <Disclosure title="Moves between statuses" description="Every status change in the period, and how many issues passed through each status.">
-        <Card title="Observed transitions" subtitle="Most frequent first. Time is calendar time in the first status before the change.">
+      <Disclosure title="Moves between statuses" description="Every status change in the period, and the work items in each status.">
+        <Card title="Transitions" subtitle="Median time is calendar time in the status before the change.">
           <DataTable
             label="Observed transitions"
             rows={snapshot.transitions}
@@ -36,10 +36,10 @@ export function WorkflowSections({ snapshot, filtered }: { snapshot: Observation
             ]}
           />
         </Card>
-        <Card title="Statuses" subtitle="How many issues passed through each status, and how many were still there when the period ended.">
+        <Card title="Statuses">
           <SimpleTable
             label="Statuses"
-            columns={['Status', 'Issues', 'Still there at the end']}
+            columns={['Status', 'Work items', 'Still there at the end']}
             // Finished work stays in a done status, so a count there says nothing.
             rows={snapshot.states.map((s) => [s.state.name, s.caseVolume, s.state.category === 'done' ? 'Finished' : s.ongoingVisits])}
           />
@@ -50,7 +50,7 @@ export function WorkflowSections({ snapshot, filtered }: { snapshot: Observation
 
       {/* This list covers the whole project, so it would contradict a filtered page. */}
       {!filtered && (
-        <Disclosure title="Latest changes" description="The most recent status changes on issues you have permission to see.">
+        <Disclosure title="Latest changes" description="The newest status changes you have permission to see.">
           <RecentTransitions projectId={snapshot.projectId} jobId={snapshot.importJobId} sample={snapshot.sample} />
         </Disclosure>
       )}
@@ -78,7 +78,7 @@ function PriorityTimes({ snapshot }: { snapshot: ObservationSnapshot }) {
       : `${fastest.name} finishes fastest, in a median of ${formatDuration(fastest.cycleTimeSeconds!.median)}; ${slowest.name} takes ${formatDuration(slowest.cycleTimeSeconds!.median)}.`;
   return (
     <Disclosure title="Time to finish by priority" description={answer}>
-      <Card title="Time to finish by priority" subtitle="From creation to done, for issues finished in the period. Priorities with fewer than 5 finished issues are left out.">
+      <div className="stack-tight">
         <DataTable
           label="Time to finish by priority"
           rows={rows}
@@ -92,7 +92,8 @@ function PriorityTimes({ snapshot }: { snapshot: ObservationSnapshot }) {
             { key: 'p90', label: '1 in 10 take over', numeric: true, cell: (p) => formatDuration(p.cycleTimeSeconds!.p90) },
           ]}
         />
-      </Card>
+        <p className="muted">From creation to done. Priorities with fewer than 5 finished work items are left out.</p>
+      </div>
     </Disclosure>
   );
 }
@@ -114,7 +115,7 @@ function RecentTransitions({ projectId, jobId, sample }: { projectId: string; jo
   }, [projectId, jobId]);
 
   return (
-    <Card title="Latest transitions" subtitle="The most recent imported status changes, newest first.">
+    <div>
       {error && <p className="muted">{error}</p>}
       {rows === null && error === null && <TransitionsLoading />}
       {rows !== null && (
@@ -128,7 +129,7 @@ function RecentTransitions({ projectId, jobId, sample }: { projectId: string; jo
           columns={[
             {
               key: 'issue',
-              label: 'Issue',
+              label: 'Work item',
               primary: true,
               nowrap: true,
               cell: (row) => <IssueKey caseKey={row.caseKey} sample={sample} />,
@@ -143,7 +144,7 @@ function RecentTransitions({ projectId, jobId, sample }: { projectId: string; jo
           ]}
         />
       )}
-    </Card>
+    </div>
   );
 }
 

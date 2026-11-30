@@ -13,7 +13,7 @@ export function OrganizationPanel({ projectId }: { projectId: string }) {
   return (
     <Card
       title="Linked teams, goals, and engineering work"
-      subtitle="Read from Atlassian's Teamwork Graph as you, so it shows only what you can see. Plaudit counts people and never stores who they are."
+      subtitle="From Teamwork Graph, as you can see it. People are counted, never stored."
       action={
         <Button appearance={response ? 'subtle' : 'default'} spacing="compact" isLoading={loading} onClick={() => void load()}>
           {response ? 'Refresh' : 'Load from Atlassian'}
@@ -25,7 +25,7 @@ export function OrganizationPanel({ projectId }: { projectId: string }) {
           <p>{error}</p>
         </SectionMessage>
       )}
-      {!response && !error && !loading && <p className="muted">Load it to compare the team on record with the people seen in history, and to see which goals this work serves.</p>}
+      {!response && !error && !loading && <p className="muted">Compare the team on record with the people in history, and see which goals this work serves.</p>}
       {!response && loading && <GraphLoading />}
       {response && c && (
         <div className="stack">

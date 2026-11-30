@@ -8,7 +8,7 @@ export function ImportStatus({ job, canCancel, onCancel }: { job: ImportProgress
   if (job.stalled) {
     return (
       <SectionMessage appearance="warning" title="The import stopped making progress">
-        <p>The last update was {formatDateTime(job.heartbeatAt)}. You can start the import again. Issues already imported will not be duplicated.</p>
+        <p>The last update was {formatDateTime(job.heartbeatAt)}. Start the import again; nothing already imported is duplicated.</p>
       </SectionMessage>
     );
   }
@@ -22,7 +22,7 @@ export function ImportStatus({ job, canCancel, onCancel }: { job: ImportProgress
   if (job.status === 'cancelled') {
     return (
       <SectionMessage appearance="information" title="The import was cancelled">
-        <p>{formatCount(job.importedCases)} issues had been read. Any earlier results are unchanged.</p>
+        <p>{formatCount(job.importedCases)} work items had been read. Any earlier results are unchanged.</p>
       </SectionMessage>
     );
   }
@@ -42,7 +42,7 @@ export function ImportStatus({ job, canCancel, onCancel }: { job: ImportProgress
         <div>
           <strong>{label}</strong>
           <div className="muted">
-            {formatCount(done)}{known && ` of about ${formatCount(job.expectedCases!)}`} issues, {formatCount(job.importedEvents)} events
+            {formatCount(done)}{known && ` of about ${formatCount(job.expectedCases!)}`} work items, {formatCount(job.importedEvents)} events
             {job.waitingUntil && `. Jira is limiting requests, resuming around ${formatDateTime(job.waitingUntil)}`}
           </div>
         </div>

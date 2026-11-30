@@ -98,7 +98,7 @@ export function backlogTrend(weekly: readonly WeeklyFlow[]): BacklogTrend | null
   const weeks = Math.min(4, whole.length - 1);
   const earlier = whole[whole.length - 1 - weeks]!;
   const change = last.openAtEnd - earlier.openAtEnd;
-  // Small moves are noise: at least 3 issues and a tenth of the earlier backlog.
+  // Small moves are noise: at least 3 work items and a tenth of the earlier backlog.
   const meaningful = Math.abs(change) >= Math.max(3, earlier.openAtEnd * 0.1);
   return { direction: !meaningful ? 'steady' : change > 0 ? 'growing' : 'shrinking', from: earlier.openAtEnd, to: last.openAtEnd, weeks };
 }
@@ -117,8 +117,8 @@ export function spokenDuration(seconds: number): string {
 /** One sentence on how long work takes. */
 export function headline(snapshot: ObservationSnapshot): string {
   const c = snapshot.cycleTimeSeconds;
-  if (!c) return 'No issue was finished in this period, so how long work takes is still unknown.';
-  return `Half of the issues finished in this period took ${spokenDuration(c.median)} or less from creation to done. One in ten took longer than ${spokenDuration(c.p90)}.`;
+  if (!c) return 'No work item was finished in this period, so how long work takes is unknown.';
+  return `Half of finished work items took ${spokenDuration(c.median)} or less from creation to done. One in ten took over ${spokenDuration(c.p90)}.`;
 }
 
 export function findings(snapshot: ObservationSnapshot): Finding[] {
@@ -132,9 +132,9 @@ export function findings(snapshot: ObservationSnapshot): Finding[] {
     label: 'Where time goes',
     tone: 'neutral',
     text: !top
-      ? 'No issue left an open status in this period, so where time goes is unknown.'
-      : `${top.state.name} holds the most open time, ${formatPercent(top.share)} of it${shares[1] ? `, then ${shares[1].state.name} with ${formatPercent(shares[1].share)}` : ''}.${
-          slowest && slowest.state.id !== top.state.id ? ` The longest single wait is ${slowest.state.name}, a median of ${spokenDuration(slowest.elapsed.median)} a visit.` : ` A visit there lasts a median of ${spokenDuration(top.elapsed.median)}.`
+      ? 'No work item left an open status in this period, so where time goes is unknown.'
+      : `${top.state.name} ${formatPercent(top.share)}${shares[1] ? `, ${shares[1].state.name} ${formatPercent(shares[1].share)}` : ''} of open time.${
+          slowest && slowest.state.id !== top.state.id ? ` Longest wait: ${slowest.state.name}, a median of ${spokenDuration(slowest.elapsed.median)} a visit.` : ` A median visit lasts ${spokenDuration(top.elapsed.median)}.`
         }`,
   });
 
@@ -144,10 +144,10 @@ export function findings(snapshot: ObservationSnapshot): Finding[] {
     label: 'Backlog',
     tone: trend?.direction === 'growing' ? 'warning' : 'neutral',
     text: !trend
-      ? `${formatCount(snapshot.totals.openAtWindowEnd)} open at the end of the period. Fewer than two full weeks were observed, so there is no trend yet.`
+      ? `${formatCount(snapshot.totals.openAtWindowEnd)} open at the end. Too few full weeks for a trend.`
       : trend.direction === 'steady'
-        ? `Steady: ${formatCount(trend.to)} open at the end of the last full week, against ${formatCount(trend.from)} ${weeksText(trend.weeks)}.`
-        : `${trend.direction === 'growing' ? 'Growing' : 'Shrinking'}: ${formatCount(trend.to)} open at the end of the last full week, ${trend.direction === 'growing' ? 'up' : 'down'} from ${formatCount(trend.from)} ${weeksText(trend.weeks)}.`,
+        ? `Steady: ${formatCount(trend.to)} open, against ${formatCount(trend.from)} ${weeksText(trend.weeks)}.`
+        : `${trend.direction === 'growing' ? 'Growing' : 'Shrinking'}: ${formatCount(trend.to)} open, ${trend.direction === 'growing' ? 'up' : 'down'} from ${formatCount(trend.from)} ${weeksText(trend.weeks)}.`,
   });
 
   const { casesReopened: reopened, casesCompleted: completed } = snapshot.totals;
@@ -157,8 +157,8 @@ export function findings(snapshot: ObservationSnapshot): Finding[] {
     tone: 'neutral',
     text:
       reopened === 0
-        ? 'No issue was reopened after being done.'
-        : `${formatCount(reopened)} ${reopened === 1 ? 'issue was' : 'issues were'} reopened after being done${completed > 0 ? `, ${formatPercent(reopened / completed)} of the ${formatCount(completed)} finished` : ''}.`,
+        ? 'Nothing was reopened after done.'
+        : `${formatCount(reopened)} reopened after done${completed > 0 ? `, ${formatPercent(reopened / completed)} of ${formatCount(completed)} finished` : ''}.`,
   });
 
   const serious = snapshot.quality.warnings.filter((w) => w.severity !== 'info').length;
@@ -169,9 +169,9 @@ export function findings(snapshot: ObservationSnapshot): Finding[] {
     tone: serious > 0 ? 'warning' : 'neutral',
     text:
       serious > 0
-        ? `${formatCount(serious)} ${serious === 1 ? 'problem limits' : 'problems limit'} what this history can show. See About this data below.`
+        ? `${formatCount(serious)} ${serious === 1 ? 'problem limits' : 'problems limit'} this history. See About this data.`
         : notes > 0
-          ? `No problems found. ${formatCount(notes)} ${notes === 1 ? 'note' : 'notes'} in About this data below.`
+          ? `No problems. ${formatCount(notes)} ${notes === 1 ? 'note' : 'notes'} in About this data.`
           : 'No problems found.',
   });
   return out;

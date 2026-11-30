@@ -30,7 +30,7 @@ export const importRange = (period: Period): Range =>
 
 export function ImportButton({ canImport, busy, ready, hasData, onImport }: { canImport: boolean; busy: boolean; ready: boolean; hasData: boolean; onImport: () => void }) {
   return (
-    <Button appearance="primary" isDisabled={!canImport || busy || !ready} onClick={onImport}>
+    <Button appearance={hasData ? 'default' : 'primary'} isDisabled={!canImport || busy || !ready} onClick={onImport}>
       {hasData ? 'Import again' : 'Import history'}
     </Button>
   );

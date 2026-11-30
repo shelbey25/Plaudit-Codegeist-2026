@@ -73,7 +73,7 @@ export function SensitivityCard({ sensitivity, savingsRealization, summary }: { 
     <Card
       summary={summary}
       title="What the result depends on"
-      subtitle={`Each input is changed on its own while the others stay as entered, over ${sensitivity.replicationsPerPoint} runs per value with the same random arrivals.${timeOnly ? '' : ' Annual net benefit is the first year, after implementation.'} Median resolution time is with the technology.`}
+      subtitle={`Each input varied on its own, ${sensitivity.replicationsPerPoint} runs per value.`}
       action={
         <Button appearance="subtle" spacing="compact" onClick={() => setAsTable(!asTable)}>
           {asTable ? 'View as chart' : 'View as table'}
@@ -82,8 +82,7 @@ export function SensitivityCard({ sensitivity, savingsRealization, summary }: { 
     >
       {timeOnly && (
         <p className="sensitivity-note">
-          No freed time counts as savings in this run, so the money is the technology's cost whatever the inputs, and only resolution time is shown. To find break-even values, set{' '}
-          <strong>Released time that becomes savings</strong> above 0% and run again.
+          No savings were counted, so only resolution time is shown. For break-even values, set <strong>Released time that becomes savings</strong> above 0%.
         </p>
       )}
       <div className="sensitivity">

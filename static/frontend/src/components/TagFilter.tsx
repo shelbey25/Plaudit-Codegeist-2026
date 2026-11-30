@@ -15,14 +15,14 @@ const toOption = (group: GroupSummary): Option => ({
   label: `${group.name} (${formatCount(group.cases)})`,
   value: group.id,
   name: group.name,
-  detail: `${formatCount(group.cases)} ${group.cases === 1 ? 'task' : 'tasks'}`,
+  detail: `${formatCount(group.cases)} ${group.cases === 1 ? 'work item' : 'work items'}`,
 });
-const ALL: Option = { label: 'All tasks', value: null, name: 'All tasks', detail: 'Every task in this import' };
+const ALL: Option = { label: 'All work items', value: null, name: 'All work items', detail: 'Everything in this import' };
 
-/** Which tasks every tab shows: all of them, or those with one tag, work type, request type, or component. */
+/** Which work items every tab shows: all of them, or those with one tag, work type, request type, or component. */
 export function TagFilter({ index, selected, onChange }: { index: GroupIndex | null; selected: GroupSummary | null; onChange: (groupId: string | null) => void }) {
   if (!index) {
-    return <p className="muted scope-note">Import again to look at tasks by tag. This import was made before tags were supported.</p>;
+    return <p className="muted scope-note">Import again to filter by tag.</p>;
   }
   const of = (kind: GroupSummary['kind']) => index.groups.filter((group) => group.kind === kind).map(toOption);
   const sections = [
@@ -36,7 +36,7 @@ export function TagFilter({ index, selected, onChange }: { index: GroupIndex | n
     <>
       <div className="scope-field scope-tasks">
         <label className="scope-label" htmlFor="tag-filter">
-          Show tasks with
+          Filter
         </label>
         <Select<Option>
           inputId="tag-filter"
@@ -49,10 +49,10 @@ export function TagFilter({ index, selected, onChange }: { index: GroupIndex | n
       </div>
       {selected && (
         <Button appearance="subtle" onClick={() => onChange(null)}>
-          Show all tasks
+          Clear filter
         </Button>
       )}
-      {!tagged && <span className="muted scope-note">No task in this import has a Jira label.</span>}
+      {!tagged && <span className="muted scope-note">No work item has a Jira label.</span>}
       {index.omitted > 0 && <span className="muted scope-note">{formatCount(index.omitted)} less common ones are not listed.</span>}
     </>
   );

@@ -53,11 +53,11 @@ export function trust(r: SimulationResults): string {
   const holdout = r.validation.holdout?.measures[0]?.error;
   const check =
     holdout !== undefined && holdout !== null
-      ? `The simulated baseline came within ${formatPercent(Math.abs(holdout))} of a later period it was not built from.`
+      ? `Baseline within ${formatPercent(Math.abs(holdout))} of a later period it never saw.`
       : r.validation.medianError !== null
-        ? `The simulated baseline is within ${formatPercent(Math.abs(r.validation.medianError))} of the history it was built from.`
-        : 'The simulated baseline could not be checked against history.';
-  return r.confidence ? `${LEVEL[r.confidence.data.level]} data confidence, a heuristic rating. ${check}` : check;
+        ? `Baseline within ${formatPercent(Math.abs(r.validation.medianError))} of the history it was built from.`
+        : 'The baseline could not be checked against history.';
+  return r.confidence ? `${LEVEL[r.confidence.data.level]} data confidence. ${check}` : check;
 }
 
 export function Answer({ run }: { run: SimulationRunView }) {
@@ -113,7 +113,7 @@ export function Answer({ run }: { run: SimulationRunView }) {
             <span className="muted">
               {fixed
                 ? noSavings
-                  ? 'the same in every run: with no savings counted, it is the cost of the technology'
+                  ? 'the technology\'s cost, with no savings counted'
                   : 'about the same in every run'
                 : net.ci95
                   ? `95% interval ${formatMoney(net.ci95[0])} to ${formatMoney(net.ci95[1])}`
@@ -125,7 +125,7 @@ export function Answer({ run }: { run: SimulationRunView }) {
           <div>
             <dt>Meets your success criteria</dt>
             <dd>
-              <strong>In {formatPercent(success)} of runs</strong> <span className="muted">given these inputs, not a calibrated probability</span>
+              <strong>In {formatPercent(success)} of runs</strong> <span className="muted">simulated</span>
             </dd>
           </div>
         )}

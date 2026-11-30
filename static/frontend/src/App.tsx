@@ -22,7 +22,7 @@ const TABS = ['Overview', 'Lifecycles', 'Simulate'] as const;
 /** Matches the backend's sample period. */
 const SAMPLE_DAYS = 90;
 
-/** How the scope reads after "tasks". */
+/** How the scope reads after "work items". */
 const SCOPE = { tag: 'tagged', type: 'of type', component: 'in component', request_type: 'of request type' } as const;
 
 export function App() {
@@ -58,7 +58,7 @@ export function App() {
   // Until a tag's results arrive, nothing is shown in their place.
   const snapshot = groupId ? (detail?.snapshot ?? null) : projectSnapshot;
   const selected = data?.groups?.groups.find((group) => group.id === groupId) ?? null;
-  const scope = selected ? `${SCOPE[selected.kind]} "${selected.name}"` : 'all tasks';
+  const scope = selected ? `${SCOPE[selected.kind]} "${selected.name}"` : 'all work items';
   // Placeholders only for waits long enough to notice; figures already shown stay readable while they refresh.
   const firstLoad = useDelayed(loading && !data && !error);
   const updating = useDelayed(loading && data !== null, 400);
@@ -83,7 +83,7 @@ export function App() {
       <header className="app-header">
         <div className="app-title">
           <h1>Plaudit</h1>
-          <p className="muted">Observed workflow history, before any technology is modeled.</p>
+          <p className="muted">Test a technology on your real workflow before you buy it.</p>
         </div>
         <div className="header-actions">
           {projectSnapshot && <AskAnalyst projectKey={projectSnapshot.projectKey} tag={selected?.name ?? null} onError={setActionError} />}
@@ -155,8 +155,8 @@ export function App() {
         <section className="empty">
           <h2>No history imported for {project!.name}</h2>
           <p>
-            Plaudit reads issue status changes, assignments, and timestamps to describe how work actually moves. It counts
-            comments and logged work without storing their text, does not read descriptions, and never changes issues.
+            Plaudit reads status changes and timestamps to measure how work moves. It never stores comment text or
+            descriptions, and never changes Jira.
           </p>
           <p className="muted">
             {canAdminister
@@ -167,9 +167,8 @@ export function App() {
             <div className="empty-sample">
               <h3>No history on this site yet?</h3>
               <p className="muted">
-                Jira cannot backdate status changes, so a new site has nothing to measure. Load {SAMPLE_DAYS} days of sample history
-                from an invented client services desk to try every feature now. It is labelled as sample everywhere, is never written to Jira,
-                and is replaced when you import.
+                Load {SAMPLE_DAYS} days of sample history from an invented client services desk to try every feature. It is labelled
+                everywhere, never written to Jira, and replaced when you import.
               </p>
               <div className="actions">
                 <Button onClick={() => void loadSample()}>Load sample history</Button>
@@ -180,18 +179,15 @@ export function App() {
       )}
 
       {projectSnapshot?.sample && (
-        <SectionMessage appearance="discovery" title="You are looking at sample history">
-          <p>
-            Every figure here comes from an invented client services desk that Plaudit generated, not from {project?.name ?? 'this project'}'s
-            Jira. Import history above to replace it with real history.
-          </p>
+        <SectionMessage appearance="discovery" title="Sample history">
+          <p>Figures come from an invented client services desk, not {project?.name ?? 'this project'}. Import history to use your own.</p>
         </SectionMessage>
       )}
 
       {groupError && (
         <SectionMessage appearance="error" title="That tag could not be shown">
           <p>{groupError}</p>
-          <Button onClick={() => setGroupId(null)}>Show all tasks</Button>
+          <Button onClick={() => setGroupId(null)}>Show all work items</Button>
         </SectionMessage>
       )}
       {projectSnapshot && !groupError && (
@@ -206,7 +202,7 @@ export function App() {
               <div className="tab-body">
                 {!snapshot ? (
                   groupLoading && (
-                    <LoadingRegion label={`Loading tasks ${scope}`}>
+                    <LoadingRegion label={`Loading work items ${scope}`}>
                       <OverviewSkeleton />
                     </LoadingRegion>
                   )
@@ -215,7 +211,6 @@ export function App() {
                 <OverviewPage
                   snapshot={snapshot}
                   job={job}
-                  monitoring={data!.monitoring}
                   scope={selected ? scope : null}
                   readiness={projectSnapshot?.readiness}
                   canAdminister={canAdminister}
@@ -233,7 +228,7 @@ export function App() {
                     <LifecyclePage snapshot={snapshot} groupId={groupId} scope={scope} groups={data?.groups ?? null} onPick={setGroupId} />
                   </div>
                 ) : (
-                  groupLoading && <TabLoading label={`Loading tasks ${scope}`} />
+                  groupLoading && <TabLoading label={`Loading work items ${scope}`} />
                 )}
               </div>
             </TabPanel>

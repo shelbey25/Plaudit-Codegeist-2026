@@ -8,7 +8,7 @@ import { formatDateTime } from '../../utils/format';
 export function DraftsCard({ drafts, setup, onReview, onDelete }: { drafts: TechnologyDraft[]; setup: SimulationSetup; onReview: (draft: TechnologyDraft) => void; onDelete: (draft: TechnologyDraft) => void }) {
   const activity = (id: string | null) => setup.states.find((s) => s.id === id)?.name ?? 'Unknown activity';
   return (
-    <Card title="Drafts from Plaudit Analyst" subtitle="Drafted by the AI agent from a description. Check each AI estimate before running. A draft moves to Simulations once it runs.">
+    <Card title="Drafts from Plaudit Analyst" subtitle="Drafted in Rovo. Check each AI estimate before running.">
       <DataTable
         label="Drafts from Plaudit Analyst"
         rows={drafts}

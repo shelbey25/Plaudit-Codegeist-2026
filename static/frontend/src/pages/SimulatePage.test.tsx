@@ -193,12 +193,12 @@ describe('Simulate tab', () => {
     expect(within(table).queryByText(/-0\b|-\$0|\d s$/)).toBeNull();
     // Rounds to nothing, and it only moves when the team is overloaded, so it is left out and said to be.
     expect(within(table).queryByText('Average cases waiting for a person')).toBeNull();
-    expect(screen.getByText('Unchanged with the technology, so not listed: average cases waiting for a person.')).toBeTruthy();
+    expect(screen.getByText('Unchanged, so not listed: average cases waiting for a person.')).toBeTruthy();
     // Restated inputs and a money figure that ignores the savings counted are not shown at all.
     expect(within(table).queryByText('Technology failures')).toBeNull();
     expect(within(table).queryByText('Operating cost a month')).toBeNull();
     expect(screen.getByText(/at least 80% of the freed time becomes savings, for example by not hiring\. You counted 0%/)).toBeTruthy();
-    expect(screen.getByText(/not a calibrated probability/)).toBeTruthy();
+    expect(screen.getByText('simulated')).toBeTruthy();
     await back();
     await open('Money, per month');
     expect(screen.getByText('Does not pay back')).toBeTruthy();
@@ -284,7 +284,7 @@ describe('checks on a result', () => {
     expect(within(median).getByText('+15%')).toBeTruthy();
     const target = within(table).getByText('Resolved within target').closest('tr')!;
     expect(within(target).getByText('-8 pts')).toBeTruthy();
-    expect(screen.getByText(/first 60 days only, then run over the following 30 days/)).toBeTruthy();
+    expect(screen.getByText('Built from the first 60 days, then compared with the next 30.')).toBeTruthy();
   });
 
   it('says why the check is missing', async () => {
@@ -374,7 +374,7 @@ describe('drafts from the agent', () => {
     respond({ getSimulationSetup: setup, listSimulations: [run('completed')], getSimulation: estimated, startSimulation: run('queued') });
     draw();
     await userEvent.click(await screen.findByRole('button', { name: 'Triage pilot' }));
-    expect(await screen.findByText('Some inputs are AI estimates')).toBeTruthy();
+    expect(await screen.findByText(/unchanged AI estimates?$/)).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Change inputs and run again' }));
     expect(screen.getAllByText('AI estimate')).toHaveLength(1);
     await userEvent.click(screen.getByRole('button', { name: 'Review inputs' }));
@@ -402,8 +402,11 @@ describe('comparing simulations', () => {
     expect(within(handles).getByText('60%')).toBeTruthy();
     expect(within(handles).getByText('90%')).toBeTruthy();
     expect(within(handles).getByText('Changed')).toBeTruthy();
-    expect(within(within(inputs).getByText('Technology').closest('tr')!).getByText('Same')).toBeTruthy();
-    expect(screen.getByText('1 input differs, marked Changed.')).toBeTruthy();
+    // Only what differs, until asked for the rest.
+    expect(within(inputs).queryByText('Technology')).toBeNull();
+    expect(screen.getByText('1 input differs.')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Show all inputs' }));
+    expect(within(within(screen.getByRole('table', { name: 'Inputs of Cautious and Bold' })).getByText('Technology').closest('tr')!).getByText('Same')).toBeTruthy();
     const outcomes = screen.getByRole('table', { name: 'Outcomes of Cautious and Bold' });
     const net = within(outcomes).getByText('Annual net benefit').closest('tr')!;
     expect(within(net).getByText('+$25,240')).toBeTruthy();
@@ -424,10 +427,10 @@ describe('sensitivity with no savings counted', () => {
     respond({ getSimulationSetup: setup, listSimulations: [run('completed')], getSimulation: run('completed', { results: { ...results!, sensitivity } }) });
     draw();
     await userEvent.click(await screen.findByRole('button', { name: 'Triage pilot' }));
-    expect(await screen.findByRole('button', { name: /^What the result depends on No freed time is counted as savings/ })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /^What the result depends on How each input changes resolution time\. No savings were counted\./ })).toBeTruthy();
     await open('What the result depends on');
     const card = screen.getByRole('region', { name: 'What the result depends on' });
-    expect(within(card).getByText(/money is the technology's cost whatever the inputs, and only resolution time is shown/)).toBeTruthy();
+    expect(within(card).getByText(/No savings were counted, so only resolution time is shown/)).toBeTruthy();
     // Each input says how time moves, never that money cannot turn positive.
     // Beside the input, and again under its chart.
     expect(within(card).getAllByText('Median resolution goes from 18 h to 16 h as it goes from 50% to 100%.')).toHaveLength(2);
@@ -646,7 +649,7 @@ describe('how sure the results are, and what else they touch', () => {
     draw();
     await userEvent.click(await screen.findByRole('button', { name: 'Triage pilot' }));
     // Its one line is about time: a money interval can be tiny without the decision being certain.
-    expect(await screen.findByRole('button', { name: 'How sure these results are Medium data confidence, a heuristic. Median resolution changes by -2.4 h (95% interval -2.5 h to -2.2 h).' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'How sure these results are Medium data confidence. Median resolution -2.4 h (95% interval -2.5 h to -2.2 h).' })).toBeTruthy();
     await open('How sure these results are');
     const card = screen.getByRole('region', { name: 'How sure these results are' });
     const table = within(card).getByRole('table', { name: 'Precision of each change' });
@@ -657,9 +660,13 @@ describe('how sure the results are, and what else they touch', () => {
     await userEvent.click(within(card).getByRole('button', { name: 'Variance and standard error' }));
     expect(within(table).getByText('96.04 h²')).toBeTruthy();
     expect(within(table).getByText('231')).toBeTruthy();
-    expect(within(card).getByText(/between 0% and 4% \(95% Wilson interval\)/)).toBeTruthy();
+    expect(within(card).getByText('0% to 4% (95% interval)')).toBeTruthy();
     expect(within(card).getByText('Medium')).toBeTruthy();
-    expect(within(card).getByText(/It is not a probability/, { selector: 'p' })).toBeTruthy();
+    expect(within(card).getByText('A heuristic rating, not a probability.')).toBeTruthy();
+    // The method is there for anyone who checks.
+    expect(within(card).queryByText(/Wilson/)).toBeNull();
+    await userEvent.click(within(card).getByRole('button', { name: 'How this was calculated' }));
+    expect(within(card).getByText(/Wilson intervals/)).toBeTruthy();
   });
 
   it('lists what it might interfere with, by role and by waiting work', async () => {
@@ -679,7 +686,7 @@ describe('how sure the results are, and what else they touch', () => {
     expect(within(untouched).getByText('30%')).toBeTruthy();
     const waiting = within(card).getByRole('table', { name: 'Work that waits on other work' });
     expect(within(waiting).getByText('2.5 d to 1.7 d')).toBeTruthy();
-    expect(within(card).getByText(/437 hours a month waiting on other work without the technology, and 414 with it/)).toBeTruthy();
+    expect(within(card).getByText('Waiting on other work: 437 hours a month before, 414 after.')).toBeTruthy();
   });
 
   it('leaves both out for runs saved before them', async () => {
@@ -743,7 +750,7 @@ describe('describe it', () => {
     draw();
     const box = await screen.findByLabelText('What it does');
     await userEvent.type(box, 'A long description of a bot.');
-    await userEvent.click(screen.getByLabelText(/Also read Confluence pages/));
+    await userEvent.click(screen.getByLabelText(/Also read linked Confluence pages/));
     await userEvent.click(screen.getByRole('button', { name: 'Fill in with AI' }));
     expect(await screen.findByText('The AI took too long. Try a shorter description.')).toBeTruthy();
     expect((box as HTMLTextAreaElement).value).toBe('A long description of a bot.');

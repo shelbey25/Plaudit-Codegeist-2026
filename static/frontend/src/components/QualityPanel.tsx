@@ -8,7 +8,7 @@ const APPEARANCE = { critical: 'removed', warning: 'moved', info: 'default' } as
 
 export function QualityPanel({ quality }: { quality: ObservationSnapshot['quality'] }) {
   return (
-    <Card title="Data quality" subtitle="What limits the conclusions you can draw from this history. Thresholds are heuristics, not statistical tests.">
+    <Card title="Data quality" subtitle="Heuristic checks, not statistical tests.">
       {quality.warnings.length === 0 ? (
         <p className="muted">No problems were detected.</p>
       ) : (

@@ -10,7 +10,7 @@ export function DeleteDataDialog({ open, busy, projectName, onCancel, onConfirm 
             <ModalTitle appearance="danger">Delete Plaudit data</ModalTitle>
           </ModalHeader>
           <ModalBody>
-            <p>This removes everything Plaudit has stored for {projectName}: imported cases, events, and observations. Jira issues are not affected. You can import again at any time.</p>
+            <p>This removes everything Plaudit has stored for {projectName}, including simulations. Nothing in Jira changes, and you can import again at any time.</p>
           </ModalBody>
           <ModalFooter>
             <Button appearance="subtle" onClick={onCancel}>Keep data</Button>

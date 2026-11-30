@@ -37,13 +37,13 @@ export function OverviewSummary({
       <div className="summary-head">
         <h2 id="summary-title" className="summary-kicker">Summary</h2>
         <p className="summary-meta muted">
-          {formatDate(snapshot.window.from)} to {formatDate(snapshot.window.to)}, {formatCount(t.cases)} issues, {formatCount(t.transitions)} status changes. Synced {formatDateTime(snapshot.generatedAt)}.
+          {formatDate(snapshot.window.from)} to {formatDate(snapshot.window.to)} · {formatCount(t.cases)} work items · Synced {formatDateTime(snapshot.generatedAt)}
         </p>
       </div>
       {scope && (
         <p className="summary-scope">
           <strong>Showing only </strong>
-          <span>{`Tasks ${scope}`}</span>
+          <span>{`Work items ${scope}`}</span>
         </p>
       )}
       <p className="summary-headline">{headline(snapshot)}</p>
@@ -73,7 +73,7 @@ export function OverviewSummary({
               {readiness && (
                 <span className="summary-ready">
                   <Lozenge appearance="success">Ready to simulate</Lozenge>
-                  <span className="muted">{formatCount(readiness.measuredVisits)} steps timed from start to finish.</span>
+                  <span className="muted">{formatCount(readiness.measuredVisits)} timed steps</span>
                 </span>
               )}
               {runs === null ? (
@@ -96,7 +96,7 @@ export function OverviewSummary({
 
 function simulationsText(runs: SimulationSummary[] | 'error'): string {
   if (runs === 'error') return 'Saved simulations are on the Simulate tab.';
-  if (runs.length === 0) return 'No simulations yet. A simulation tests a technology against this workflow before you pay for a pilot.';
+  if (runs.length === 0) return 'No simulations yet.';
   const latest = runs.find((r) => r.status === 'completed');
   return `${formatCount(runs.length)} ${runs.length === 1 ? 'simulation' : 'simulations'} saved.${latest ? ` Latest finished, "${latest.name}": ${latest.headline ?? 'see the Simulate tab'}.` : ''}`;
 }

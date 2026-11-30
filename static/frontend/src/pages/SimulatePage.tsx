@@ -95,7 +95,7 @@ export function SimulatePage({
 
   return (
     <div className={view.kind === 'list' ? 'stack sim-list' : 'stack'}>
-      {filtered && <p className="muted">Simulations always cover all tasks in the project, whichever tag is selected above.</p>}
+      {filtered && <p className="muted">Simulations cover the whole project, whatever the filter.</p>}
       {error && <SectionMessage appearance="error" title="Simulation is not available"><p>{error}</p></SectionMessage>}
       {setup?.readiness && !setup.readiness.ready && (
         <SectionMessage appearance="warning" title="Not enough history to simulate yet">
@@ -127,7 +127,7 @@ export function SimulatePage({
       {view.kind === 'list' && (!runs || runs.length > 0) && (
         <Card
           title="Your simulations"
-          subtitle="Each one runs this workflow twice, with and without the technology. Open one to see its answer."
+          subtitle="Each runs your workflow with and without the technology."
           action={finished >= 2 ? <Button onClick={() => setView({ kind: 'compare' })}>Compare</Button> : undefined}
         >
           {!runs && !error && <RunsLoading />}
@@ -219,6 +219,7 @@ export function SimulatePage({
         <RunView
           projectId={projectId}
           runId={view.id}
+          sampleNow={setup?.sample ?? false}
           canAdminister={canAdminister}
           onBack={() => {
             void refresh();
@@ -240,7 +241,7 @@ export function SimulatePage({
   );
 }
 
-function RunView({ projectId, runId, canAdminister, onBack, onEdit, onDeleted }: { projectId: string; runId: string; canAdminister: boolean; onBack: () => void; onEdit: (run: SimulationRunView) => void; onDeleted: () => void }) {
+function RunView({ projectId, runId, sampleNow, canAdminister, onBack, onEdit, onDeleted }: { projectId: string; runId: string; sampleNow: boolean; canAdminister: boolean; onBack: () => void; onEdit: (run: SimulationRunView) => void; onDeleted: () => void }) {
   const [run, setRun] = useState<SimulationRunView | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -283,9 +284,10 @@ function RunView({ projectId, runId, canAdminister, onBack, onEdit, onDeleted }:
       {run && active && <RunProgress run={run} />}
       {run?.status === 'failed' && <SectionMessage appearance="error" title="The simulation failed"><p>{run.error ?? 'No reason was recorded.'}</p></SectionMessage>}
       {run?.status === 'cancelled' && <SectionMessage appearance="information" title="The simulation was cancelled"><p>Change the inputs and run it again to see results.</p></SectionMessage>}
-      {run?.sampleHistory && (
+      {/* The page already says when everything is sample; this matters once real history replaces it. */}
+      {run?.sampleHistory && !sampleNow && (
         <SectionMessage appearance="discovery" title="Run on sample history">
-          <p>This simulation used the invented client services desk Plaudit generated, so its results say nothing about this project. Import history and run it again for real figures.</p>
+          <p>Its results say nothing about this project. Run it again on your history.</p>
         </SectionMessage>
       )}
       {run?.status === 'completed' && run.results && <SimulationResults run={run} />}

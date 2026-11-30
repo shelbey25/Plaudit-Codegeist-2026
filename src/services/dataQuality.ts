@@ -41,7 +41,7 @@ export function assessQuality(input: QualityInput): { warnings: QualityWarning[]
 
   const total = bundles.length;
   if (total === 0) {
-    add('NO_CASES', 'critical', 'No issues matched this window, so there is nothing to observe.');
+    add('NO_CASES', 'critical', 'No work items matched this period, so there is nothing to observe.');
   }
 
   const retrieved = job.importedCases + job.skippedCases;
@@ -51,17 +51,17 @@ export function assessQuality(input: QualityInput): { warnings: QualityWarning[]
       add(
         'APP_VISIBILITY_GAP',
         gap > t.visibilityGapCritical ? 'critical' : 'warning',
-        'Plaudit imported fewer issues than you can see. Issue security or project roles may hide some from the app.',
+        'Plaudit imported fewer work items than you can see. Security levels or project roles may hide some from the app.',
         job.expectedCases - retrieved,
         job.expectedCases,
       );
     }
   }
   if (job.truncated) {
-    add('TRUNCATED', 'critical', 'The import reached its size limit, so the newest issues in the window are missing. Use a shorter window.', retrieved, job.expectedCases);
+    add('TRUNCATED', 'critical', 'The import reached its size limit, so the newest work items are missing. Import a shorter period.', retrieved, job.expectedCases);
   }
   if (job.skippedCases > 0) {
-    add('SKIPPED_CASES', 'warning', 'Some issues were skipped because Jira did not return a creation time or status.', job.skippedCases, retrieved);
+    add('SKIPPED_CASES', 'warning', 'Some work items were skipped because Jira returned no creation time or status.', job.skippedCases, retrieved);
   }
   if (job.droppedChanges > 0) {
     add('DROPPED_CHANGES', 'warning', 'Some changelog entries were ignored because they had no usable time or destination.', job.droppedChanges);
@@ -69,22 +69,22 @@ export function assessQuality(input: QualityInput): { warnings: QualityWarning[]
 
   if (total > 0) {
     if (input.completedCases < t.minCompletedCases) {
-      add('SMALL_SAMPLE', 'warning', `Fewer than ${t.minCompletedCases} issues were completed in this window. Duration statistics may not be representative.`, input.completedCases, t.minCompletedCases);
+      add('SMALL_SAMPLE', 'warning', `Fewer than ${t.minCompletedCases} work items were completed in this period, so durations may not be representative.`, input.completedCases, t.minCompletedCases);
     }
     const windowMs = input.windowTo - input.windowFrom;
     if (input.earliestEvent !== null && input.earliestEvent - input.windowFrom > windowMs * t.lateStartShare) {
       add('LATE_START', 'warning', 'The first recorded activity is well after the start of the window, so coverage is shorter than requested.');
     }
     if (input.openAtWindowEnd > input.observedCases * t.censoredShare) {
-      add('RIGHT_CENSORED', 'warning', 'Many issues are still open. Their durations are unknown and are left out, which makes typical durations look shorter than they are.', input.openAtWindowEnd, input.observedCases);
+      add('RIGHT_CENSORED', 'warning', 'Many work items are still open. Their durations are unknown and left out, so typical durations look shorter than they are.', input.openAtWindowEnd, input.observedCases);
     }
     if (input.casesWithoutTransitions > 0) {
-      add('NO_TRANSITIONS', 'info', 'Some issues have no recorded status change.', input.casesWithoutTransitions, total);
+      add('NO_TRANSITIONS', 'info', 'Some work items have no recorded status change.', input.casesWithoutTransitions, total);
     }
     flagged('discontinuous_history', 'DISCONTINUOUS_HISTORY', 'warning', 'Some status histories skip a step. The affected durations are left out.');
-    flagged('current_state_mismatch', 'STATE_MISMATCH', 'warning', 'For some issues the last recorded status change does not match the current status.');
-    flagged('event_before_creation', 'EVENT_BEFORE_CREATION', 'warning', 'Some changes are dated before the issue was created. The affected durations are left out.');
-    flagged('moved_between_projects', 'MOVED_CASES', 'info', 'Some issues were moved from another project and carry part of its history.');
+    flagged('current_state_mismatch', 'STATE_MISMATCH', 'warning', 'For some work items the last recorded status change does not match the current status.');
+    flagged('event_before_creation', 'EVENT_BEFORE_CREATION', 'warning', 'Some changes are dated before the work item was created. Those durations are left out.');
+    flagged('moved_between_projects', 'MOVED_CASES', 'info', 'Some work items were moved from another project and carry part of its history.');
     flagged('unknown_state_category', 'UNKNOWN_CATEGORY', 'info', 'Some statuses no longer exist in the project, so whether they count as open or done is unknown.');
 
     const instant = input.reliableVisitSeconds.filter((seconds) => seconds < t.instantVisitSeconds).length;
@@ -100,11 +100,11 @@ export function assessQuality(input: QualityInput): { warnings: QualityWarning[]
     countMissing('Recorded effort (time tracking)', (b) => b.case.recordedEffortSeconds === null),
     countMissing('Priority', (b) => b.case.priority === null),
     countMissing('Assignee', (b) => b.case.assigneeId === null),
-    countMissingAmong('Resolution date on completed issues', (b) => b.case.currentState.category === 'done', (b) => b.case.resolvedAt === null),
+    countMissingAmong('Resolution date on finished work items', (b) => b.case.currentState.category === 'done', (b) => b.case.resolvedAt === null),
   ];
   const effort = missing[0]!;
   if (total > 0 && effort.missing === effort.total) {
-    add('NO_LABOR_MEASUREMENTS', 'info', 'No issue has recorded effort. Durations here are elapsed calendar time, and labor time will have to be entered as an assumption.', effort.missing, effort.total);
+    add('NO_LABOR_MEASUREMENTS', 'info', 'No work item has logged time. Durations are calendar time, so hands-on time is assumed.', effort.missing, effort.total);
   }
 
   const rank = { critical: 0, warning: 1, info: 2 };

@@ -59,7 +59,7 @@ const lifecycles = (extra: Partial<LifecyclePage> = {}): LifecyclePage => ({
 });
 const noGroups = { kind: 'tag', groups: [], total: 0, omitted: 0, ungrouped: 0, paths: null };
 const pickTag = async () => {
-  await userEvent.click(await screen.findByLabelText('Show tasks with'));
+  await userEvent.click(await screen.findByLabelText('Filter'));
   await userEvent.click(await screen.findByText('booking-client'));
 };
 
@@ -92,7 +92,7 @@ describe('before any import', () => {
     respond({ getOverview: overview({ importJob: null, snapshot: null }), beginImport: job({ status: 'queued', phase: 'queued' }) });
     render(<App />);
     expect(await screen.findByText(/No history imported for Support/)).toBeTruthy();
-    expect(screen.getByText(/does not read descriptions, and never changes issues/)).toBeTruthy();
+    expect(screen.getByText(/never changes Jira/)).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Import history' }));
     expect(calls('beginImport')).toEqual([{ projectId: '10042', days: 90 }]);
     expect(await screen.findByText('Waiting to start')).toBeTruthy();
@@ -114,14 +114,15 @@ describe('observations', () => {
     for (const text of ['3,456', '1.5 h', '88 of 91 days', 'Plaudit imported fewer issues than you can see.']) {
       expect((await screen.findAllByText(text, { exact: false })).length).toBeGreaterThan(0);
     }
-    expect(screen.getByText(/This is not labor time/)).toBeTruthy();
-    expect(screen.getByText(/Live monitoring is not enabled/)).toBeTruthy();
+    expect(screen.getByText(/including nights, weekends, and waiting/)).toBeTruthy();
+    // A limit of this version is not a figure, so it is not listed as one.
+    expect(screen.queryByText(/Live monitoring is not enabled/)).toBeNull();
   });
 
   it('says cycle time is unknown instead of showing zero', async () => {
     respond({ getOverview: overview({ snapshot: { ...snapshot, cycleTimeSeconds: null } }) });
     render(<App />);
-    expect(await screen.findByText(/^No issue was finished in this period/)).toBeTruthy();
+    expect(await screen.findByText(/^No work item was finished in this period/)).toBeTruthy();
     // The summary says it once; no tile repeats it.
     expect(screen.queryByRole('group', { name: 'Time to finish' })).toBeNull();
   });
@@ -189,7 +190,7 @@ describe('import status', () => {
         },
       });
       render(<App />);
-      expect(await screen.findByText(/300 of about 1,234 issues/)).toBeTruthy();
+      expect(await screen.findByText(/300 of about 1,234 work items/)).toBeTruthy();
       await act(() => vi.advanceTimersByTimeAsync(2500));
       expect(await screen.findByText('3,456')).toBeTruthy();
     } finally {
@@ -199,7 +200,7 @@ describe('import status', () => {
 
   it.each([
     ['failed', job({ status: 'failed', error: { code: 'PROJECT_ACCESS_DENIED', message: 'Jira denied access.' } }), /Jira denied access/],
-    ['cancelled', job({ status: 'cancelled', importedCases: 100 }), /100 issues had been read/],
+    ['cancelled', job({ status: 'cancelled', importedCases: 100 }), /100 work items had been read/],
     ['stalled', job({ status: 'running', stalled: true }), /stopped making progress/],
     ['rate limited', job({ status: 'running', phase: 'fetching', waitingUntil: '2026-11-25T12:10:00.000Z' }), /Jira is limiting requests/],
   ])('explains a %s import', async (_name, importJob, text) => {
@@ -294,21 +295,21 @@ describe('Rovo', () => {
 describe('tags', () => {
   const tagged = { getOverview: overview(), getGroup: { group: BOOKING, snapshot: bookingSnapshot }, getLifecycles: lifecycles(), getRecentTransitions: [], getLifecycleGroups: noGroups };
 
-  it('shows only tasks with the chosen tag, and says so', async () => {
+  it('shows only work items with the chosen tag, and says so', async () => {
     respond(tagged);
     render(<App />);
     await pickTag();
     expect(await screen.findByText('777')).toBeTruthy();
     expect(screen.queryByText('3,456')).toBeNull();
-    expect(screen.getByText('Tasks tagged "booking-client"')).toBeTruthy();
+    expect(screen.getByText('Work items tagged "booking-client"')).toBeTruthy();
     expect(calls('getGroup')).toEqual([{ projectId: '10042', groupId: BOOKING.id }]);
   });
 
-  it('returns to all tasks', async () => {
+  it('returns to all work items', async () => {
     respond(tagged);
     render(<App />);
     await pickTag();
-    await userEvent.click(await screen.findByRole('button', { name: 'Show all tasks' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Clear filter' }));
     expect(await screen.findByText('3,456')).toBeTruthy();
   });
 
@@ -329,27 +330,27 @@ describe('tags', () => {
     await userEvent.click(await screen.findByRole('tab', { name: 'Lifecycles' }));
     await userEvent.click(await screen.findByRole('button', { name: 'What slows work down' }));
     const card = screen.getByRole('region', { name: 'What slows work down' });
-    expect(await within(card).findByText(/For 80 finished tasks/)).toBeTruthy();
+    expect(await within(card).findByText(/^80 finished work items/)).toBeTruthy();
     // The answer first, from the costliest detour.
-    expect(within(card).getByText('75% of finished tasks take the usual route and finish in a median of 1.5 h. The costliest detour is Waiting for customer: 20% of tasks go through it, and they take 6 times as long.')).toBeTruthy();
+    expect(within(card).getByText('75% of finished work takes the usual route, a median of 1.5 h. The costliest detour is Waiting for customer: 20% go through it and take 6 times as long.')).toBeTruthy();
     const table = within(card).getByRole('table', { name: 'Detours from the usual route' });
     const reopened = within(table).getByText('Reopened after Resolved').closest('tr')!;
     expect(within(reopened).getByText('8% (6)')).toBeTruthy();
     expect(within(reopened).getByText('20% longer')).toBeTruthy();
-    expect(within(card).getByText('3 rarer detours, each taken by fewer than 5 tasks, are not shown.')).toBeTruthy();
+    expect(within(card).getByText('3 rarer detours (under 5 work items each) not shown.')).toBeTruthy();
     expect(calls('getLifecycles').at(-1)).toEqual({ projectId: '10042', offset: 0, limit: 0, groupId: BOOKING.id });
     // The list of each task's lifecycle is gone: the figures above say what it showed.
     expect(screen.queryByText('SUP-9')).toBeNull();
   });
 
-  it('shows what slows all tasks down too', async () => {
+  it('shows what slows all work down too', async () => {
     respond(tagged);
     render(<App />);
     await userEvent.click(await screen.findByRole('tab', { name: 'Lifecycles' }));
-    // It leads the tab, closed, and fetches nothing until it opens; then it is for all tasks.
+    // It leads the tab, closed, and fetches nothing until it opens; then it is for all work items.
     const toggle = await screen.findByRole('button', { name: 'What slows work down' });
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.getByText('Where tasks leave the usual route, and how much longer they take.')).toBeTruthy();
+    expect(screen.getByText('Where work leaves the usual route, and what it costs.')).toBeTruthy();
     expect(calls('getLifecycles')).toEqual([]);
     await userEvent.click(toggle);
     await waitFor(() => expect(calls('getLifecycles')).toEqual([{ projectId: '10042', offset: 0, limit: 0 }]));
@@ -377,7 +378,7 @@ describe('tags', () => {
   it('asks for a new import when the stored one predates tags', async () => {
     respond({ getOverview: overview({ groups: null }) });
     render(<App />);
-    expect(await screen.findByText(/Import again to look at tasks by tag/)).toBeTruthy();
+    expect(await screen.findByText('Import again to filter by tag.')).toBeTruthy();
   });
 
   it('explains a tag that has gone, with a way back', async () => {
@@ -385,7 +386,7 @@ describe('tags', () => {
     render(<App />);
     await pickTag();
     expect(await screen.findByText('That tag is not in the latest import.')).toBeTruthy();
-    await userEvent.click(screen.getAllByRole('button', { name: 'Show all tasks' })[0]!);
+    await userEvent.click(screen.getAllByRole('button', { name: 'Show all work items' })[0]!);
     expect(await screen.findByText('3,456')).toBeTruthy();
   });
 
@@ -406,7 +407,7 @@ describe('summary and sample history', () => {
   it('leads with the answer, then offers to create a simulation', async () => {
     respond({ getOverview: overview({ snapshot: ready }), listSimulations: [], getSimulationSetup: { ok: false, error: { code: 'NOT_FOUND', message: 'Import again.' } } });
     render(<App />);
-    expect(await screen.findByText(/^Half of the issues finished in this period took 1.5 hours or less/)).toBeTruthy();
+    expect(await screen.findByText(/^Half of finished work items took 1.5 hours or less/)).toBeTruthy();
     const summary = screen.getByRole('region', { name: 'Summary' });
     expect(within(summary).getByText('Where time goes')).toBeTruthy();
     expect(within(summary).getByText('Ready to simulate')).toBeTruthy();
@@ -464,8 +465,8 @@ describe('summary and sample history', () => {
   it('says plainly when the figures are sample history', async () => {
     respond({ getOverview: overview({ snapshot: { ...ready, sample: true } }) });
     render(<App />);
-    expect(await screen.findByText('You are looking at sample history')).toBeTruthy();
-    expect(screen.getByText("Sample history Plaudit generated, not this project's Jira")).toBeTruthy();
+    expect(await screen.findByText('Sample history')).toBeTruthy();
+    expect(screen.getByText("Sample, not this project's Jira")).toBeTruthy();
   });
 
   it('keeps detail closed until asked, but shows data problems without being asked', async () => {
@@ -507,7 +508,7 @@ describe('loading', () => {
     render(<App />);
     await pickTag();
     expect(screen.getByRole('tab', { name: 'Overview' })).toBeTruthy();
-    expect(await screen.findByText('Loading tasks tagged "booking-client"')).toBeTruthy();
+    expect(await screen.findByText('Loading work items tagged "booking-client"')).toBeTruthy();
     expect(screen.queryByText('3,456')).toBeNull();
     await act(async () => finish({ group: BOOKING, snapshot: bookingSnapshot }));
     expect(await screen.findByText('777')).toBeTruthy();
@@ -570,16 +571,16 @@ describe('lifecycles by group', () => {
     expect(screen.queryByLabelText('Work type')).toBeNull();
     await userEvent.click(toggle);
     const section = screen.getByRole('region', { name: 'Common lifecycles' });
-    expect(within(section).getByRole('group', { name: 'Group tasks by' })).toBeTruthy();
+    expect(within(section).getByRole('group', { name: 'Group by' })).toBeTruthy();
     expect(within(section).queryByLabelText('No grouping')).toBeNull();
     expect(await within(section).findByRole('heading', { level: 3, name: 'booking-client' })).toBeTruthy();
     expect(within(section).getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['booking-client', 'onboarding']);
     // Each group in full, with no arrow of its own.
     expect(within(section).queryByRole('button', { name: 'booking-client' })).toBeNull();
-    expect(within(section).getByText('124 tasks, 122 finished, 2% reopened')).toBeTruthy();
+    expect(within(section).getByText('124 work items, 122 finished, 2% reopened')).toBeTruthy();
     expect(within(section).getByText('median, 1 in 10 over 30 h')).toBeTruthy();
-    expect(within(section).getByText(': 16% of finished tasks, 4.1 times as long')).toBeTruthy();
-    expect(within(section).getByText(/1,070 of 1,234 tasks have no tag/)).toBeTruthy();
+    expect(within(section).getByText(': 16% of finished, 4.1 times as long')).toBeTruthy();
+    expect(within(section).getByText(/1,070 of 1,234 work items have no tag/)).toBeTruthy();
     expect(calls('getLifecycleGroups')).toEqual([{ projectId: '10042', kind: 'tag' }]);
   });
 
@@ -595,8 +596,8 @@ describe('lifecycles by group', () => {
     await userEvent.click(screen.getByLabelText('Tag'));
     await screen.findByRole('heading', { level: 3, name: 'booking-client' });
     respond({ ...withGroups, getGroup: { group: BOOKING, snapshot: bookingSnapshot } });
-    await userEvent.click(screen.getAllByRole('button', { name: 'Show only these tasks on every tab' })[0]!);
-    expect(await screen.findByText('Tasks tagged "booking-client"')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Filter to booking-client' }));
+    expect(await screen.findByText('Work items tagged "booking-client"')).toBeTruthy();
   });
 });
 
@@ -617,7 +618,7 @@ describe('the header and its choices', () => {
     expect(within(actions as HTMLElement).getAllByRole('button').map((b) => b.textContent)).toEqual(['Ask Plaudit Analyst', 'Import again', 'Delete Plaudit data']);
     expect(document.querySelector('.app-footer')).toBeNull();
     const bar = screen.getByRole('group', { name: 'What Plaudit shows' });
-    expect([...bar.querySelectorAll('label.scope-label')].map((l) => l.textContent)).toEqual(['Project', 'Period to import', 'Show tasks with']);
+    expect([...bar.querySelectorAll('label.scope-label')].map((l) => l.textContent)).toEqual(['Project', 'Period to import', 'Filter']);
     expect(within(bar).getByLabelText('Project')).toBeTruthy();
   });
 

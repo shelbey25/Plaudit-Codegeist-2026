@@ -45,7 +45,7 @@ export function WeeklyFlowCard({ weekly }: { weekly: WeeklyFlow[] }) {
   return (
     <ChartCard
       title="Created and completed"
-      subtitle={`Issues per week, weeks start Monday UTC.${hidden > 0 ? ' Partial weeks appear only in the table.' : ''}`}
+      subtitle={`Work items per week, from Monday UTC.${hidden > 0 ? ' Partial weeks are in the table only.' : ''}`}
       table={{
         columns: ['Week of', 'Created', 'Completed', 'Open at end', 'Coverage'],
         rows: weekly.map((w) => [formatWeek(w.weekStart), w.arrivals, w.completions, w.openAtEnd, w.partial ? 'Partial' : 'Full']),
@@ -69,12 +69,12 @@ export function WeeklyFlowCard({ weekly }: { weekly: WeeklyFlow[] }) {
 }
 
 export function BacklogCard({ weekly }: { weekly: WeeklyFlow[] }) {
-  const data = weekly.map((week) => ({ label: formatWeek(week.weekStart), 'Open issues': week.openAtEnd }));
+  const data = weekly.map((week) => ({ label: formatWeek(week.weekStart), 'Open work items': week.openAtEnd }));
   return (
     <ChartCard
       title="Open backlog"
-      subtitle="Issues not in a done status at the end of each week."
-      table={{ columns: ['Week of', 'Open issues'], rows: weekly.map((w) => [formatWeek(w.weekStart), w.openAtEnd]) }}
+      subtitle="Work items not done at the end of each week."
+      table={{ columns: ['Week of', 'Open work items'], rows: weekly.map((w) => [formatWeek(w.weekStart), w.openAtEnd]) }}
     >
       <div className="chart">
         <ResponsiveContainer width="100%" height="100%">
@@ -83,7 +83,7 @@ export function BacklogCard({ weekly }: { weekly: WeeklyFlow[] }) {
             <XAxis dataKey="label" {...axis} interval="equidistantPreserveStart" minTickGap={16} />
             <YAxis {...yAxis(weekly.map((w) => w.openAtEnd))} />
             <Tooltip content={<FlowTooltip />} cursor={{ stroke: 'var(--pl-axis)' }} />
-            <Area dataKey="Open issues" stroke="var(--pl-series-1)" strokeWidth={2} fill="var(--pl-series-1)" fillOpacity={0.1} activeDot={{ r: 5, stroke: 'var(--pl-surface)', strokeWidth: 2 }} isAnimationActive={false} />
+            <Area dataKey="Open work items" stroke="var(--pl-series-1)" strokeWidth={2} fill="var(--pl-series-1)" fillOpacity={0.1} activeDot={{ r: 5, stroke: 'var(--pl-surface)', strokeWidth: 2 }} isAnimationActive={false} />
           </AreaChart>
         </ResponsiveContainer>
       </div>

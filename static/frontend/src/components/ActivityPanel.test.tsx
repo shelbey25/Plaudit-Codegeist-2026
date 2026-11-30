@@ -21,7 +21,7 @@ const activity: ActivitySummary = {
 describe('work and conversations', () => {
   it('shows logged work beside where it happens', () => {
     render(<LoggedWorkCard activity={activity} />);
-    expect(screen.getByText(/65% of issues created in the period log work, 412 hours in all, a median of 1.5 h per finished issue/)).toBeTruthy();
+    expect(screen.getByText('412 hours logged on 65% of work items, a median of 1.5 h each.')).toBeTruthy();
     const table = screen.getByRole('table', { name: 'Where logged work happens' });
     // Nearly every visit has work wherever work is logged, so that count is not shown.
     expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Status', 'Hours logged', 'Minutes per visit']);
@@ -31,21 +31,21 @@ describe('work and conversations', () => {
     render(<ConversationCard activity={activity} />);
     expect(screen.getByText('2 h')).toBeTruthy();
     expect(screen.getByText('50%')).toBeTruthy();
-    expect(screen.getByText('Of issues created in the period, the share where the requester added a comment')).toBeTruthy();
-    expect(screen.getByText(/3 issues had more worklogs or comments/)).toBeTruthy();
+    expect(screen.getByText('Share where the requester commented')).toBeTruthy();
+    expect(screen.getByText(/3 work items had more worklogs or comments/)).toBeTruthy();
   });
 
   it('leaves time to first response to the service target when there is one', () => {
     const targeted = { ...activity, serviceTargets: [...activity.serviceTargets, { ...activity.serviceTargets[0]!, name: 'Time to first response' }] };
     render(<ConversationCard activity={targeted} />);
     expect(screen.queryByRole('group', { name: 'Time to first response' })).toBeNull();
-    expect(screen.getByRole('group', { name: 'Comments per issue' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Comments per work item' })).toBeTruthy();
   });
 
   it('names a breakdown that splits work exactly as work types do, instead of listing it again', () => {
     render(<BreakdownCards activity={{ ...activity, requestTypes: [{ name: 'Get IT help', count: 150 }] }} caseTypes={[{ name: 'Service request', count: 150 }]} />);
     expect(screen.queryByRole('table', { name: 'Request types' })).toBeNull();
-    expect(screen.getByText(/Request types split the work the same way, so they are not listed separately\./)).toBeTruthy();
+    expect(screen.getByText('Request types match work types, so they are not listed separately.')).toBeTruthy();
   });
 
   it('shows service targets', () => {
@@ -53,11 +53,11 @@ describe('work and conversations', () => {
     expect(within(screen.getByRole('table', { name: 'Service targets' })).getByText('90%')).toBeTruthy();
   });
 
-  it('breaks issues down by type, ending, link, and request type, leaving out what is empty', () => {
+  it('breaks work items down by type, resolution, link, and request type, leaving out what is empty', () => {
     render(<BreakdownCards activity={activity} caseTypes={[{ name: 'Service request', count: 150 }]} />);
     expect(within(screen.getByRole('table', { name: 'Work types' })).getByText('Service request')).toBeTruthy();
-    expect(within(screen.getByRole('table', { name: 'How issues ended' })).getByText('Duplicate')).toBeTruthy();
-    expect(screen.getByText(/30 issues \(15%\) link to another/)).toBeTruthy();
+    expect(within(screen.getByRole('table', { name: 'Resolutions' })).getByText('Duplicate')).toBeTruthy();
+    expect(screen.getByText('15% of work items link to another.')).toBeTruthy();
     expect(screen.getByRole('table', { name: 'Request types' })).toBeTruthy();
     expect(screen.queryByRole('table', { name: 'Components' })).toBeNull();
   });
@@ -65,6 +65,6 @@ describe('work and conversations', () => {
   it('shows work types alone for an import made before activity was read', () => {
     render(<BreakdownCards activity={undefined} caseTypes={[{ name: 'Task', count: 3 }]} />);
     expect(screen.getByRole('table', { name: 'Work types' })).toBeTruthy();
-    expect(screen.queryByRole('table', { name: 'How issues ended' })).toBeNull();
+    expect(screen.queryByRole('table', { name: 'Resolutions' })).toBeNull();
   });
 });

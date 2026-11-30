@@ -9,6 +9,7 @@ import { DataTable } from '../../components/DataTable';
 import { api, type ApiRequestError } from '../../services/api';
 import { formatDateTime, formatHours, formatMoney, formatPercent } from '../../utils/format';
 import { describeEffect, describeSchedule, scheduleOf } from './inputs';
+import { roleLabels } from '../../../../../shared/roles';
 
 const VERDICT = { proceed_to_pilot: 'Proceed to a controlled pilot', revise_technology: 'Revise the technology', gather_evidence: 'Gather more evidence' } as const;
 const MODE = { automate: 'Does the work', assist: 'Speeds people up', auto_resolve: 'Resolves cases outright' } as const;
@@ -31,6 +32,7 @@ const signedHours = (n: number) => (!Number.isFinite(n) ? 'Unknown' : formatHour
 /** Every input and headline outcome of two finished runs, side by side. */
 export function compareRows(a: SimulationRunView, b: SimulationRunView, setup: SimulationSetup | null): CompareRow[] {
   const state = (id: string | null) => setup?.states.find((s) => s.id === id)?.name ?? 'Unknown activity';
+  const roleName = setup?.dependencies ? roleLabels(setup.dependencies.roles) : {};
   const input = (label: string, f: (r: SimulationRunView) => string): CompareRow => ({ section: 'Inputs', label, first: f(a), second: f(b) });
   const outcome = (label: string, f: (r: SimulationRunView) => string, value?: (r: SimulationRunView) => number, change?: (d: number) => string): CompareRow => {
     const row: CompareRow = { section: 'Outcomes', label, first: f(a), second: f(b) };
@@ -64,7 +66,7 @@ export function compareRows(a: SimulationRunView, b: SimulationRunView, setup: S
     input('Extra time when it fails', (r) => `${t(r).recoveryMinutes} min`),
     input('Technology costs', (r) => `${formatMoney(t(r).implementationCost)} once, ${formatMoney(t(r).monthlyCost)} a month, ${formatMoney(t(r).costPerCase)} a case`),
     input('People', (r) => String(o(r).peopleAvailable)),
-    input('Roles', (r) => (o(r).roles?.enabled ? Object.entries(o(r).roles!.people).map(([id, n]) => `${id.replace('role-', 'role ')}: ${n}`).join(', ') : 'One shared team')),
+    input('Roles', (r) => (o(r).roles?.enabled ? Object.entries(o(r).roles!.people).map(([id, n]) => `${roleName[id] ?? id.replace('role-', 'Role ')} ${n}`).join(', ') : 'One shared team')),
     input('Work that waits', (r) => {
       const d = o(r).dependencies;
       if (!d) return 'Not held';
@@ -132,6 +134,7 @@ export function CompareRuns({ projectId, runs, setup, onBack }: { projectId: str
   const [a, b] = ids.map((id) => (id ? views[id] : undefined));
   const rows = a?.results && b?.results ? compareRows(a, b, setup) : null;
   const differing = rows?.filter((r) => r.section === 'Inputs' && r.first !== r.second).length ?? 0;
+  const [allInputs, setAllInputs] = useState(false);
 
   return (
     <div className="stack">
@@ -146,7 +149,7 @@ export function CompareRuns({ projectId, runs, setup, onBack }: { projectId: str
           <p>{error}</p>
         </SectionMessage>
       )}
-      <Card title="Choose two finished simulations" subtitle="Each result is compared with its own baseline first. Here, the second column is set beside the first, and the last column is the second minus the first.">
+      <Card title="Choose two finished simulations">
         <div className="compare-pickers">
           {(['First', 'Second'] as const).map((label, i) => (
             <div className="field" key={label}>
@@ -166,13 +169,13 @@ export function CompareRuns({ projectId, runs, setup, onBack }: { projectId: str
       </Card>
       {ids[0] && ids[1] && !rows && !error && <CompareLoading />}
       {rows && a && b && (
-        <Card title={`${a.name} and ${b.name}`} subtitle={differing === 0 ? 'The inputs are identical.' : `${differing} ${differing === 1 ? 'input differs' : 'inputs differ'}, marked Changed.`}>
-          {(['Inputs', 'Outcomes'] as const).map((section) => (
-            <div key={section}>
-              <h3 className="section-title">{section}</h3>
+        <Card title={`${a.name} and ${b.name}`} subtitle={differing === 0 ? 'The inputs are identical.' : `${differing} ${differing === 1 ? 'input differs' : 'inputs differ'}.`}>
+          {(['Outcomes', 'Inputs'] as const).map((section) => (
+            <div key={section} className="compare-section">
+              <h3 className="section-title">{section === 'Inputs' && !allInputs && differing > 0 ? 'Inputs that differ' : section}</h3>
               <DataTable
                 label={`${section} of ${a.name} and ${b.name}`}
-                rows={rows.filter((r) => r.section === section)}
+                rows={rows.filter((r) => r.section === section && (section === 'Outcomes' || allInputs || differing === 0 || r.first !== r.second))}
                 rowKey={(r) => r.label}
                 stack="wide"
                 pageSize={40}
@@ -182,12 +185,19 @@ export function CompareRuns({ projectId, runs, setup, onBack }: { projectId: str
                   { key: 'second', label: b.name, cell: (r) => (r.first === r.second ? r.second : <strong>{r.second}</strong>) },
                   {
                     key: 'change',
-                    label: section === 'Inputs' ? 'Same or changed' : 'Second minus first',
+                    label: section === 'Inputs' ? 'Same or changed' : 'Difference',
                     numeric: section === 'Outcomes',
                     cell: (r) => r.change ?? (r.first === r.second ? <span className="muted">Same</span> : <span className="diff-tag">Changed</span>),
                   },
                 ]}
               />
+              {section === 'Inputs' && differing > 0 && (
+                <span className="compare-more">
+                <Button appearance="subtle" spacing="compact" onClick={() => setAllInputs(!allInputs)}>
+                  {allInputs ? 'Show only inputs that differ' : 'Show all inputs'}
+                </Button>
+                </span>
+              )}
             </div>
           ))}
         </Card>

@@ -1,4 +1,5 @@
 import type { DependencyReport, RelationResult, RoleResult, Spread } from '../../../../../shared/schemas/simulation';
+import { MethodNotes } from '../../components/MethodNotes';
 import { Card } from '../../components/Card';
 import { DataTable } from '../../components/DataTable';
 import { formatHours, formatPercent } from '../../utils/format';
@@ -16,16 +17,22 @@ const durationPair = (a: number, b: number) => (Math.max(a, b) >= 48 ? `${Math.r
 const KIND = { blocked: 'Blocked work, waiting on other work', children: 'Larger items, waiting for their parts' } as const;
 
 /** The people who share the step the technology changes, and work that cannot close until other work does. */
+/** How every change on this page was measured. */
+const CHANGES = 'Changes are technology minus baseline, paired run by run, with 95% confidence intervals.';
+
 export function DependenciesCard({ report: d, summary }: { report: DependencyReport; summary?: string }) {
+  // The tables carry each role and waiting kind; above them go only the findings they cannot show.
+  const tables = d.roles.length > 0 || d.relations.length > 0;
+  const lead = tables ? d.findings.filter((f) => f.startsWith('The people who move') || f.startsWith('These role figures')) : d.findings;
   return (
     <Card
       summary={summary}
       title="What else it touches"
-      subtitle="Roles come from who moved work out of each status in history, counted by anonymous ID. Changes are technology minus baseline, paired run by run, with 95% confidence intervals."
+      subtitle="Who else does the work it changes, and what waits on it."
     >
-      {d.findings.length > 0 ? (
+      {lead.length > 0 ? (
         <ul className="reasons">
-          {d.findings.map((f) => (
+          {lead.map((f) => (
             <li key={f}>{f}</li>
           ))}
         </ul>
@@ -108,18 +115,13 @@ export function DependenciesCard({ report: d, summary }: { report: DependencyRep
           />
           {d.heldHoursPerMonth && (
             <p className="muted list-hint">
-              Work ready to close spent {hoursOf(d.heldHoursPerMonth.baseline.mean)} hours a month waiting on other work without the technology, and{' '}
-              {hoursOf(d.heldHoursPerMonth.technology.mean)} with it. No one works during that time.
+              Waiting on other work: {hoursOf(d.heldHoursPerMonth.baseline.mean)} hours a month before, {hoursOf(d.heldHoursPerMonth.technology.mean)} after.
             </p>
           )}
         </>
       )}
 
-      <ul className="limitations muted">
-        {d.notes.map((note) => (
-          <li key={note}>{note}</li>
-        ))}
-      </ul>
+      <MethodNotes notes={[CHANGES, ...d.notes]} />
     </Card>
   );
 }

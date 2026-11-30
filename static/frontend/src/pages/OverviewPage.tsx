@@ -1,4 +1,4 @@
-import type { ImportProgress, ObservationSnapshot, OverviewResponse, SimulationReadiness } from '../../../../shared/schemas/api';
+import type { ImportProgress, ObservationSnapshot, SimulationReadiness } from '../../../../shared/schemas/api';
 import { ACTIVITY_MISSING, BreakdownCards, ConversationCard, LoggedWorkCard, ServiceTargetsCard } from '../components/ActivityPanel';
 import { Card } from '../components/Card';
 import { BacklogCard, WeeklyFlowCard } from '../components/FlowCharts';
@@ -19,7 +19,6 @@ import { flowTrend, hasSeriousWarnings, type FlowTrend } from '../utils/insights
 export function OverviewPage({
   snapshot,
   job,
-  monitoring,
   scope,
   readiness,
   canAdminister,
@@ -28,7 +27,6 @@ export function OverviewPage({
 }: {
   snapshot: ObservationSnapshot;
   job: ImportProgress | null;
-  monitoring: OverviewResponse['monitoring'];
   scope: string | null;
   readiness: SimulationReadiness | undefined;
   canAdminister: boolean;
@@ -51,21 +49,21 @@ export function OverviewPage({
         </div>
       )}
 
-      <Section title="How work flows" description="Issues created and finished each week, and how many were still open at the end of each week.">
+      <Section title="How work flows">
         <div className="grid-2">
           <WeeklyFlowCard weekly={snapshot.weekly} />
           <BacklogCard weekly={snapshot.weekly} />
         </div>
       </Section>
 
-      <Section title="Where time goes" description="Elapsed time in each open status, beside the hands-on work people logged there. The gap between them is mostly waiting.">
+      <Section title="Where time goes" description="Calendar time in each status beside the work people logged there. The gap is mostly waiting.">
         <div className="grid-2">
           <StateDurationsCard states={snapshot.states} />
           {activity ? <LoggedWorkCard activity={activity} /> : <Card title="Where logged work happens"><p className="muted">{ACTIVITY_MISSING}</p></Card>}
         </div>
       </Section>
 
-      <Section title="Requests and responses" description="How quickly requesters hear back, how much back and forth there is, and service targets.">
+      <Section title="Requests and responses">
         {activity ? (
           <div className="grid-2">
             <ConversationCard activity={activity} />
@@ -78,27 +76,26 @@ export function OverviewPage({
         )}
       </Section>
 
-      <Section title="Teams and goals" description="Context from Atlassian, set beside what the history shows.">
+      <Section title="Teams and goals">
         <OrganizationPanel projectId={snapshot.projectId} />
       </Section>
 
-      <Disclosure title="Breakdowns" description="Issues by work type, ending, link, request type, and component.">
+      <Disclosure title="Breakdowns" description="Work items by type, resolution, link, and component.">
         <BreakdownCards activity={activity} caseTypes={snapshot.caseTypes} />
       </Disclosure>
 
-      <Disclosure title="About this data" description="Where these figures come from, what is missing, and what limits them." defaultOpen={hasSeriousWarnings(snapshot)}>
+      <Disclosure title="About this data" description="Source, gaps, and limits." defaultOpen={hasSeriousWarnings(snapshot)}>
         <div className="grid-2">
           <Card title="Source">
             <dl className="facts facts-list">
-              {snapshot.sample && <Fact term="History" value="Sample history Plaudit generated, not this project's Jira" />}
+              {snapshot.sample && <Fact term="History" value="Sample, not this project's Jira" />}
               <Fact term="Observed period" value={`${formatDate(snapshot.window.from)} to ${formatDate(snapshot.window.to)}`} />
               <Fact term="Activity recorded on" value={`${formatCount(coverage.activeDays)} of ${formatCount(coverage.windowDays)} days`} />
-              <Fact term={scope ? 'Issues imported, whole project' : 'Issues imported'} value={job?.jobId === snapshot.importJobId ? formatCount(job.importedCases) : 'See latest import'} />
-              <Fact term="Issues observed" value={formatCount(totals.cases)} />
+              <Fact term={scope ? 'Work items imported, whole project' : 'Work items imported'} value={job?.jobId === snapshot.importJobId ? formatCount(job.importedCases) : 'See latest import'} />
+              <Fact term="Work items observed" value={formatCount(totals.cases)} />
               <Fact term="Status changes" value={formatCount(totals.transitions)} />
               <Fact term="People active" value={formatCount(totals.distinctActors)} />
               <Fact term="Last synchronized" value={formatDateTime(snapshot.generatedAt)} />
-              <Fact term="Monitoring" value={monitoring.message} />
             </dl>
           </Card>
           <QualityPanel quality={snapshot.quality} />

@@ -1,5 +1,6 @@
 import SectionMessage from '@atlaskit/section-message';
 import type { HoldoutMeasure, HoldoutValidation, ScenarioResult, SimulationResults as Results, SimulationRunView, Spread } from '../../../../../shared/schemas/simulation';
+import { MethodNotes } from '../../components/MethodNotes';
 import { Card } from '../../components/Card';
 import { DetailPages, type Detail } from '../../components/DetailPages';
 import { DataTable } from '../../components/DataTable';
@@ -80,11 +81,11 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
   details.push({
     id: 'compare',
     title: 'Baseline and with technology',
-    summary: 'Every measure, with and without the technology, and how much it varies across runs.',
+    summary: 'Every measure, with and without it.',
     page: (
       <Card
         title="Baseline and with technology"
-        subtitle={`Means across ${run.config.run.replications} runs of ${run.config.run.days} days. Ranges hold the middle 90% of runs. Each change compares a run with its own baseline, which had the same random arrivals.`}
+        subtitle={`Means of ${run.config.run.replications} runs of ${run.config.run.days} days. Ranges hold the middle 90%.`}
       >
         <DataTable
           label="Baseline and with technology"
@@ -113,7 +114,7 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
             { key: 'range', label: 'Change, 90% of runs', numeric: true, cell: (row) => range(r.difference[row.key], row.diff ?? signed(row.format)) },
           ]}
         />
-        {leftOut.length > 0 && <p className="muted">{`Unchanged with the technology, so not listed: ${leftOut.join(', ')}.`}</p>}
+        {leftOut.length > 0 && <p className="muted">{`Unchanged, so not listed: ${leftOut.join(', ')}.`}</p>}
       </Card>
     ),
   });
@@ -122,7 +123,7 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
     title: 'Money, per month',
     summary: moneySummary(r),
     page: (
-      <Card title="Money, per month" subtitle="Released time is shown separately from cash. Only the share you said becomes savings counts as benefit.">
+      <Card title="Money, per month" subtitle="Only the share of freed time you count as savings is a benefit.">
         <dl className="review">
           <Row term="Hands-on hours released" value={count(f.releasedHoursPerMonth.mean)} />
           <Row term="Value of that time" value={formatMoney(f.releasedValuePerMonth.mean)} />
@@ -147,22 +148,16 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
     title: 'Does the baseline match history?',
     summary: baselineSummary(r),
     page: (
-      <Card title="Does the baseline match history?" subtitle="The baseline should reproduce what was observed before its predictions are trusted.">
+      <Card title="Does the baseline match history?" subtitle="It should reproduce history before its predictions are trusted.">
         <dl className="review">
           <Row term="Median cycle time, observed" value={r.validation.observedMedianCycleHours === null ? 'Unknown' : formatHours(r.validation.observedMedianCycleHours)} />
           <Row term="Median resolution time, simulated" value={`${formatHours(r.validation.simulatedMedianResolutionHours)}${relative(r.validation.medianError)}`} />
           <Row term="Resolved per day, observed" value={count(r.validation.observedCompletionsPerDay)} />
           <Row term="Resolved per day, simulated" value={`${count(r.validation.simulatedCompletionsPerDay)}${relative(r.validation.throughputError)}`} />
         </dl>
-        <ul className="limitations">
-          {r.validation.limitations.map((l) => (
-            <li key={l} className="muted">
-              {l}
-            </li>
-          ))}
-        </ul>
         <h3 className="section-title">Against history it was not built from</h3>
         {holdout ? <Holdout holdout={holdout} /> : <p className="muted">{holdoutUnavailable}</p>}
+        <MethodNotes notes={[...r.validation.limitations, ...(holdout?.limitations.slice(1) ?? [])]} />
       </Card>
     ),
   });
@@ -172,7 +167,7 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
       title: 'New time it adds',
       summary: newTimeSummary(r),
       page: (
-        <Card title="New time it adds" subtitle="Already included in every figure in this result. Hours a month are hands-on time in the technology scenario; ranges hold the middle 90% of runs.">
+        <Card title="New time it adds" subtitle="Already in every figure. Ranges hold the middle 90% of runs.">
           <DataTable
             label="New time it adds"
             rows={r.sideEffects}
@@ -211,7 +206,7 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
     title: 'Assumptions',
     summary: assumptionsSummary(r),
     page: (
-      <Card title="Assumptions" subtitle="Change any of these and run again to see how much the result depends on it.">
+      <Card title="Assumptions">
         <ul className="assumptions">
           {r.assumptions.map((a) => (
             <li key={a.label}>
@@ -227,13 +222,10 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
   });
 
   return (
-    <DetailPages details={details} title="The detail behind it" hint="Open any part to see how the answer was reached." backLabel="Back to the answer" context={run.name}>
+    <DetailPages details={details} title="The detail behind it" backLabel="Back to the answer" context={run.name}>
       {aiFields.length > 0 && (
-        <SectionMessage appearance="discovery" title="Some inputs are AI estimates">
-          <p>
-            {aiFields.length === 1 ? 'One input' : `${aiFields.length} inputs`} drafted by Plaudit Analyst {aiFields.length === 1 ? 'was' : 'were'} run without being changed. They are tagged AI estimate under
-            Assumptions. Treat this result as a first look until someone with evidence has checked them.
-          </p>
+        <SectionMessage appearance="discovery" title={`${aiFields.length === 1 ? 'One figure is an' : `${aiFields.length} figures are`} unchanged AI ${aiFields.length === 1 ? 'estimate' : 'estimates'}`}>
+          <p>Treat this as a first look until someone checks them under Assumptions.</p>
         </SectionMessage>
       )}
       <Answer run={run} />
@@ -256,7 +248,7 @@ function dependenciesSummary(r: Results): string {
 }
 
 function sensitivitySummary(r: Results, savingsRealization: number): string {
-  if (savingsRealization === 0) return 'No freed time is counted as savings, so this shows how each input changes resolution time instead of money.';
+  if (savingsRealization === 0) return 'How each input changes resolution time. No savings were counted.';
   const decisive = r.sensitivity!.parameters.find((p) => p.breakEven !== null);
   return decisive ? decisive.summary : 'No single input turns the first year positive within the values tried.';
 }
@@ -267,7 +259,7 @@ function confidenceSummary(r: Results): string {
   const time = c.precision.find((p) => p.unit === 'hours')?.change;
   const LEVEL = { high: 'High', medium: 'Medium', low: 'Low' } as const;
   const hours = signed(formatHours);
-  return `${LEVEL[c.data.level]} data confidence, a heuristic.${time?.ci95 ? ` Median resolution changes by ${hours(time.mean)} (95% interval ${hours(time.ci95[0])} to ${hours(time.ci95[1])}).` : ''}`;
+  return `${LEVEL[c.data.level]} data confidence.${time?.ci95 ? ` Median resolution ${hours(time.mean)} (95% interval ${hours(time.ci95[0])} to ${hours(time.ci95[1])}).` : ''}`;
 }
 
 function baselineSummary(r: Results): string {
@@ -290,7 +282,7 @@ function newTimeSummary(r: Results): string {
 function assumptionsSummary(r: Results): string {
   const n = (source: string) => r.assumptions.filter((a) => a.source === source).length;
   const ai = n('ai_estimate');
-  return `${r.assumptions.length} inputs: ${n('measured')} measured from history, ${n('assumed')} assumed${ai > 0 ? `, ${ai} AI estimates` : ''}${n('atlassian') > 0 ? `, ${n('atlassian')} from Atlassian` : ''}.`;
+  return `${r.assumptions.length} inputs: ${n('measured')} measured, ${n('assumed')} assumed${ai > 0 ? `, ${ai} with AI estimates` : ''}${n('atlassian') > 0 ? `, ${n('atlassian')} from Atlassian` : ''}.`;
 }
 
 function Holdout({ holdout }: { holdout: HoldoutValidation }) {
@@ -299,7 +291,7 @@ function Holdout({ holdout }: { holdout: HoldoutValidation }) {
   return (
     <>
       <p className="muted">
-        Built again from the first {holdout.trainingDays} days only, then run over the following {holdout.holdoutDays} days and compared with what happened.
+        Built from the first {holdout.trainingDays} days, then compared with the next {holdout.holdoutDays}.
       </p>
       <DataTable
         label="Against history it was not built from"
@@ -314,13 +306,6 @@ function Holdout({ holdout }: { holdout: HoldoutValidation }) {
           { key: 'difference', label: 'Difference', numeric: true, cell: (m) => difference(m) },
         ]}
       />
-      <ul className="limitations">
-        {holdout.limitations.slice(1).map((l) => (
-          <li key={l} className="muted">
-            {l}
-          </li>
-        ))}
-      </ul>
     </>
   );
 }

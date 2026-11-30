@@ -12,7 +12,7 @@ import { StatTile } from './StatTile';
 
 const share = (a: ActivitySummary, n: number) => (a.cases > 0 ? formatPercent(n / a.cases) : 'Unknown');
 
-export const ACTIVITY_MISSING = 'Import again to see logged work, comments, links, and service targets. This import was made before Plaudit read them.';
+export const ACTIVITY_MISSING = 'Import again to see logged work, comments, links, and service targets.';
 
 /** Hands-on work people logged, by the status the issue was in. */
 export function LoggedWorkCard({ activity: a }: { activity: ActivitySummary }) {
@@ -22,7 +22,7 @@ export function LoggedWorkCard({ activity: a }: { activity: ActivitySummary }) {
       title="Where logged work happens"
       subtitle={
         a.available.work
-          ? `${share(a, a.work.casesWithWork)} of issues created in the period log work, ${formatCount(Math.round(a.work.hours))} hours in all${perCase ? `, a median of ${formatDuration(perCase.median * 3600)} per finished issue that logged any` : ''}. Work counts in the status the issue was in when it started.`
+          ? `${formatCount(Math.round(a.work.hours))} hours logged on ${share(a, a.work.casesWithWork)} of work items${perCase ? `, a median of ${formatDuration(perCase.median * 3600)} each` : ''}.`
           : 'Hands-on work people logged in Jira, by status.'
       }
     >
@@ -52,30 +52,30 @@ export function ConversationCard({ activity: a }: { activity: ActivitySummary })
   // A service target for first response measures the same thing, beside this card.
   const targeted = a.serviceTargets.some((t) => /first response/i.test(t.name));
   return (
-    <Card title="Responses and replies" subtitle={`For the ${formatCount(a.cases)} issues created in the period. Plaudit counts comments. It never stores their text or who wrote them.`}>
+    <Card title="Responses and replies" subtitle={`${formatCount(a.cases)} work items created in the period. Comment text is never stored.`}>
       <div className="mini-tiles">
         {!targeted && (
           <StatTile
             label="Time to first response"
             value={c.firstResponseSeconds ? formatDuration(c.firstResponseSeconds.median) : 'Unknown'}
-            note={c.firstResponseSeconds ? 'Median. First comment by someone other than the requester or an automation' : 'No responses found'}
+            note={c.firstResponseSeconds ? 'Median, first comment by an agent' : 'No responses found'}
           />
         )}
-        <StatTile label="Comments per issue" value={c.messagesPerCase ? String(c.messagesPerCase.median) : 'None'} note={c.messagesPerCase ? `Median. ${formatCount(c.messages)} comments in total` : 'No comments found'} />
+        <StatTile label="Comments per work item" value={c.messagesPerCase ? String(c.messagesPerCase.median) : 'None'} note={c.messagesPerCase ? `Median, ${formatCount(c.messages)} in total` : 'No comments found'} />
         <StatTile
           label="Requester replied"
           value={a.available.conversation ? share(a, c.casesWithRequesterReply) : 'Unknown'}
-          note="Of issues created in the period, the share where the requester added a comment"
+          note="Share where the requester commented"
         />
       </div>
-      {a.truncatedCases > 0 && <p className="muted">{formatCount(a.truncatedCases)} issues had more worklogs or comments than Plaudit read, so these counts are lower bounds.</p>}
+      {a.truncatedCases > 0 && <p className="muted">{formatCount(a.truncatedCases)} work items had more worklogs or comments than Plaudit read, so these counts are minimums.</p>}
     </Card>
   );
 }
 
 export function ServiceTargetsCard({ activity: a }: { activity: ActivitySummary }) {
   return (
-    <Card title="Service targets" subtitle="As tracked by Jira Service Management. Met is the share of completed cycles inside the goal.">
+    <Card title="Service targets" subtitle="From Jira Service Management.">
       {a.serviceTargets.length > 0 ? (
         <DataTable
           label="Service targets"
@@ -92,7 +92,7 @@ export function ServiceTargetsCard({ activity: a }: { activity: ActivitySummary 
           ]}
         />
       ) : (
-        <p className="muted">No service targets found. They appear for Jira Service Management projects with SLAs.</p>
+        <p className="muted">No service targets. They appear for service projects with SLAs.</p>
       )}
     </Card>
   );
@@ -108,28 +108,28 @@ export function BreakdownCards({ activity: a, caseTypes }: { activity: ActivityS
     <div className="grid-2">
       <Counts
         title="Work types"
-        subtitle={`Issues of each type in the period. Pick one above to see only those issues.${repeats.length > 0 ? ` ${capitalize(repeats.join(' and '))} split the work the same way, so they are not listed separately.` : ''}`}
+        subtitle={repeats.length > 0 ? `${capitalize(repeats.join(' and '))} match work types, so they are not listed separately.` : undefined}
         rows={caseTypes}
         empty="No work types recorded."
         column="Work type"
       />
-      {a && <Counts title="How issues ended" subtitle="Resolution set when each issue was finished." rows={a.resolutions} empty="No resolutions recorded." column="Resolution" />}
+      {a && <Counts title="Resolutions" rows={a.resolutions} empty="No resolutions recorded." column="Resolution" />}
       {a && (
         <Counts
-          title="Linked issues"
-          subtitle={`${formatCount(a.casesWithLinks)} issues (${share(a, a.casesWithLinks)}) link to another. Duplicates and blockers add work and waiting.`}
+          title="Links"
+          subtitle={`${share(a, a.casesWithLinks)} of work items link to another.`}
           rows={a.links}
-          empty="No links between issues."
+          empty="No links between work items."
           column="Link"
         />
       )}
-      {requestTypes && <Counts title="Request types" subtitle="What requesters asked for. Pick one above to see only those issues." rows={requestTypes} empty="" column="Request type" />}
-      {components && <Counts title="Components" subtitle="Pick one above to see only those issues." rows={components} empty="" column="Component" />}
+      {requestTypes && <Counts title="Request types" rows={requestTypes} empty="" column="Request type" />}
+      {components && <Counts title="Components" rows={components} empty="" column="Component" />}
     </div>
   );
 }
 
-function Counts({ title, subtitle, rows, empty, column }: { title: string; subtitle: string; rows: NamedCount[]; empty: string; column: string }) {
+function Counts({ title, subtitle, rows, empty, column }: { title: string; subtitle?: string; rows: NamedCount[]; empty: string; column: string }) {
   return (
     <Card title={title} subtitle={subtitle}>
       {rows.length > 0 ? (
@@ -141,7 +141,7 @@ function Counts({ title, subtitle, rows, empty, column }: { title: string; subti
           pageSize={12}
           columns={[
             { key: 'name', label: column, heading: true, cell: (r) => r.name },
-            { key: 'count', label: 'Issues', numeric: true, cell: (r) => formatCount(r.count) },
+            { key: 'count', label: 'Work items', numeric: true, cell: (r) => formatCount(r.count) },
           ]}
         />
       ) : (

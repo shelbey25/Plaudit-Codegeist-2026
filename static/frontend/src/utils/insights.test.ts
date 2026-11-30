@@ -35,9 +35,9 @@ describe('where time goes', () => {
   });
 
   it('names the status with the most time, and the longest single wait when it differs', () => {
-    expect(findings(base)[0]!.text).toBe('In progress holds the most open time, 59% of it, then Waiting for customer with 32%. The longest single wait is Escalated, a median of 10.8 hours a visit.');
+    expect(findings(base)[0]!.text).toBe('In progress 59%, Waiting for customer 32% of open time. Longest wait: Escalated, a median of 10.8 hours a visit.');
     const one = { ...base, states: [base.states[0]!] };
-    expect(findings(one)[0]!.text).toBe('In progress holds the most open time, 100% of it. A visit there lasts a median of 3.9 hours.');
+    expect(findings(one)[0]!.text).toBe('In progress 100% of open time. A median visit lasts 3.9 hours.');
     expect(findings({ ...base, states: [] })[0]!.text).toMatch(/where time goes is unknown/);
   });
 });
@@ -45,7 +45,7 @@ describe('where time goes', () => {
 describe('backlog', () => {
   it('compares the last full week with four full weeks before, ignoring the partial week', () => {
     expect(backlogTrend(base.weekly)).toEqual({ direction: 'growing', from: 9, to: 16, weeks: 4 });
-    expect(findings(base)[1]).toMatchObject({ tone: 'warning', text: 'Growing: 16 open at the end of the last full week, up from 9 four weeks earlier.' });
+    expect(findings(base)[1]).toMatchObject({ tone: 'warning', text: 'Growing: 16 open, up from 9 four weeks earlier.' });
   });
 
   it('looks back at most four full weeks, however many there are', () => {
@@ -55,9 +55,9 @@ describe('backlog', () => {
   it('calls small moves steady, and says when there is no trend yet', () => {
     expect(backlogTrend([week(40), week(42)])).toEqual({ direction: 'steady', from: 40, to: 42, weeks: 1 });
     expect(backlogTrend([week(40), week(30)])!.direction).toBe('shrinking');
-    expect(findings({ ...base, weekly: [week(40), week(42)] })[1]!.text).toBe('Steady: 42 open at the end of the last full week, against 40 a week earlier.');
+    expect(findings({ ...base, weekly: [week(40), week(42)] })[1]!.text).toBe('Steady: 42 open, against 40 a week earlier.');
     expect(backlogTrend([week(5), week(9, true)])).toBeNull();
-    expect(findings({ ...base, weekly: [week(5, true)] })[1]!.text).toMatch(/no trend yet/);
+    expect(findings({ ...base, weekly: [week(5, true)] })[1]!.text).toMatch(/Too few full weeks for a trend/);
   });
 
   it('averages only full weeks', () => {
@@ -68,21 +68,21 @@ describe('backlog', () => {
 
 describe('headline, rework, and data', () => {
   it('says how long work takes, or that it is unknown', () => {
-    expect(headline(base)).toBe('Half of the issues finished in this period took 22.2 hours or less from creation to done. One in ten took longer than 3 days.');
-    expect(headline({ ...base, cycleTimeSeconds: null })).toMatch(/^No issue was finished in this period/);
+    expect(headline(base)).toBe('Half of finished work items took 22.2 hours or less from creation to done. One in ten took over 3 days.');
+    expect(headline({ ...base, cycleTimeSeconds: null })).toMatch(/^No work item was finished in this period/);
   });
 
-  it('states rework as a share of finished issues', () => {
-    expect(findings(base)[2]!.text).toBe('50 issues were reopened after being done, 8% of the 638 finished.');
-    expect(findings({ ...base, totals: { ...base.totals, casesReopened: 1 } })[2]!.text).toMatch(/^1 issue was reopened/);
-    expect(findings({ ...base, totals: { ...base.totals, casesReopened: 0 } })[2]!.text).toBe('No issue was reopened after being done.');
+  it('states rework as a share of finished work items', () => {
+    expect(findings(base)[2]!.text).toBe('50 reopened after done, 8% of 638 finished.');
+    expect(findings({ ...base, totals: { ...base.totals, casesReopened: 1 } })[2]!.text).toMatch(/^1 reopened after done/);
+    expect(findings({ ...base, totals: { ...base.totals, casesReopened: 0 } })[2]!.text).toBe('Nothing was reopened after done.');
   });
 
   it('points to data problems, and opens the detail only for serious ones', () => {
     const note = { code: 'A', severity: 'info' as const, message: 'm', affected: null, total: null };
     const warning = { ...note, code: 'B', severity: 'warning' as const };
-    expect(findings({ ...base, quality: { warnings: [note], missing: [] } })[3]).toMatchObject({ tone: 'neutral', text: 'No problems found. 1 note in About this data below.' });
-    expect(findings({ ...base, quality: { warnings: [note, warning], missing: [] } })[3]).toMatchObject({ tone: 'warning', text: '1 problem limits what this history can show. See About this data below.' });
+    expect(findings({ ...base, quality: { warnings: [note], missing: [] } })[3]).toMatchObject({ tone: 'neutral', text: 'No problems. 1 note in About this data.' });
+    expect(findings({ ...base, quality: { warnings: [note, warning], missing: [] } })[3]).toMatchObject({ tone: 'warning', text: '1 problem limits this history. See About this data.' });
     expect(hasSeriousWarnings({ ...base, quality: { warnings: [note], missing: [] } })).toBe(false);
     expect(hasSeriousWarnings({ ...base, quality: { warnings: [warning], missing: [] } })).toBe(true);
   });

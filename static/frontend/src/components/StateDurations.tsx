@@ -13,14 +13,14 @@ export function StateDurationsCard({ states }: { states: StateObservation[] }) {
   return (
     <ChartCard
       title="Time spent in each status"
-      subtitle="Median elapsed calendar time per visit, and each status's share of all measured open time. This is not labor time: it includes nights, weekends, and waiting."
+      subtitle="Median calendar time per visit, including nights, weekends, and waiting."
       table={{
         columns: ['Status', 'Visits measured', 'Median', '90th percentile', 'Mean', 'Share of open time'],
         rows: rows.map((r) => [r.state.name, r.elapsed.n, formatDuration(r.elapsed.median), formatDuration(r.elapsed.p90), formatDuration(r.elapsed.mean), formatPercent(shares.get(r.state.id) ?? 0)]),
       }}
     >
       {rows.length === 0 ? (
-        <p className="muted">No issue left an open status in this window, so no durations are known yet.</p>
+        <p className="muted">No work item left an open status in this period.</p>
       ) : (
         <ul className="bars">
           {rows.map((row) => (

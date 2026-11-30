@@ -54,7 +54,7 @@ Use **Change inputs and run again** for each. They test the engine's logic, so e
 | After a run, open **What the result depends on** and pick **Cases it gets right** | The line rises from left to right. If it crosses the dashed break-even line, the sentence names the share where the first year turns positive. Setting Cases it gets right to that value and running again gives an annual net benefit near $0 |
 | Pick **Technology costs** | 0% shows the benefit with free technology. The line falls as costs rise |
 | Import 30 days, then run | The held-out section says the history is too short to split |
-| **Compare** two runs that differ only in Cases it handles | One input is marked Changed. The rest say Same |
+| **Compare** two runs that differ only in Cases it handles | Outcomes first, then only that input, marked Changed. **Show all inputs** lists the rest as Same |
 
 ### A realistic scenario to show
 
@@ -72,7 +72,7 @@ AI ticket classification acting on the first status where someone works on a req
 1. On the Plaudit page, select **Ask Plaudit Analyst** and type, for example: "Draft an AI agent that answers password reset requests in Waiting for support. It costs $800 a month."
 2. Rovo should ask you to confirm the draft action, because it saves something. Confirm it. The agent should say the draft is saved but not run, and list the figures it estimated.
 3. Open the **Simulate** tab. Under **Drafts from Plaudit Analyst**, select **Review and run**. The banner shows the description, and each estimated figure carries an **AI estimate** tag. Change one figure: its tag disappears and the count in the banner falls.
-4. Run it. The result opens with **Some inputs are AI estimates**, and the matching rows under **Assumptions** are tagged AI estimate. The draft has moved to Simulations.
+4. Run it. The result opens with **N figures are unchanged AI estimates**, and the matching rows under **Assumptions** are tagged AI estimate. The draft has moved to Simulations.
 5. Select **Change inputs and run again** and run it: the unchanged estimates stay tagged.
 
 If the agent says nothing after you confirm, open the Simulate tab anyway; the draft is saved. Older community reports describe Rovo hiding replies from actions that create things.

@@ -83,7 +83,7 @@ describe('agent actions report stored results exactly', () => {
     const h = createHarness(project, { app: { hiddenIssueIds: hidden } });
     await beginImport(h.deps, { days: 90 }, h.ctx);
     await h.drain();
-    expect(((await runAction('summary', h.deps, inProject)) as Any).dataWarnings.join()).toMatch(/fewer issues than you can see.*20 of 100/);
+    expect(((await runAction('summary', h.deps, inProject)) as Any).dataWarnings.join()).toMatch(/fewer work items than you can see.*20 of 100/);
   });
 });
 

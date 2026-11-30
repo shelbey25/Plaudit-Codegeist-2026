@@ -2,6 +2,7 @@ import Button from '@atlaskit/button/new';
 import Lozenge from '@atlaskit/lozenge';
 import { useState } from 'react';
 import type { ConfidenceReport, FactorLevel, PrecisionRow, PrecisionUnit } from '../../../../../shared/schemas/simulation';
+import { MethodNotes } from '../../components/MethodNotes';
 import { Card } from '../../components/Card';
 import { DataTable } from '../../components/DataTable';
 import { formatHours, formatMoney, formatPercent } from '../../utils/format';
@@ -47,7 +48,7 @@ export function ConfidenceCard({ confidence: c, probabilityOfSuccess, summary }:
     <Card
       summary={summary}
       title="How sure these results are"
-      subtitle={`Each change is technology minus baseline, paired run by run over ${c.runs} runs that share the same random arrivals.`}
+      subtitle={`Technology minus baseline, paired over ${c.runs} runs.`}
       action={
         <Button appearance="subtle" spacing="compact" onClick={() => setMore(!more)}>
           {more ? 'Fewer statistics' : 'Variance and standard error'}
@@ -87,22 +88,23 @@ export function ConfidenceCard({ confidence: c, probabilityOfSuccess, summary }:
           },
         ]}
       />
-      <ul className="limitations">
+      <dl className="review confidence-shares">
         {c.successInterval && probabilityOfSuccess !== null && (
-          <li>
-            {formatPercent(probabilityOfSuccess)} of runs met every success criterion. With {c.runs} runs, the share is between {formatPercent(c.successInterval[0])} and{' '}
-            {formatPercent(c.successInterval[1])} (95% Wilson interval).
-          </li>
+          <div>
+            <dt>Runs meeting every success criterion</dt>
+            <dd>{`${formatPercent(probabilityOfSuccess)} (95% interval ${formatPercent(c.successInterval[0])} to ${formatPercent(c.successInterval[1])})`}</dd>
+          </div>
         )}
-        <li>
-          Runs with a positive annual net benefit: between {formatPercent(c.positiveInterval[0])} and {formatPercent(c.positiveInterval[1])} (95% Wilson interval).
-        </li>
-      </ul>
+        <div>
+          <dt>Runs with a positive first year</dt>
+          <dd>{`${formatPercent(c.positiveInterval[0])} to ${formatPercent(c.positiveInterval[1])} (95% interval)`}</dd>
+        </div>
+      </dl>
 
       <h3 className="section-title confidence-head">
         Data confidence <Lozenge appearance={level.appearance}>{level.text}</Lozenge>
       </h3>
-      <p className="muted">A heuristic rating of the history and inputs behind these results. It is not a probability.</p>
+      <p className="muted">A heuristic rating, not a probability.</p>
       <ul className="factors">
         {c.data.factors.map((f) => (
           <li key={f.label}>
@@ -115,11 +117,7 @@ export function ConfidenceCard({ confidence: c, probabilityOfSuccess, summary }:
           </li>
         ))}
       </ul>
-      <ul className="limitations muted">
-        {c.notes.map((note) => (
-          <li key={note}>{note}</li>
-        ))}
-      </ul>
+      <MethodNotes notes={[...c.notes, 'Intervals on shares are 95% Wilson intervals.']} />
     </Card>
   );
 }

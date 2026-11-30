@@ -36,7 +36,7 @@ export function DescribeCard({ projectId, onFilled, onBlank }: { projectId: stri
   };
 
   return (
-    <Card title="Test a technology" subtitle="Find out whether it would pay off for this team before you pay for a pilot. Describe it in your own words or paste what the vendor says. AI fills in the simulation, and you check every figure before it runs.">
+    <Card title="Test a technology" subtitle="Describe it, or paste the vendor's pitch. AI fills in the figures, and you check each one before it runs.">
       <div className="field">
         <label htmlFor={id}>What it does</label>
         <textarea
@@ -53,7 +53,7 @@ export function DescribeCard({ projectId, onFilled, onBlank }: { projectId: stri
         <span className="field-hint">{`${text.length.toLocaleString('en-US')} of ${MAX.toLocaleString('en-US')} characters.`}</span>
       </div>
       <label className="schedule-toggle describe-option">
-        <input type="checkbox" checked={useConfluence} onChange={(e) => setUseConfluence(e.target.checked)} /> Also read Confluence pages linked to this project, as you can see them
+        <input type="checkbox" checked={useConfluence} onChange={(e) => setUseConfluence(e.target.checked)} /> Also read linked Confluence pages
       </label>
       {error && (
         <SectionMessage appearance="warning" title="It could not be filled in">
@@ -82,7 +82,7 @@ export function DescribeCard({ projectId, onFilled, onBlank }: { projectId: stri
         )}
       </div>
       <p className="muted list-hint">
-        Uses Forge LLMs, Claude models hosted by Atlassian. Your description stays on Atlassian and is saved with the draft. Each fill is billed to the app's Forge account, about one cent. You can also ask Plaudit Analyst in Rovo to draft one.
+        Runs on Forge LLMs, so your description stays on Atlassian. You can also ask Plaudit Analyst in Rovo.
       </p>
     </Card>
   );

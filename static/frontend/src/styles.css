@@ -456,3 +456,13 @@ html, body { background: var(--ds-surface, #ffffff); color: var(--pl-ink); }
   .tile { padding: 2px 0 2px 12px; }
 }
 .actions-or { align-self: center; }
+
+/* A table with one short note under it, inside a section that already has its heading. */
+.stack-tight { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+/* How a figure was calculated: a quiet link under the evidence, the notes only when asked for. */
+.method-notes { margin-top: 12px; }
+.method-notes > button { margin-left: -8px; }
+.method-notes .limitations { margin-top: 8px; }
+.confidence-shares { margin: 12px 0 4px; }
+.compare-section + .compare-section { margin-top: 28px; }
+.compare-more { display: block; margin: 8px 0 0 -8px; }

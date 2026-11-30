@@ -103,12 +103,12 @@ export function SimulationForm({ projectId, setup, initial, initialName, draft, 
           {draft.description && <p className="draft-quote">{draft.description}</p>}
           <p>
             {aiCount > 0
-              ? `${aiCount} ${aiCount === 1 ? 'figure is an AI estimate' : 'figures are AI estimates'}, tagged below. Check each one. Changing a figure removes its tag. Any estimate left unchanged stays labelled in the results.`
-              : 'You have replaced every AI estimate. The remaining figures are Plaudit defaults.'}
+              ? `${aiCount} ${aiCount === 1 ? 'figure is an AI estimate' : 'figures are AI estimates'}, tagged below. Check each before running.`
+              : 'Every AI estimate has been replaced.'}
           </p>
         </SectionMessage>
       )}
-      <Card title="What you are testing" subtitle="Its figures are your assumptions until a pilot measures them.">
+      <Card title="What you are testing">
         <div className="form-grid">
           <div className="field">
             <label htmlFor="tech-name">Technology name</label>
@@ -163,7 +163,7 @@ export function SimulationForm({ projectId, setup, initial, initialName, draft, 
       </Card>
 
       <h2 className="dash-section-title form-fine-title">Fine-tune <span className="muted">(optional)</span></h2>
-      <p className="muted form-fine-hint">Plaudit filled these from your history and sensible defaults. Open any to check or change them.</p>
+      <p className="muted form-fine-hint">Filled in from your history and defaults.</p>
 
       <Card title="How it performs" summary={performanceSummary(t, labels)}>
         <div className="form-grid">
@@ -185,7 +185,7 @@ export function SimulationForm({ projectId, setup, initial, initialName, draft, 
 
       <SideEffectsCard effects={effects} activities={activities} people={o.peopleAvailable} aiIndexes={aiEffects} onChange={(next) => set.tech({ sideEffects: next })} summary={effectsSummary(effects)} />
 
-      <Card title="Team and workload" summary={teamSummary(config, setup, workPerDay)} subtitle="Hands-on time is the time a person actively works on a visit. Plaudit cannot see it in Jira unless time is logged, so check these figures.">
+      <Card title="Team and workload" summary={teamSummary(config, setup, workPerDay)} subtitle="Hands-on time is measured only where time is logged in Jira, so check it.">
         <div className="form-grid">
           {o.roles?.enabled ? (
             <div className="field">
@@ -305,7 +305,7 @@ export function SimulationForm({ projectId, setup, initial, initialName, draft, 
         </div>
       </Card>
 
-      <Card title="Success, and how it runs" summary={runSummary(config)} subtitle="A pilot counts as a success only if every chosen criterion is met.">
+      <Card title="Success, and how it runs" summary={runSummary(config)} subtitle="Success means every chosen criterion is met.">
         {goals.length > 0 && (
           <p className="goals-hint">
             <SourceTag source="atlassian" />
@@ -391,7 +391,7 @@ function Review({ name, config, setup, draft, onBack, onRun, busy }: { name: str
     ['Run settings', `${config.run.days} days, ${config.run.replications} runs, seed ${config.run.seed}. Then each of 7 inputs is varied, and the baseline is checked against history it was not built from.`],
   ];
   return (
-    <Card title="Review before running" subtitle="Results are estimates that depend on these inputs. Plaudit does not change anything in Jira.">
+    <Card title="Review before running" subtitle="Plaudit never changes anything in Jira.">
       <dl className="review">
         {rows.map(([term, value, estimated]) => (
           <div key={term}>

@@ -27,15 +27,15 @@ export function Guide() {
       <ol className="guide-steps">
         <li className="guide-now">
           <strong>1. See how work moves</strong>
-          <span>You are here: how long work takes and where the time goes.</span>
+          <span>You are here: how long work takes, and where.</span>
         </li>
         <li>
           <strong>2. Describe a technology</strong>
-          <span>Select Test a technology, then say what it does in your own words.</span>
+          <span>Select Test a technology and say what it does.</span>
         </li>
         <li>
           <strong>3. Get an answer you can trust</strong>
-          <span>Pilot it, revise it, or not yet, and how sure Plaudit is.</span>
+          <span>Pilot it, revise it, or wait, with how sure Plaudit is.</span>
         </li>
       </ol>
       <div className="guide-actions">
