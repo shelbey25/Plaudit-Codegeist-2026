@@ -612,7 +612,7 @@ describe('lifecycles by group', () => {
     expect(calls('getLifecycleGroups')).toEqual([{ projectId: '10042', kind: 'tag' }]);
   });
 
-  it('switches to work types inside the section, and can narrow every tab to one group', async () => {
+  it('switches to work types inside the section, with no filter button on each group', async () => {
     respond(withGroups);
     render(<App />);
     await userEvent.click(await screen.findByRole('tab', { name: 'Lifecycles' }));
@@ -623,9 +623,7 @@ describe('lifecycles by group', () => {
     expect(screen.getByRole('button', { name: 'Common lifecycles' }).getAttribute('aria-expanded')).toBe('true');
     await userEvent.click(screen.getByLabelText('Tag'));
     await screen.findByRole('heading', { level: 3, name: 'booking-client' });
-    respond({ ...withGroups, getGroup: { group: BOOKING, snapshot: bookingSnapshot } });
-    await userEvent.click(screen.getByRole('button', { name: 'Filter to booking-client' }));
-    expect(await screen.findByText('Work items tagged "booking-client"')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Filter to / })).toBeNull();
   });
 });
 

@@ -41,7 +41,7 @@ If Plaudit says there is not enough history to simulate, it names the counts it 
 
 ## 4. Look at one tag
 
-Open **Lifecycles**, then **Common lifecycles**: work items are grouped by tag, such as booking-client or onboarding, each with its time to finish, where its time goes, its usual route, and its costliest detour. Switch **Group by** to work type or component. **Filter to** a group, or choose one under **Filter**, to narrow every tab to those work items. If the list says to import again, the last import was made before tags existed.
+Open **Lifecycles**, then **Common lifecycles**: work items are grouped by tag, such as booking-client or onboarding, each with its time to finish, where its time goes, its usual route, and its costliest detour. Switch **Group by** to work type or component. Choose one under **Filter** to narrow every tab to those work items. If the list says to import again, the last import was made before tags existed.
 
 ## 5. Run a simulation
 

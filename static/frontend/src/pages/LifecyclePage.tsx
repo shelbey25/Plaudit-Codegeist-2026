@@ -24,15 +24,12 @@ export function LifecyclePage({
   groupId,
   scope,
   groups,
-  onPick,
 }: {
   snapshot: ObservationSnapshot;
   groupId: string | null;
   scope: string;
   /** Which tags, work types, request types, and components exist. Null for imports made before groups. */
   groups?: GroupIndex | null;
-  /** Shows only that group's work items on every tab. */
-  onPick?: (groupId: string) => void;
 }) {
   // A grouping that splits the work exactly as work types do would show the same groups twice under other names.
   const kinds = KIND_ORDER.filter((kind) => groups?.groups.some((g) => g.kind === kind) && !(groups && repeatsWorkTypes(groups, kind)));
@@ -46,7 +43,7 @@ export function LifecyclePage({
         <Disclosure lazy title="Common lifecycles" description={`How each ${listed} moves from start to finish.`}>
           <div className="stack">
             {kinds.length > 1 && <GroupByControl kinds={kinds} value={by} onChange={setBy} />}
-            <GroupedLifecycles projectId={snapshot.projectId} jobId={snapshot.importJobId} kind={by} onPick={onPick} />
+            <GroupedLifecycles projectId={snapshot.projectId} jobId={snapshot.importJobId} kind={by} />
           </div>
         </Disclosure>
       )}
@@ -114,7 +111,7 @@ function GroupByControl({ kinds, value, onChange }: { kinds: GroupKind[]; value:
 
 /** Each group of one kind, with how its work items typically move. */
 /** Every group's figures in full, largest first, inside the one closed Lifecycles section. */
-function GroupedLifecycles({ projectId, jobId, kind, onPick }: { projectId: string; jobId: string; kind: GroupKind; onPick?: (groupId: string) => void }) {
+function GroupedLifecycles({ projectId, jobId, kind }: { projectId: string; jobId: string; kind: GroupKind }) {
   const [data, setData] = useState<LifecycleGroups | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Kept when the grouping changes, so the same comparison shows for the new groups.
@@ -157,7 +154,7 @@ function GroupedLifecycles({ projectId, jobId, kind, onPick }: { projectId: stri
                 <h3 className="lgroup-title">{g.name}</h3>
                 <span className="muted">{groupCounts(g)}</span>
               </div>
-              <GroupFacts group={g} onPick={onPick} />
+              <GroupFacts group={g} />
             </section>
           ))}
         </div>
@@ -170,7 +167,7 @@ const groupCounts = (g: LifecycleGroup) =>
   `${formatCount(g.cases)} ${g.cases === 1 ? 'work item' : 'work items'}, ${formatCount(g.completed)} finished${g.reopened > 0 ? `, ${formatPercent(g.completed > 0 ? g.reopened / g.completed : 0)} reopened` : ''}`;
 
 /** One group's figures. */
-function GroupFacts({ group: g, onPick }: { group: LifecycleGroup; onPick?: (groupId: string) => void }) {
+function GroupFacts({ group: g }: { group: LifecycleGroup }) {
   const c = g.cycleTimeSeconds;
   return (
     <>
@@ -224,13 +221,6 @@ function GroupFacts({ group: g, onPick }: { group: LifecycleGroup; onPick?: (gro
           </div>
         )}
       </dl>
-      {onPick && (
-        <p className="list-hint">
-          <button type="button" className="link-button" onClick={() => onPick(g.id)}>
-            Filter to {g.name}
-          </button>
-        </p>
-      )}
     </>
   );
 }
