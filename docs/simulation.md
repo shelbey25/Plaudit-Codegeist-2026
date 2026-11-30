@@ -84,14 +84,19 @@ If the agent says nothing after you confirm, open the Simulate tab anyway; the d
 3. In the results, **New time it adds** lists the hands-on hours a month each one added. **Money, per month** shows **Training, once**. The recommendation says how many hours the new time adds.
 4. In Rovo, ask: "Walk through our flow with an AI receptionist on Triage and find the new work it adds." The agent should read the steps in order, propose costs with reasons, and save each with a confirmation. Open the draft: each cost is tagged AI estimate with the agent's reason.
 
-### Teams and goals from Teamwork Graph
+### The Organization tab
 
-1. On **Overview**, under **Teams and goals**, select **Load from Atlassian**. It reads as you, so it shows only teams and goals you can see, and it is not stored.
-2. With a team linked to the project in Jira, it lists the team and its size, and sets it beside the people seen moving issues and the team the simulation assumes. With none linked, it says team size remains an assumption. To link one, open the Jira project's settings, or the team's page in Atlassian, and connect the team to the project.
-3. Goals appear when recent work items are linked to goals in Atlassian Goals. Pull requests appear when a development tool is connected to Jira.
-4. In a new simulation, open **Team and workload** and select **Check the team size in Atlassian**, then **Use** it. The people figure is tagged From Atlassian, and the results say so under Assumptions. Linked goals appear above the success criteria.
+The tab sits between Lifecycles and Simulate and always covers the whole project, whatever the filter.
 
-Teamwork Graph is in Preview. If the panel reports it could not be read, the rest of Plaudit is unaffected.
+1. It opens with a Summary, laid out like the Overview's: a headline on how many people moved work and in how many groups, then findings on who works across every status and how well each status is covered, and a next step.
+2. **Linked teams, goals, and engineering work** reads Atlassian's Teamwork Graph as you when the tab first opens, with no button, and keeps it for the rest of the visit; **Refresh** reads it again. It shows only teams and goals you can see, and nothing is stored.
+3. With a team linked to the project in Jira, it lists the team, its size, and the other Jira projects the team works in, so you can see when only part of its time goes to this one. It sets the team's size beside the people seen moving work items and the team the simulation assumes. With none linked, it says team size remains an assumption. To link one, open the Jira project's settings, or the team's page in Atlassian, and connect the team to the project.
+4. Goals appear when recent work items are linked to goals in Atlassian Goals. Pull requests and deployments appear when a development tool is connected to Jira. Neither is looked up for sample history, whose work items are invented.
+5. **Who does the work** lists the groups of people history shows, by the statuses they move work out of (the same Group A, Group B, and Shared the simulation can split the team into), and how many people moved work out of each status. A status only one person covers is marked **One person**.
+6. **How work connects** shows the share of work items linked to others, part of a larger item, or waiting on other work, how often the assignee changes, and the link types, with duplicates called out.
+7. In a new simulation, open **Team and workload** and select **Check the team size in Atlassian**, then **Use** it. The people figure is tagged From Atlassian, and the results say so under Assumptions. Linked goals appear above the success criteria.
+
+Teamwork Graph is in Preview. If it cannot be read, the rest of the tab and of Plaudit is unaffected.
 
 ### Test a technology: describe it
 

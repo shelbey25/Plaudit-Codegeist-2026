@@ -35,6 +35,13 @@ const MEMBERS = `query plaudit_teamMembers($teamAri: ID!, $after: String) {
     pageInfo { hasNextPage endCursor }
   }
 }`;
+/** Spaces a team links to. Only Jira's are selected; Confluence spaces would need another scope. */
+const SPACES = `query plaudit_teamSpaces($teamAri: ID!) {
+  spacesByAtlassianTeam(teamAri: $teamAri, first: ${PAGE}) {
+    edges { node { __typename ... on JiraSpace { id key name } } }
+    pageInfo { hasNextPage endCursor }
+  }
+}`;
 /** Per work item. Each is tried alone first, because one unsupported field fails a whole query. */
 const ITEM_FIELDS = {
   goals: `goals: jiraWorkItemGoals(id: $id, first: ${PAGE}) { edges { node { __typename ... on AtlassianGoal { id name dueDateEndedAt archived } } } }`,
@@ -46,6 +53,7 @@ const itemQuery = (fields: readonly ItemField[]) => `query plaudit_workItemConte
 
 const goalNode = z.object({ id: z.string(), name: z.string().min(1), dueDateEndedAt: z.string().nullish(), archived: z.boolean().nullish() });
 const teamNode = z.object({ id: z.string(), displayName: z.string().nullish() });
+const spaceNode = z.object({ id: z.string(), key: z.string().min(1), name: z.string().min(1) });
 const prNode = z.object({ status: z.string().nullish() });
 const deploymentNode = z.object({ state: z.string().nullish(), environment: z.object({ type: z.string().nullish() }).nullish() });
 
@@ -92,6 +100,8 @@ export interface CollectInput {
   sampleSize?: number;
   /** Milliseconds allowed, so a resolver or agent action finishes in time. */
   budgetMs: number;
+  /** Why no work items are given, when it is not that history has yet to be imported. */
+  noWorkItems?: string;
   now?: () => number;
 }
 
@@ -132,6 +142,7 @@ export async function collectOrganizationContext(transport: GraphTransport, inpu
     const memberIds = new Set<string>();
     let unidentified = 0;
     let peopleKnown = teams.length > 0;
+    let projectsUnknown = 0;
     await pool(teams, deadline, now, async (team) => {
       let members = 0;
       let complete = false;
@@ -156,9 +167,26 @@ export async function collectOrganizationContext(transport: GraphTransport, inpu
         peopleKnown = false;
       }
       if (!complete) peopleKnown = false;
-      context.teams.push({ name: team.name, members: complete || members > 0 ? members : null, membersComplete: complete });
+      // The other Jira projects the team works in: its time is shared with them.
+      let otherProjects: { key: string; name: string }[] | null = null;
+      let moreProjects = false;
+      try {
+        const c = edgesOf(await run(transport, SPACES, { teamAri: team.id }), 'spacesByAtlassianTeam');
+        if (c) {
+          otherProjects = nodes(c).flatMap((node) => {
+            const space = spaceNode.safeParse(node);
+            return space.success && space.data.id !== spaceAri ? [{ key: space.data.key.slice(0, 20), name: space.data.name.slice(0, 120) }] : [];
+          });
+          moreProjects = c.pageInfo?.hasNextPage === true;
+        }
+      } catch {
+        // Unknown, not none: said once below.
+      }
+      if (otherProjects === null) projectsUnknown += 1;
+      context.teams.push({ name: team.name, members: complete || members > 0 ? members : null, membersComplete: complete, otherProjects, moreProjects });
     });
     context.teams.sort((a, b) => a.name.localeCompare(b.name));
+    if (projectsUnknown > 0) notes.push(projectsUnknown === teams.length ? 'The other projects linked teams work in could not be read here.' : `The other projects of ${projectsUnknown} linked ${projectsUnknown === 1 ? 'team' : 'teams'} could not be read.`);
     // Member IDs are used only to avoid counting someone in two teams twice. They are not kept.
     context.people = peopleKnown ? memberIds.size + unidentified : null;
     if (teams.length === 0) notes.push('No Atlassian team is linked to this project, or you cannot see the linked teams.');
@@ -171,7 +199,7 @@ export async function collectOrganizationContext(transport: GraphTransport, inpu
   // Goals and engineering work linked to the most recent work items.
   const sample = input.workItemIds.slice(0, input.sampleSize ?? SAMPLE_SIZE);
   if (sample.length === 0) {
-    notes.push('Import history first, so recent work items can be checked for goals and linked engineering work.');
+    notes.push(input.noWorkItems ?? 'Import history first, so recent work items can be checked for goals and linked engineering work.');
     return context;
   }
   const ari = (id: string) => `ari:cloud:jira:${input.cloudId}:issue/${id}`;
@@ -258,7 +286,13 @@ export function contextInsights(context: OrganizationContext, baseline: { active
   const teamNames = context.teams.map((t) => t.name).join(', ');
   if (context.teams.length > 0 && context.people !== null) {
     out.push(`${context.teams.length === 1 ? `The team ${teamNames} is` : `${context.teams.length} teams (${teamNames}) are`} linked to this project, with ${context.people} ${context.people === 1 ? 'member' : 'members'}.`);
-    if (baseline.activePeople !== null) out.push(`${baseline.activePeople} people moved issues during the observed period.`);
+    for (const team of context.teams.filter((t) => (t.otherProjects?.length ?? 0) > 0).slice(0, 3)) {
+      const names = team.otherProjects!.map((p) => p.name);
+      const count = `${names.length}${team.moreProjects ? ' or more' : ''}`;
+      const listed = names.length > 3 ? `${names.slice(0, 3).join(', ')}, and others` : names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+      out.push(`${team.name} also works in ${count} other ${names.length === 1 && !team.moreProjects ? 'project' : 'projects'} (${listed}), so only part of its time goes to this one.`);
+    }
+    if (baseline.activePeople !== null) out.push(`${baseline.activePeople} people moved work items during the observed period.`);
     if (baseline.modelPeople !== null) {
       out.push(
         baseline.modelPeople < context.people

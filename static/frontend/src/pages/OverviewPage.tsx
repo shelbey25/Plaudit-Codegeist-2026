@@ -2,7 +2,6 @@ import type { GroupIndex, ImportProgress, ObservationSnapshot, SimulationReadine
 import { ACTIVITY_MISSING, BreakdownCards, ConversationCard, LoggedWorkCard, ServiceTargetsCard } from '../components/ActivityPanel';
 import { Card } from '../components/Card';
 import { FlowSection } from '../components/FlowCharts';
-import { OrganizationPanel } from '../components/OrganizationPanel';
 import { Guide } from '../components/Guide';
 import { OverviewSummary } from '../components/OverviewSummary';
 import { QualityPanel } from '../components/QualityPanel';
@@ -25,7 +24,6 @@ export function OverviewPage({
   groups = null,
   onTest,
   onLoadSample,
-  onPick,
 }: {
   snapshot: ObservationSnapshot;
   job: ImportProgress | null;
@@ -37,8 +35,6 @@ export function OverviewPage({
   /** Opens the Simulate tab at its start, where a technology is described or a blank form begun. */
   onTest: () => void;
   onLoadSample: () => void;
-  /** Shows only that group's work items on every tab. */
-  onPick?: (groupId: string) => void;
 }) {
   const { totals, coverage, activity } = snapshot;
   // The summary already gives time to finish, the backlog, and rework. The flow tiles add what it does not: how demand moved.
@@ -54,7 +50,6 @@ export function OverviewPage({
           weekly={snapshot.weekly}
           groups={groups}
           filtered={scope !== null}
-          onPick={onPick}
           tiles={
             flow && (
               <div className="tiles tiles-2">
@@ -86,11 +81,7 @@ export function OverviewPage({
         )}
       </Section>
 
-      <Section title="Teams and goals">
-        <OrganizationPanel projectId={snapshot.projectId} />
-      </Section>
-
-      <Disclosure title="Breakdowns" description="Work items by type, resolution, link, and component.">
+      <Disclosure title="Breakdowns" description="Work items by type, resolution, and component.">
         <BreakdownCards activity={activity} caseTypes={snapshot.caseTypes} />
       </Disclosure>
 

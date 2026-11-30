@@ -126,7 +126,7 @@ async function walkthrough(deps: ActionDeps, projectId: string, payload: ActionP
 
 /** Teams and goals from Teamwork Graph, if it can be read as this person in chat. Small, so the action answers quickly. */
 async function organizationFor(deps: ActionDeps, projectId: string, modelPeople: number, activePeople: number | null): Promise<object | string> {
-  if (!deps.graph || !deps.cloudId) return 'Not available in chat. The Overview on the Plaudit page shows teams and goals from Teamwork Graph.';
+  if (!deps.graph || !deps.cloudId) return 'Not available in chat. The Organization tab on the Plaudit page shows teams and goals from Teamwork Graph.';
   try {
     const all = await deps.store.getGroup(projectId, ALL_CASES);
     const context = await collectOrganizationContext(deps.graph, {
@@ -139,12 +139,16 @@ async function organizationFor(deps: ActionDeps, projectId: string, modelPeople:
     });
     return {
       insights: contextInsights(context, { activePeople, modelPeople }),
-      teams: context.teams.map((t) => ({ team: plain(t.name), members: t.members === null ? 'Unknown' : String(t.members) })),
+      teams: context.teams.map((t) => ({
+        team: plain(t.name),
+        members: t.members === null ? 'Unknown' : String(t.members),
+        alsoWorksIn: t.otherProjects === undefined || t.otherProjects === null ? 'Unknown' : t.otherProjects.map((p) => plain(p.name)).join(', ') || 'Only this project',
+      })),
       goals: context.goals.map((g) => ({ goal: plain(g.name), due: g.due ?? 'No due date', recentWorkItemsLinked: String(g.workItems) })),
       notes: context.notes,
     };
   } catch {
-    return 'Teamwork Graph could not be read from chat. The Overview on the Plaudit page may show it.';
+    return 'Teamwork Graph could not be read from chat. The Organization tab on the Plaudit page may show it.';
   }
 }
 

@@ -166,7 +166,7 @@ describe('observations', () => {
       getRecentTransitions: [{ eventId: 'e', caseKey: 'SUP-77', from: OPEN, to: DONE, timestamp: '2026-11-25T10:00:00.000Z', actorType: 'human' }],
     });
     render(<App />);
-    expect((await screen.findAllByRole('tab')).map((t) => t.textContent)).toEqual(['Overview', 'Lifecycles', 'Simulate']);
+    expect((await screen.findAllByRole('tab')).map((t) => t.textContent)).toEqual(['Overview', 'Lifecycles', 'Organization', 'Simulate']);
     await userEvent.click(screen.getByRole('tab', { name: 'Lifecycles' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Moves between statuses' }));
     const transitions = screen.getByRole('table', { name: 'Observed transitions' });
@@ -731,7 +731,7 @@ describe('how work flows, advanced', () => {
     getGroup: { group: BOOKING, snapshot: bookingSnapshot },
   };
 
-  it('widens one chart, splits it by tag, and says which tag changed most', async () => {
+  it('widens one chart and splits it by tag, with a table for each line', async () => {
     respond(responders);
     render(<App />);
     const created = await screen.findByRole('region', { name: 'Created and completed' });
@@ -739,25 +739,25 @@ describe('how work flows, advanced', () => {
     await userEvent.click(within(created).getByRole('button', { name: 'Advanced' }));
     expect(within(created).getByRole('button', { name: 'Hide advanced' }).getAttribute('aria-expanded')).toBe('true');
     expect(within(created).getByLabelText('Break down by')).toBeTruthy();
-    expect(await within(created).findByText('booking-client changed most: 10 → 20 created a week, up 100%.')).toBeTruthy();
-    const table = within(created).getByRole('table', { name: 'Created a week, by tag' });
+    const table = await within(created).findByRole('table', { name: 'Created a week, by tag' });
     expect(within(table).getAllByRole('row').map((row) => row.textContent)).toEqual(['TagFirst 4 weeksLast 4 weeksChange', 'booking-client1020+100%', 'onboarding56+20%']);
     expect(within(created).getByText('A work item can have several tags, so the lines can add up to more than the total.')).toBeTruthy();
     expect(calls('getWeeklyBreakdown')).toEqual([{ projectId: '10042', kind: 'tag' }]);
 
+    // The table says what changed; no summary sits above it.
+    expect(within(created).queryByText(/changed most/)).toBeNull();
     await userEvent.click(within(created).getByLabelText('Completed'));
-    expect(within(created).getByText('onboarding changed most: 4 → 12 completed a week, up 200%.')).toBeTruthy();
+    const completed = within(created).getByRole('table', { name: 'Completed a week, by tag' });
+    expect(within(completed).getAllByRole('row').map((row) => row.textContent)).toEqual(['TagFirst 4 weeksLast 4 weeksChange', 'booking-client88About the same', 'onboarding412+200%']);
 
     // The other chart widens instead, from the figures already fetched.
     const backlog = screen.getByRole('region', { name: 'Open backlog' });
     await userEvent.click(within(backlog).getByRole('button', { name: 'Advanced' }));
     expect(within(created).getByRole('button', { name: 'Advanced' })).toBeTruthy();
     expect(within(created).queryByLabelText('Break down by')).toBeNull();
-    expect(within(backlog).getByText(/^booking-client has the most open work: 7 of the 12 open at the end of the week of /)).toBeTruthy();
+    expect(within(backlog).getByRole('table', { name: 'Open work items, by tag' })).toBeTruthy();
+    expect(within(backlog).queryByText(/has the most open work/)).toBeNull();
     expect(calls('getWeeklyBreakdown')).toHaveLength(1);
-
-    await userEvent.click(within(backlog).getByRole('button', { name: 'Filter to booking-client' }));
-    await waitFor(() => expect(calls('getGroup')).toEqual([{ projectId: '10042', groupId: BOOKING.id }]));
   });
 
   it('offers no breakdown while a filter is on, since one group has no groups to compare', async () => {
@@ -769,5 +769,64 @@ describe('how work flows, advanced', () => {
     expect(within(created).getByText('Clear the filter to break this down by work type, component, or tag.')).toBeTruthy();
     expect(within(created).queryByLabelText('Break down by')).toBeNull();
     expect(calls('getWeeklyBreakdown')).toEqual([]);
+  });
+});
+
+describe('organization', () => {
+  const structure = {
+    people: 9, sample: false,
+    roles: [
+      { id: 'role-1', states: ['Open', 'Triage'], people: 3, share: 0.42, shared: false },
+      { id: 'role-2', states: ['In progress', 'Escalated'], people: 5, share: 0.37, shared: false },
+      { id: 'role-3', states: ['Open', 'Triage', 'In progress', 'Escalated'], people: 1, share: 0.21, shared: true },
+    ],
+    statuses: [
+      { name: 'Open', people: 4, moves: 600 }, { name: 'Triage', people: 4, moves: 590 },
+      { name: 'In progress', people: 6, moves: 900 }, { name: 'Escalated', people: 1, moves: 50 },
+    ],
+    reassignments: { total: 701, perWorkItem: 1.08 },
+    blocked: { workItems: 17, share: 0.026, heldHours: 3.2, outside: 0 },
+    children: { workItems: 102, share: 0.157, heldHours: 29, outside: 3 },
+    links: { workItems: 92, share: 0.142, types: [{ name: 'relates to', count: 56 }, { name: 'duplicates', count: 19 }] },
+  };
+  const organization = {
+    context: {
+      fetchedAt: '2026-11-25T12:00:00.000Z', reachable: true, people: 12, sampledWorkItems: 20, workItemsWithGoals: 0, goals: [], workItemsWithPullRequests: 0,
+      pullRequests: { open: 0, merged: 0, declined: 0, other: 0 }, workItemsWithDeployments: 0, deployments: { total: 0, production: 0, failed: 0 }, notes: [],
+      teams: [{ name: 'Service desk', members: 12, membersComplete: true, otherProjects: [{ key: 'BILL', name: 'Billing' }], moreProjects: false }],
+    },
+    insights: ['Service desk also works in 1 other project (Billing), so only part of its time goes to this one.'],
+  };
+
+  it('is its own tab, read from Atlassian only once it opens, with who does the work and how it connects', async () => {
+    respond({ getOverview: overview(), getWorkStructure: structure, getOrganizationContext: organization });
+    render(<App />);
+    await screen.findByRole('tab', { name: 'Organization' });
+    expect(screen.queryByRole('heading', { name: 'Teams and goals' })).toBeNull();
+    expect(calls('getOrganizationContext')).toEqual([]);
+    expect(calls('getWorkStructure')).toEqual([]);
+    await userEvent.click(screen.getByRole('tab', { name: 'Organization' }));
+    const summary = await screen.findByRole('region', { name: 'Summary' });
+    expect(await within(summary).findByText('9 people moved this project\'s work, in 2 groups that pass it between them.')).toBeTruthy();
+    expect(within(summary).getByText('One person works across all 4 statuses and makes 21% of all moves.')).toBeTruthy();
+    expect(within(summary).getByText('Only one person moves work out of Escalated.')).toBeTruthy();
+    expect(within(summary).getByText('Agree who covers Escalated when that person is away.')).toBeTruthy();
+    // Loaded without a button, as the person viewing.
+    expect(await screen.findByText(/Service desk also works in 1 other project/)).toBeTruthy();
+    expect(calls('getOrganizationContext')).toEqual([{ projectId: '10042' }]);
+    expect(within(screen.getByRole('table', { name: 'Linked teams' })).getByText('Billing')).toBeTruthy();
+    const groupsTable = screen.getByRole('table', { name: 'Groups' });
+    expect(within(groupsTable).getByText('Group A')).toBeTruthy();
+    expect(within(groupsTable).getByText('Every status')).toBeTruthy();
+    expect(within(screen.getByRole('table', { name: 'Cover for each status' })).getByText('One person')).toBeTruthy();
+    expect(within(screen.getByRole('group', { name: 'Part of a larger item' })).getByText('The larger item waits a median 29 h for its last part')).toBeTruthy();
+    expect(screen.getByText('14% of work items link to another. 19 are duplicates: the same request raised twice.')).toBeTruthy();
+    expect(screen.getByText(/^3 work items link to work Plaudit did not import/)).toBeTruthy();
+
+    // Back and forth between tabs reads Atlassian once.
+    await userEvent.click(screen.getByRole('tab', { name: 'Overview' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Organization' }));
+    await screen.findByText(/Service desk also works in/);
+    expect(calls('getOrganizationContext')).toHaveLength(1);
   });
 });

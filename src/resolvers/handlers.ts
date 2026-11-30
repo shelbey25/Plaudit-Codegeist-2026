@@ -12,6 +12,7 @@ import type {
   RecentTransition,
   TimeWindow,
   WeeklyBreakdown,
+  WorkStructure,
 } from '../../shared/schemas/api';
 import type { JiraClient } from '../integrations/jira/client';
 import { buildWindowJql } from '../integrations/jira/jql';
@@ -23,6 +24,7 @@ import { startImport, type ImportDeps } from '../services/importService';
 import { toLifecycle } from '../services/lifecycle';
 import { lifecycleGroups, MAX_LIFECYCLE_GROUPS } from '../services/lifecycleGroups';
 import { MAX_BREAKDOWN_SERIES, weeklyBreakdown } from '../services/weeklyBreakdown';
+import { workStructure } from '../services/workStructure';
 import { aiLabels } from '../../shared/aiLabels';
 import { simulationConfigSchema, type SimulationRunView, type SimulationSetup, type SimulationSummary, type TechnologyDraft } from '../../shared/schemas/simulation';
 import { cancelRun, deleteRun, startRun, toView, type SimulationMessage } from '../simulation/runService';
@@ -260,6 +262,18 @@ export const getWeeklyBreakdown: Handler<WeeklyBreakdown> = async (deps, payload
   return weeklyBreakdown(input.kind, shown, records, snapshot.weekly, ofKind.length - shown.length);
 };
 
+/**
+ * Who does the work and how it connects, from stored history: groups of people, cover for each status,
+ * links, parent items, and reassignments. Aggregates only, like the snapshot.
+ */
+export const getWorkStructure: Handler<WorkStructure> = async (deps, payload, ctx) => {
+  const id = resolveProjectId(parse(projectInput, payload).projectId, ctx);
+  await requireView(deps.userClient, id);
+  const [model, snapshot] = await Promise.all([deps.store.getModel(id), deps.store.getSnapshot(id)]);
+  if (!model || !snapshot) throw new AppError('NOT_FOUND', 'Import history to see who does the work and how it connects.');
+  return workStructure(model, snapshot);
+};
+
 export const getSimulationSetup: Handler<SimulationSetup> = async (deps, payload, ctx) => {
   const id = resolveProjectId(parse(projectInput, payload).projectId, ctx);
   await requireView(deps.userClient, id);
@@ -349,8 +363,8 @@ export const getOrganizationContext: Handler<OrganizationContextResponse> = asyn
     workItemIds: sample ? [] : (all?.caseIds ?? []).filter((caseId) => /^\d+$/.test(caseId)),
     budgetMs: CONTEXT_BUDGET_MS,
     now: deps.now,
+    ...(sample ? { noWorkItems: SAMPLE_GRAPH_NOTE } : {}),
   });
-  if (sample) context.notes.push(SAMPLE_GRAPH_NOTE);
   return {
     context,
     insights: contextInsights(context, sample ? { activePeople: null, modelPeople: null } : { activePeople: snapshot?.totals.distinctActors ?? null, modelPeople: model?.defaults.peopleAvailable ?? null }),
@@ -436,6 +450,7 @@ export const handlers = {
   getLifecycles,
   getLifecycleGroups,
   getWeeklyBreakdown,
+  getWorkStructure,
   getSimulationSetup,
   startSimulation,
   listSimulations,

@@ -4,6 +4,8 @@ export interface FakeTeam {
   id: string;
   displayName: string;
   members: string[];
+  /** Jira and Confluence spaces the team links to. */
+  spaces?: { __typename: 'JiraSpace' | 'ConfluenceSpace'; id: string; key: string; name: string }[];
 }
 export interface FakeItem {
   goals?: { id: string; name: string; dueDateEndedAt?: string | null; archived?: boolean }[];
@@ -15,7 +17,7 @@ export interface FakeGraphOptions {
   /** By work item ARI. */
   items?: Record<string, FakeItem>;
   /** Curated fields the site does not support. */
-  unsupported?: ('goals' | 'pullRequests' | 'deployments')[];
+  unsupported?: ('goals' | 'pullRequests' | 'deployments' | 'spaces')[];
   status?: number;
   /** Milliseconds each call advances the fake clock. */
   delay?: number;
@@ -45,6 +47,13 @@ export class FakeGraph implements GraphTransport {
       const team = (this.options.teams ?? []).find((t) => t.id === variables.teamAri);
       const members = (team?.members ?? []).map((id) => ({ __typename: 'AtlassianUser', id }));
       return { status: 200, body: { data: { atlassianTeamMembers: page(members, variables.after) } } };
+    }
+    if (query.includes('plaudit_teamSpaces')) {
+      if (this.options.unsupported?.includes('spaces')) return { status: 200, body: { data: null, errors: [{ message: 'Cannot query field "spacesByAtlassianTeam" on type "Query".' }] } };
+      const team = (this.options.teams ?? []).find((t) => t.id === variables.teamAri);
+      // Confluence spaces come back without fields, as the query selects only Jira's.
+      const spaces = (team?.spaces ?? []).map((space) => (space.__typename === 'JiraSpace' ? space : { __typename: space.__typename }));
+      return { status: 200, body: { data: { spacesByAtlassianTeam: page(spaces, null) } } };
     }
     if (query.includes('plaudit_workItemContext')) {
       const fields = (['goals', 'pullRequests', 'deployments'] as const).filter((f) => query.includes(`${f}:`));

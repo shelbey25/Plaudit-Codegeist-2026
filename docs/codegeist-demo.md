@@ -108,7 +108,7 @@ It asserts every beat of the story and prints these figures.
 1. **Production is deployed and installed on plaudit.atlassian.net** (TASKS 8.1). Record there, on a project named Client Services. Judges still need an installation link: in the developer console, open Plaudit, then **Distribution**, turn on sharing, and generate a link for the production environment. Put it under Access on Devpost.
 2. **Check the judges' path below on plaudit.atlassian.net** before recording. After any later production deploy, run `forge install --upgrade -e production --site plaudit.atlassian.net --product jira` there.
 3. **Rovo:** the site needs Rovo. Open the chat once and confirm Plaudit Analyst answers.
-4. **Teamwork Graph:** link a team to the Jira project, so **Load from Atlassian** shows a team and its size. Goals do not appear with sample history, because its work items are invented.
+4. **Teamwork Graph:** link a team to the Jira project, so the **Organization** tab shows a team, its size, and the other projects it works in. Goals do not appear with sample history, because its work items are invented.
 5. **Load sample history** on the project you will show.
 6. **Pre-run simulations B and C.** A run takes a minute or two on Forge; show it starting, then cut to the finished one.
 7. **Screen:** 1440 px wide, browser zoom 110%, notifications off, light theme. Hide bookmarks.
@@ -159,9 +159,9 @@ About 530 spoken words, under four minutes at a calm pace; the rest is screen ti
 "So what should she pilot? A $400-a-month drafting assistant for the busier back office. Pilot it: it pays back in seven months, in every run, between about $2,000 and $2,450 a year at 95% confidence. And the break-even becomes the pilot's success measure: it must be right at least 76% of the time." [**All simulations**, **Compare**, A beside C.] "Compare puts the two side by side."
 
 **4:00 to 4:35. Why she can trust it.**
-[The trust line under the answer, then open **How sure these results are**. Then Overview, **Teams and goals**, **Load from Atlassian**.]
-"Can she trust it? Plaudit rebuilt the model from the first two months and predicted the third within 19%, and it shows that check on every result. Confidence stays medium until a pilot measures the AI, and it says why. Team size comes from Atlassian's Teamwork Graph, read as Dana and never stored. Nothing in Jira is ever changed."
-**Caption:** "Teamwork Graph: linked teams and team size"
+[The trust line under the answer, then open **How sure these results are**. Then the **Organization** tab: the linked team, then **Who does the work**.]
+"Can she trust it? Plaudit rebuilt the model from the first two months and predicted the third within 19%, and it shows that check on every result. Confidence stays medium until a pilot measures the AI, and it says why. Team size, and the other projects that team works in, come from Atlassian's Teamwork Graph, read as Dana and never stored. Nothing in Jira is ever changed."
+**Caption:** "Organization tab: Teamwork Graph teams, and who does the work"
 
 **4:35 to 4:50. Close.**
 [Title card.]

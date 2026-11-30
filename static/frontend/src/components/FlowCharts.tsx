@@ -11,7 +11,6 @@ import { ChartCard, type TableData } from './ChartCard';
 import { DataTable } from './DataTable';
 import { UpdatingNote } from './Loading';
 import { wrapStyles } from './SelectOption';
-import { Takeaway } from './Takeaway';
 
 const axis = { tick: { fill: 'var(--pl-ink-2)', fontSize: 12 }, axisLine: { stroke: 'var(--pl-axis)' }, tickLine: false } as const;
 
@@ -144,7 +143,6 @@ export function FlowSection({
   groups,
   filtered,
   tiles,
-  onPick,
 }: {
   projectId: string;
   weekly: WeeklyFlow[];
@@ -153,7 +151,6 @@ export function FlowSection({
   /** A filter narrows every figure to one group, which has no groups of its own to compare. */
   filtered: boolean;
   tiles?: ReactNode;
-  onPick?: (groupId: string) => void;
 }) {
   // A grouping that splits the work exactly as work types do would show the same lines under other names.
   const kinds = !filtered && groups ? KIND_ORDER.filter((kind) => groups.groups.filter((g) => g.kind === kind).length > 1 && !repeatsWorkTypes(groups, kind)) : [];
@@ -177,7 +174,7 @@ export function FlowSection({
       status={error ? <span className="muted">{error}</span> : kind && !data ? <UpdatingNote label={`Loading ${KIND[kind].plural}`} /> : null}
     />
   );
-  const shared = { kind, split, omitted: data?.omitted ?? 0, onPick };
+  const shared = { kind, split, omitted: data?.omitted ?? 0 };
 
   return (
     <div className={`flow-grid${wide ? ` flow-wide-${wide}` : ''}`}>
@@ -264,7 +261,6 @@ interface CardProps {
   kind: GroupKind | null;
   split: Series[] | null;
   omitted: number;
-  onPick?: (groupId: string) => void;
 }
 
 const advancedButton = (wide: boolean, onToggle: () => void) => (
@@ -278,7 +274,7 @@ const weekTable = (weeks: readonly WeeklyFlow[], lines: readonly Drawn[]): Table
   rows: weeks.map((week, i) => [formatWeek(week.weekStart), ...lines.map((line) => line.values[i] ?? 0)]),
 });
 
-function CreatedCard({ weekly, wide, onToggle, controls, kind, split, omitted, onPick, measure }: CardProps & { measure: Measure }) {
+function CreatedCard({ weekly, wide, onToggle, controls, kind, split, omitted, measure }: CardProps & { measure: Measure }) {
   const weeks = wholeWeeks(weekly);
   const hidden = weekly.length - weeks.length;
   const field = measure;
@@ -307,12 +303,12 @@ function CreatedCard({ weekly, wide, onToggle, controls, kind, split, omitted, o
     >
       {wide && controls}
       <LinesChart labels={weeks.map((w) => formatWeek(w.weekStart))} lines={lines} />
-      {broken && <CreatedSplit split={split} kind={kind} measure={measure} omitted={omitted} onPick={onPick} />}
+      {broken && <CreatedSplit split={split} kind={kind} measure={measure} omitted={omitted} />}
     </ChartCard>
   );
 }
 
-function BacklogCard({ weekly, wide, onToggle, controls, kind, split, omitted, onPick }: CardProps) {
+function BacklogCard({ weekly, wide, onToggle, controls, kind, split, omitted }: CardProps) {
   const broken = wide && kind && split;
   const lines: Drawn[] = broken ? split.map((s) => ({ name: s.name, color: s.color, dashed: s.dashed, values: valuesAt(s.weekly, weekly, 'openAtEnd') })) : [];
   const labels = weekly.map((w) => formatWeek(w.weekStart));
@@ -339,7 +335,7 @@ function BacklogCard({ weekly, wide, onToggle, controls, kind, split, omitted, o
           </ResponsiveContainer>
         </div>
       )}
-      {broken && <BacklogSplit weekly={weekly} split={split} kind={kind} omitted={omitted} onPick={onPick} />}
+      {broken && <BacklogSplit weekly={weekly} split={split} kind={kind} omitted={omitted} />}
     </ChartCard>
   );
 }
@@ -389,13 +385,6 @@ const Key = ({ series }: { series: Series }) => (
   </span>
 );
 
-const filterTo = (series: Series | undefined, onPick?: (groupId: string) => void) =>
-  series?.id && onPick ? (
-    <button type="button" className="link-button" onClick={() => onPick(series.id!)}>
-      Filter to {series.name}
-    </button>
-  ) : undefined;
-
 /** What the lines leave out: smaller groups, and, for tags and components, work items counted twice. */
 function SplitNotes({ kind, omitted, rest }: { kind: GroupKind; omitted: number; rest: boolean }) {
   const notes = [
@@ -405,7 +394,7 @@ function SplitNotes({ kind, omitted, rest }: { kind: GroupKind; omitted: number;
   return notes.length > 0 ? <p className="muted flow-notes">{notes.join(' ')}</p> : null;
 }
 
-function CreatedSplit({ split, kind, measure, omitted, onPick }: { split: Series[]; kind: GroupKind; measure: Measure; omitted: number; onPick?: (groupId: string) => void }) {
+function CreatedSplit({ split, kind, measure, omitted }: { split: Series[]; kind: GroupKind; measure: Measure; omitted: number }) {
   const key = measure === 'arrivals' ? 'created' : 'finished';
   const verb = MEASURE[measure].verb;
   const rows = split.flatMap((series) => {
@@ -414,16 +403,9 @@ function CreatedSplit({ split, kind, measure, omitted, onPick }: { split: Series
   });
   if (rows.length === 0) return null;
   const weeks = rows[0]!.weeks;
-  const lead = [...rows].sort((a, b) => Math.abs(b.last - b.first) - Math.abs(a.last - a.first))[0]!;
-  const moved = lead.last - lead.first;
-  const answer =
-    Math.abs(moved) < 1
-      ? `Every ${KIND[kind].noun} stayed within one work item a week of where it started.`
-      : `${lead.series.name} changed most: ${perWeek(lead.first)} → ${perWeek(lead.last)} ${verb} a week${lead.first > 0 ? `, ${moved > 0 ? 'up' : 'down'} ${formatPercent(Math.abs(moved) / lead.first)}` : ''}.`;
   const span = weeks === 1 ? 'week' : `${weeks} weeks`;
   return (
     <div className="flow-split fade-in">
-      <Takeaway next={Math.abs(moved) >= 1 ? filterTo(lead.series, onPick) : undefined}>{answer}</Takeaway>
       <p className="muted flow-caption">Average {verb} a week</p>
       <DataTable
         label={`${MEASURE[measure].option} a week, by ${KIND[kind].noun}`}
@@ -442,21 +424,14 @@ function CreatedSplit({ split, kind, measure, omitted, onPick }: { split: Series
   );
 }
 
-function BacklogSplit({ weekly, split, kind, omitted, onPick }: { weekly: WeeklyFlow[]; split: Series[]; kind: GroupKind; omitted: number; onPick?: (groupId: string) => void }) {
+function BacklogSplit({ weekly, split, kind, omitted }: { weekly: WeeklyFlow[]; split: Series[]; kind: GroupKind; omitted: number }) {
   const weeks = wholeWeeks(weekly);
   const [start, end] = [weeks[0], weeks[weeks.length - 1]];
   if (!start || !end) return null;
   const open = (series: Series, week: WeeklyFlow) => series.weekly.find((w) => w.weekStart === week.weekStart)?.openAtEnd ?? 0;
   const rows = split.map((series) => ({ series, first: open(series, start), last: open(series, end) }));
-  const lead = [...rows].sort((a, b) => b.last - a.last)[0]!;
-  const total = end.openAtEnd;
-  const answer =
-    lead.last === 0
-      ? `Nothing was open at the end of the week of ${formatWeek(end.weekStart)}.`
-      : `${lead.series.name} has the most open work: ${formatCount(lead.last)} of the ${formatCount(total)} open at the end of the week of ${formatWeek(end.weekStart)}.`;
   return (
     <div className="flow-split fade-in">
-      <Takeaway next={lead.last > 0 ? filterTo(lead.series, onPick) : undefined}>{answer}</Takeaway>
       <p className="muted flow-caption">Open at the end of the week</p>
       <DataTable
         label={`Open work items, by ${KIND[kind].noun}`}

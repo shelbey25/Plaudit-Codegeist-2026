@@ -97,8 +97,9 @@ describe('sample history', () => {
     const graph = new FakeGraph({ teams: [{ id: 'team-1', displayName: 'Real team', members: ['a', 'b', 'c'] }] });
     const response = await getOrganizationContext({ ...h.deps, graph }, {}, { ...h.ctx, cloudId: '0b6c2b8e-3f0a-4d6e-9a51-2d3c4e5f6a7b' });
     expect(response.context.sampledWorkItems).toBe(0);
-    expect(response.context.notes).toContain(SAMPLE_GRAPH_NOTE);
-    expect(response.insights.join(' ')).not.toMatch(/moved issues|simulation assumes/);
+    // One note says why, not a second asking for an import that has happened.
+    expect(response.context.notes).toEqual([SAMPLE_GRAPH_NOTE]);
+    expect(response.insights.join(' ')).not.toMatch(/moved (issues|work items)|simulation assumes/);
     expect(graph.calls.every((call) => !call.query.includes('plaudit_workItemContext'))).toBe(true);
   });
 

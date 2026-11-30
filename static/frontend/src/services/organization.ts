@@ -1,15 +1,16 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { OrganizationContextResponse } from '../../../../shared/schemas/api';
 import { api, type ApiRequestError } from './api';
 
 /**
- * Teamwork Graph context is read live as the viewer and takes several seconds,
- * so it is fetched on request and kept for the rest of the visit.
+ * Teamwork Graph context is read live as the viewer and takes several seconds, so it is fetched once, when
+ * the Organization tab first opens or someone asks, and kept for the rest of the visit.
  */
 const cache = new Map<string, OrganizationContextResponse>();
 const listeners = new Set<() => void>();
 
-export function useOrganizationContext(projectId: string) {
+/** With auto, reads once on first use, unless the visit already has it. */
+export function useOrganizationContext(projectId: string, auto = false) {
   const [response, setResponse] = useState(() => cache.get(projectId) ?? null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -35,6 +36,13 @@ export function useOrganizationContext(projectId: string) {
       setLoading(false);
     }
   }, [projectId]);
+
+  const tried = useRef(false);
+  useEffect(() => {
+    if (!auto || tried.current || cache.has(projectId)) return;
+    tried.current = true;
+    void load();
+  }, [auto, projectId, load]);
 
   return { response, loading, error, load };
 }

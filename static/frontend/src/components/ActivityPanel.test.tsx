@@ -53,11 +53,11 @@ describe('work and conversations', () => {
     expect(within(screen.getByRole('table', { name: 'Service targets' })).getByText('90%')).toBeTruthy();
   });
 
-  it('breaks work items down by type, resolution, link, and request type, leaving out what is empty', () => {
+  it('breaks work items down by type, resolution, and request type, leaving out what is empty and links, which the Organization tab shows', () => {
     render(<BreakdownCards activity={activity} caseTypes={[{ name: 'Service request', count: 150 }]} />);
     expect(within(screen.getByRole('table', { name: 'Work types' })).getByText('Service request')).toBeTruthy();
     expect(within(screen.getByRole('table', { name: 'Resolutions' })).getByText('Duplicate')).toBeTruthy();
-    expect(screen.getByText('15% of work items link to another.')).toBeTruthy();
+    expect(screen.queryByRole('table', { name: 'Links' })).toBeNull();
     expect(screen.getByRole('table', { name: 'Request types' })).toBeTruthy();
     expect(screen.queryByRole('table', { name: 'Components' })).toBeNull();
   });

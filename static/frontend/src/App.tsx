@@ -15,11 +15,12 @@ import { useGroup } from './hooks/useGroup';
 import { isRunning, useOverview } from './hooks/useOverview';
 import { LifecyclePage } from './pages/LifecyclePage';
 import { SimulatePage } from './pages/SimulatePage';
+import { OrganizationPage } from './pages/OrganizationPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { api, ApiRequestError } from './services/api';
 
-// Three tabs: how work moves now, what slows it down, and what a technology would change.
-const TABS = ['Overview', 'Lifecycles', 'Simulate'] as const;
+// Four tabs: how work moves now, what slows it down, who does it and how it connects, and what a technology would change.
+const TABS = ['Overview', 'Lifecycles', 'Organization', 'Simulate'] as const;
 /** Matches the backend's sample period. */
 const SAMPLE_DAYS = 90;
 
@@ -217,7 +218,6 @@ export function App() {
                   groups={data?.groups ?? null}
                   onTest={testTechnology}
                   onLoadSample={() => void loadSample()}
-                  onPick={setGroupId}
                 />
                 </div>
                 )}
@@ -232,6 +232,12 @@ export function App() {
                 ) : (
                   groupLoading && <TabLoading label={`Loading work items ${scope}`} />
                 )}
+              </div>
+            </TabPanel>
+            <TabPanel>
+              <div className="tab-body">
+                {/* Teams and roles belong to the whole project, so the tab need not wait for a tag. */}
+                <OrganizationPage snapshot={projectSnapshot} filtered={groupId !== null} />
               </div>
             </TabPanel>
             <TabPanel>

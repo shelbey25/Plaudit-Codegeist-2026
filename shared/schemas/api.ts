@@ -452,7 +452,15 @@ export interface OrganizationContext {
   fetchedAt: string;
   /** False when Teamwork Graph could not be queried at all. */
   reachable: boolean;
-  teams: { name: string; members: number | null; membersComplete: boolean }[];
+  teams: {
+    name: string;
+    members: number | null;
+    membersComplete: boolean;
+    /** Other Jira projects the team is linked to, besides this one. Null when they could not be read; absent before they were. */
+    otherProjects?: { key: string; name: string }[] | null;
+    /** More projects than the first page shows. */
+    moreProjects?: boolean;
+  }[];
   /** Distinct members across linked teams. Null when unknown. */
   people: number | null;
   /** Most recent work items checked for goals and engineering links. */
@@ -464,6 +472,38 @@ export interface OrganizationContext {
   workItemsWithDeployments: number;
   deployments: { total: number; production: number; failed: number };
   notes: string[];
+}
+
+/** A link between work items that history shows, summed up. */
+export interface RelationSummary {
+  workItems: number;
+  /** Of work items created in the period. */
+  share: number;
+  /** Median hours the waiting side waited, or null when unknown. */
+  heldHours: number | null;
+  /** Links to work Plaudit did not import, such as other projects. */
+  outside: number;
+}
+
+/**
+ * Who does the work and how it connects, from imported history. Counts only: people are told apart by
+ * anonymous IDs while counting and never named.
+ */
+export interface WorkStructure {
+  /** People who moved work in the period. */
+  people: number;
+  /** Groups of people found by the statuses they move work out of, in the simulation's order. Empty before they were read. */
+  roles: { id: string; states: string[]; people: number; share: number; shared: boolean }[];
+  /** Each open status, in workflow order, with how many people moved work out of it. */
+  statuses: { name: string; people: number; moves: number }[];
+  /** Assignee changes in the period. */
+  reassignments: { total: number; perWorkItem: number };
+  /** Null for imports made before relations were read. */
+  blocked: RelationSummary | null;
+  children: RelationSummary | null;
+  /** Null for imports made before links were read. */
+  links: { workItems: number; share: number; types: NamedCount[] } | null;
+  sample: boolean;
 }
 
 export interface OrganizationContextResponse {

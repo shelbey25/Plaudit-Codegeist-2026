@@ -195,7 +195,7 @@ describe('organizational context in the app', () => {
     expect(response.context.people).toBe(3);
     expect(response.context.sampledWorkItems).toBe(20);
     expect(response.insights[0]).toBe('The team Service desk is linked to this project, with 3 members.');
-    expect(response.insights[1]).toMatch(/people moved issues during the observed period/);
+    expect(response.insights[1]).toMatch(/people moved work items during the observed period/);
     expect(h.kv.data.size).toBe(before);
     // The most recent imported issues are the ones checked.
     const sampled = graph.calls.filter((c) => c.query.includes('plaudit_workItemContext')).map((c) => String(c.variables.id));
@@ -213,7 +213,7 @@ describe('organizational context in the app', () => {
     const h = await imported(120);
     const graph = new FakeGraph({ teams: [{ id: 't', displayName: 'Service desk', members: ['a', 'b'] }] });
     const withGraph = (await runAction('walkthrough', { ...h.deps, graph, cloudId: '0b6c2b8e-3f0a-4d6e-9a51-2d3c4e5f6a7b' }, inProject)) as Any;
-    expect(withGraph.result.organization.teams).toEqual([{ team: 'Service desk', members: '2' }]);
+    expect(withGraph.result.organization.teams).toEqual([{ team: 'Service desk', members: '2', alsoWorksIn: 'Only this project' }]);
     const without = (await runAction('walkthrough', h.deps, inProject)) as Any;
     expect(without.result.organization).toMatch(/Not available in chat/);
   });

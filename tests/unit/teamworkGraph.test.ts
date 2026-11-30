@@ -22,8 +22,8 @@ describe('organizational context from Teamwork Graph', () => {
     });
     const context = await result;
     expect(context.teams).toEqual([
-      { name: 'Escalations', members: 2, membersComplete: true },
-      { name: 'Service desk', members: 30, membersComplete: true },
+      { name: 'Escalations', members: 2, membersComplete: true, otherProjects: [], moreProjects: false },
+      { name: 'Service desk', members: 30, membersComplete: true, otherProjects: [], moreProjects: false },
     ]);
     expect(context.people).toBe(31);
     expect(JSON.stringify(context)).not.toContain('identity::user');
@@ -87,11 +87,39 @@ describe('organizational context from Teamwork Graph', () => {
     const insights = contextInsights(context, { activePeople: 11, modelPeople: 2 });
     expect(insights).toEqual([
       'The team Service desk is linked to this project, with 8 members.',
-      '11 people moved issues during the observed period.',
+      '11 people moved work items during the observed period.',
       'The simulation assumes 2 people working at any moment, out of 8 on the team, which allows for shifts, leave, and other work.',
       `1 of the 20 most recent work items contributes to goals: ${goal.name}. Use these to choose success criteria.`,
       '1 of the 20 most recent work items links to pull requests, so part of their hands-on time happens in development and review outside Jira, which worklogs may not show.',
     ]);
+  });
+
+  it('names the other Jira projects each linked team works in, leaving out this one and Confluence spaces', async () => {
+    const jira = (id: string, key: string, name: string) => ({ __typename: 'JiraSpace' as const, id: `ari:cloud:jira:${CLOUD}:project/${id}`, key, name });
+    const context = await collect({
+      teams: [
+        {
+          id: 't',
+          displayName: 'Service desk',
+          members: ['a', 'b'],
+          spaces: [jira('10042', 'SUP', 'Support'), jira('10050', 'BILL', 'Billing'), jira('10051', 'ONB', 'Onboarding'), { __typename: 'ConfluenceSpace', id: 'c', key: 'DOCS', name: 'Docs' }],
+        },
+        { id: 'u', displayName: 'Escalations', members: ['c'], spaces: [jira('10042', 'SUP', 'Support')] },
+      ],
+    }).result;
+    expect(context.teams.map((t) => [t.name, t.otherProjects])).toEqual([
+      ['Escalations', []],
+      ['Service desk', [{ key: 'BILL', name: 'Billing' }, { key: 'ONB', name: 'Onboarding' }]],
+    ]);
+    expect(contextInsights(context, { activePeople: null, modelPeople: null })).toContain('Service desk also works in 2 other projects (Billing and Onboarding), so only part of its time goes to this one.');
+  });
+
+  it('says once when the projects a team works in cannot be read, rather than reporting none', async () => {
+    const context = await collect({ unsupported: ['spaces'], teams: [{ id: 't', displayName: 'Service desk', members: ['a'] }] }).result;
+    expect(context.teams[0]!.otherProjects).toBeNull();
+    expect(context.people).toBe(1);
+    expect(context.notes).toContain('The other projects linked teams work in could not be read here.');
+    expect(contextInsights(context, { activePeople: null, modelPeople: null }).join(' ')).not.toMatch(/also works in/);
   });
 
   it('reads the site from Forge install context', () => {

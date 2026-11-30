@@ -1,34 +1,38 @@
-import Button from '@atlaskit/button/new';
 import SectionMessage from '@atlaskit/section-message';
+import type { OrganizationContext } from '../../../../shared/schemas/api';
 import { useOrganizationContext } from '../services/organization';
 import { formatCount, formatDateTime } from '../utils/format';
-import { Card } from './Card';
-import { LoadingRegion, SkeletonLine, useElapsed } from './Loading';
 import { DataTable } from './DataTable';
+import { LoadingRegion, SkeletonLine, useElapsed } from './Loading';
 
-/** Teams, goals, and engineering work around the project, from Teamwork Graph, set beside the baseline. */
+type Team = OrganizationContext['teams'][number];
+
+/** The other projects a team works in, in a few words. */
+const otherProjects = (team: Team) =>
+  team.otherProjects === undefined || team.otherProjects === null
+    ? 'Unknown'
+    : team.otherProjects.length === 0
+      ? 'Only this project'
+      : `${team.otherProjects.map((p) => p.name).join(', ')}${team.moreProjects ? ', and more' : ''}`;
+
+/**
+ * Teams, goals, and engineering work around the project, from Teamwork Graph, set beside the baseline.
+ * Read as the person viewing when it first appears, since what they may see decides what it shows.
+ */
 export function OrganizationPanel({ projectId }: { projectId: string }) {
-  const { response, loading, error, load } = useOrganizationContext(projectId);
+  const { response, loading, error, load } = useOrganizationContext(projectId, true);
   const c = response?.context;
+  const projectsRead = c?.teams.some((t) => t.otherProjects !== undefined) ?? false;
   return (
-    <Card
-      title="Linked teams, goals, and engineering work"
-      subtitle="From Teamwork Graph, as you can see it. People are counted, never stored."
-      action={
-        <Button appearance={response ? 'subtle' : 'default'} spacing="compact" isLoading={loading} onClick={() => void load()}>
-          {response ? 'Refresh' : 'Load from Atlassian'}
-        </Button>
-      }
-    >
+    <div className="stack">
       {error && (
         <SectionMessage appearance="warning" title="Teamwork Graph could not be read">
           <p>{error}</p>
         </SectionMessage>
       )}
-      {!response && !error && !loading && <p className="muted">Compare the team on record with the people in history, and see which goals this work serves.</p>}
       {!response && loading && <GraphLoading />}
       {response && c && (
-        <div className="stack">
+        <>
           <ul className="reasons">
             {response.insights.map((insight) => (
               <li key={insight}>{insight}</li>
@@ -43,11 +47,12 @@ export function OrganizationPanel({ projectId }: { projectId: string }) {
                     label="Linked teams"
                     rows={c.teams}
                     rowKey={(t) => t.name}
-                    stack="never"
+                    stack="medium"
                     pageSize={10}
                     columns={[
                       { key: 'name', label: 'Team', heading: true, cell: (t) => t.name },
                       { key: 'members', label: 'Members', numeric: true, cell: (t) => (t.members === null ? 'Unknown' : `${formatCount(t.members)}${t.membersComplete ? '' : ' or more'}`) },
+                      ...(projectsRead ? [{ key: 'projects', label: 'Also works in', cell: otherProjects }] : []),
                     ]}
                   />
                 ) : (
@@ -84,10 +89,17 @@ export function OrganizationPanel({ projectId }: { projectId: string }) {
               ))}
             </ul>
           )}
-          <p className="muted list-hint">Read {formatDateTime(c.fetchedAt)}.</p>
-        </div>
+        </>
       )}
-    </Card>
+      {(response || error) && (
+        <p className="muted list-hint">
+          {c && `Read ${formatDateTime(c.fetchedAt)}. `}
+          <button type="button" className="link-button" disabled={loading} onClick={() => void load()}>
+            {loading ? 'Reading…' : error && !response ? 'Try again' : 'Refresh'}
+          </button>
+        </p>
+      )}
+    </div>
   );
 }
 

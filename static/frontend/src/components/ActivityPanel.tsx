@@ -114,15 +114,7 @@ export function BreakdownCards({ activity: a, caseTypes }: { activity: ActivityS
         column="Work type"
       />
       {a && <Counts title="Resolutions" rows={a.resolutions} empty="No resolutions recorded." column="Resolution" />}
-      {a && (
-        <Counts
-          title="Links"
-          subtitle={`${share(a, a.casesWithLinks)} of work items link to another.`}
-          rows={a.links}
-          empty="No links between work items."
-          column="Link"
-        />
-      )}
+      {/* Links are on the Organization tab, with how work connects. */}
       {requestTypes && <Counts title="Request types" rows={requestTypes} empty="" column="Request type" />}
       {components && <Counts title="Components" rows={components} empty="" column="Component" />}
     </div>

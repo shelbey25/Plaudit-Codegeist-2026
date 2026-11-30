@@ -13,7 +13,7 @@ beforeEach(() => {
 });
 
 describe('teams and goals around this work', () => {
-  it('loads only when asked, then sets the context beside the baseline', async () => {
+  it('loads by itself, once a visit, then sets the context beside the baseline', async () => {
     invoke.mockResolvedValue({
       ok: true,
       data: {
@@ -25,21 +25,28 @@ describe('teams and goals around this work', () => {
         insights: ['Service desk is linked to this project, but their size could not be read.'],
       },
     });
-    render(<OrganizationPanel projectId="10042" />);
-    expect(invoke).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole('button', { name: 'Load from Atlassian' }));
+    const { unmount } = render(<OrganizationPanel projectId="10042" />);
     expect(await screen.findByText(/their size could not be read/)).toBeTruthy();
     expect(invoke).toHaveBeenCalledWith('getOrganizationContext', { projectId: '10042' });
     expect(within(screen.getByRole('table', { name: 'Linked teams' })).getByText('30 or more')).toBeTruthy();
+    // Imports made before projects were read have no column for them.
+    expect(within(screen.getByRole('table', { name: 'Linked teams' })).queryByText('Also works in')).toBeNull();
     expect(screen.getByText('None of the 20 most recent work items is linked to a goal.')).toBeTruthy();
     expect(screen.getByText('Deployments are not available from Teamwork Graph here.')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Refresh' })).toBeTruthy();
+    unmount();
+    render(<OrganizationPanel projectId="10042" />);
+    expect(screen.getByText(/their size could not be read/)).toBeTruthy();
+    expect(invoke).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(invoke).toHaveBeenCalledTimes(2);
   });
 
-  it('explains when Teamwork Graph cannot be read', async () => {
+  it('explains when Teamwork Graph cannot be read, and offers to try again', async () => {
     invoke.mockResolvedValue({ ok: false, error: { code: 'NOT_FOUND', message: 'Teamwork Graph is not available here.' } });
     render(<OrganizationPanel projectId="10042" />);
-    await userEvent.click(screen.getByRole('button', { name: 'Load from Atlassian' }));
     expect(await screen.findByText('Teamwork Graph is not available here.')).toBeTruthy();
+    expect(invoke).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(invoke).toHaveBeenCalledTimes(2);
   });
 });

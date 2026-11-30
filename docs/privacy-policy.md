@@ -15,7 +15,7 @@ Plaudit is an app for Jira and Jira Service Management, built on Atlassian Forge
 
 Plaudit does not request summaries, descriptions, names, or email addresses. Comment and worklog text, and the account IDs of the people involved, are discarded as they are read and never stored.
 
-**From Atlassian's Teamwork Graph**, as the person viewing: teams linked to the project and how many people are in them, goals the work contributes to, and counts of linked pull requests and deployments. These are shown to that person and never stored.
+**From Atlassian's Teamwork Graph**, as the person viewing, when they open the Organization tab: teams linked to the project, how many people are in them, and the names of the other Jira projects those teams are linked to; goals the work contributes to; and counts of linked pull requests and deployments. These are shown to that person and never stored.
 
 ## What Plaudit stores
 
