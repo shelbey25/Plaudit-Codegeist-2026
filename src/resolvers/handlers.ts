@@ -11,6 +11,7 @@ import type {
   ProjectSummary,
   RecentTransition,
   TimeWindow,
+  WeeklyBreakdown,
 } from '../../shared/schemas/api';
 import type { JiraClient } from '../integrations/jira/client';
 import { buildWindowJql } from '../integrations/jira/jql';
@@ -21,6 +22,7 @@ import { isActive, isStalled, toProgress } from '../services/importJob';
 import { startImport, type ImportDeps } from '../services/importService';
 import { toLifecycle } from '../services/lifecycle';
 import { lifecycleGroups, MAX_LIFECYCLE_GROUPS } from '../services/lifecycleGroups';
+import { MAX_BREAKDOWN_SERIES, weeklyBreakdown } from '../services/weeklyBreakdown';
 import { aiLabels } from '../../shared/aiLabels';
 import { simulationConfigSchema, type SimulationRunView, type SimulationSetup, type SimulationSummary, type TechnologyDraft } from '../../shared/schemas/simulation';
 import { cancelRun, deleteRun, startRun, toView, type SimulationMessage } from '../simulation/runService';
@@ -242,6 +244,22 @@ export const getLifecycleGroups: Handler<LifecycleGroups> = async (deps, payload
   return lifecycleGroups(input.kind, shown, records, records.get(ALL_CASES), ofKind.length - shown.length);
 };
 
+/**
+ * Created, completed, and open work items a week for the largest groups of one kind, so the Overview can
+ * show which kind of work drives a change. Aggregates only, like the snapshot.
+ */
+export const getWeeklyBreakdown: Handler<WeeklyBreakdown> = async (deps, payload, ctx) => {
+  const input = parse(lifecycleGroupsInput, payload);
+  const id = resolveProjectId(input.projectId, ctx);
+  await requireView(deps.userClient, id);
+  const [index, snapshot] = await Promise.all([deps.store.getGroupIndex(id), deps.store.getSnapshot(id)]);
+  if (!index || !snapshot) throw new AppError('NOT_FOUND', 'Import again to compare groups week by week. This import was made before groups existed.');
+  const ofKind = index.groups.filter((g) => g.kind === input.kind);
+  const shown = ofKind.slice(0, MAX_BREAKDOWN_SERIES).map((g) => g.id);
+  const records = await deps.store.getGroups(id, shown);
+  return weeklyBreakdown(input.kind, shown, records, snapshot.weekly, ofKind.length - shown.length);
+};
+
 export const getSimulationSetup: Handler<SimulationSetup> = async (deps, payload, ctx) => {
   const id = resolveProjectId(parse(projectInput, payload).projectId, ctx);
   await requireView(deps.userClient, id);
@@ -417,6 +435,7 @@ export const handlers = {
   getGroup,
   getLifecycles,
   getLifecycleGroups,
+  getWeeklyBreakdown,
   getSimulationSetup,
   startSimulation,
   listSimulations,

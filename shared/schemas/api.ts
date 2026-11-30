@@ -403,6 +403,27 @@ export interface LifecycleGroups {
   paths: PathSummary | null;
 }
 
+/** One group's weekly flow, for comparing groups of one kind week by week. */
+export interface WeeklyBreakdownSeries {
+  id: string;
+  name: string;
+  cases: number;
+  weekly: WeeklyFlow[];
+}
+
+export interface WeeklyBreakdown {
+  kind: GroupKind;
+  /** Largest first, at most MAX_BREAKDOWN_SERIES. */
+  series: WeeklyBreakdownSeries[];
+  /**
+   * Work items in none of the series, week by week. Null when there are none, or when a work item
+   * can be in several groups (tags, components), so no remainder adds up.
+   */
+  rest: WeeklyFlow[] | null;
+  /** Groups of this kind left out because there are more than shown. */
+  omitted: number;
+}
+
 export interface OverviewResponse {
   project: ProjectSummary;
   permissions: ProjectPermissions;

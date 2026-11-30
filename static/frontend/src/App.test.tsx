@@ -712,3 +712,62 @@ describe('groupings and priorities that say something', () => {
     expect(within(table).queryByText('Low')).toBeNull();
   });
 });
+
+describe('how work flows, advanced', () => {
+  const ONBOARDING = { id: 'aaaaaaaaaaaaaaaa', kind: 'tag' as const, name: 'onboarding', cases: 40 };
+  const week = (i: number, arrivals: number, completions: number, openAtEnd = 10) => ({ weekStart: new Date(Date.UTC(2026, 7, 31 + 7 * i)).toISOString(), arrivals, completions, openAtEnd, partial: false });
+  const series = (counts: [number, number, number][]) => counts.map(([a, c, o], i) => week(i, a, c, o));
+  const total = series(Array.from({ length: 8 }, (_, i) => [i < 4 ? 15 : 26, i < 4 ? 12 : 20, 12] as [number, number, number]));
+  const breakdown = {
+    kind: 'tag', omitted: 0, rest: null,
+    series: [
+      { id: BOOKING.id, name: 'booking-client', cases: 124, weekly: series(Array.from({ length: 8 }, (_, i) => [i < 4 ? 10 : 20, 8, i < 7 ? 3 : 7] as [number, number, number])) },
+      { id: ONBOARDING.id, name: 'onboarding', cases: 40, weekly: series(Array.from({ length: 8 }, (_, i) => [i < 4 ? 5 : 6, i < 4 ? 4 : 12, 2] as [number, number, number])) },
+    ],
+  };
+  const responders = {
+    getOverview: overview({ snapshot: { ...snapshot, weekly: total }, groups: { ...groups, groups: [BOOKING, ONBOARDING, ...groups.groups.slice(1)] } }),
+    getWeeklyBreakdown: breakdown,
+    getGroup: { group: BOOKING, snapshot: bookingSnapshot },
+  };
+
+  it('widens one chart, splits it by tag, and says which tag changed most', async () => {
+    respond(responders);
+    render(<App />);
+    const created = await screen.findByRole('region', { name: 'Created and completed' });
+    expect(calls('getWeeklyBreakdown')).toEqual([]);
+    await userEvent.click(within(created).getByRole('button', { name: 'Advanced' }));
+    expect(within(created).getByRole('button', { name: 'Hide advanced' }).getAttribute('aria-expanded')).toBe('true');
+    expect(within(created).getByLabelText('Break down by')).toBeTruthy();
+    expect(await within(created).findByText('booking-client changed most: 10 → 20 created a week, up 100%.')).toBeTruthy();
+    const table = within(created).getByRole('table', { name: 'Created a week, by tag' });
+    expect(within(table).getAllByRole('row').map((row) => row.textContent)).toEqual(['TagFirst 4 weeksLast 4 weeksChange', 'booking-client1020+100%', 'onboarding56+20%']);
+    expect(within(created).getByText('A work item can have several tags, so the lines can add up to more than the total.')).toBeTruthy();
+    expect(calls('getWeeklyBreakdown')).toEqual([{ projectId: '10042', kind: 'tag' }]);
+
+    await userEvent.click(within(created).getByLabelText('Completed'));
+    expect(within(created).getByText('onboarding changed most: 4 → 12 completed a week, up 200%.')).toBeTruthy();
+
+    // The other chart widens instead, from the figures already fetched.
+    const backlog = screen.getByRole('region', { name: 'Open backlog' });
+    await userEvent.click(within(backlog).getByRole('button', { name: 'Advanced' }));
+    expect(within(created).getByRole('button', { name: 'Advanced' })).toBeTruthy();
+    expect(within(created).queryByLabelText('Break down by')).toBeNull();
+    expect(within(backlog).getByText(/^booking-client has the most open work: 7 of the 12 open at the end of the week of /)).toBeTruthy();
+    expect(calls('getWeeklyBreakdown')).toHaveLength(1);
+
+    await userEvent.click(within(backlog).getByRole('button', { name: 'Filter to booking-client' }));
+    await waitFor(() => expect(calls('getGroup')).toEqual([{ projectId: '10042', groupId: BOOKING.id }]));
+  });
+
+  it('offers no breakdown while a filter is on, since one group has no groups to compare', async () => {
+    respond(responders);
+    render(<App />);
+    await pickTag();
+    const created = await screen.findByRole('region', { name: 'Created and completed' });
+    await userEvent.click(within(created).getByRole('button', { name: 'Advanced' }));
+    expect(within(created).getByText('Clear the filter to break this down by work type, component, or tag.')).toBeTruthy();
+    expect(within(created).queryByLabelText('Break down by')).toBeNull();
+    expect(calls('getWeeklyBreakdown')).toEqual([]);
+  });
+});

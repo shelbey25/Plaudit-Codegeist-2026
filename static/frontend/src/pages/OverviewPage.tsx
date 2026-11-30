@@ -1,7 +1,7 @@
-import type { ImportProgress, ObservationSnapshot, SimulationReadiness } from '../../../../shared/schemas/api';
+import type { GroupIndex, ImportProgress, ObservationSnapshot, SimulationReadiness } from '../../../../shared/schemas/api';
 import { ACTIVITY_MISSING, BreakdownCards, ConversationCard, LoggedWorkCard, ServiceTargetsCard } from '../components/ActivityPanel';
 import { Card } from '../components/Card';
-import { BacklogCard, WeeklyFlowCard } from '../components/FlowCharts';
+import { FlowSection } from '../components/FlowCharts';
 import { OrganizationPanel } from '../components/OrganizationPanel';
 import { Guide } from '../components/Guide';
 import { OverviewSummary } from '../components/OverviewSummary';
@@ -22,17 +22,23 @@ export function OverviewPage({
   scope,
   readiness,
   canAdminister,
+  groups = null,
   onTest,
   onLoadSample,
+  onPick,
 }: {
   snapshot: ObservationSnapshot;
   job: ImportProgress | null;
   scope: string | null;
   readiness: SimulationReadiness | undefined;
   canAdminister: boolean;
+  /** Which tags, work types, request types, and components exist. Null for imports made before groups. */
+  groups?: GroupIndex | null;
   /** Opens the Simulate tab at its start, where a technology is described or a blank form begun. */
   onTest: () => void;
   onLoadSample: () => void;
+  /** Shows only that group's work items on every tab. */
+  onPick?: (groupId: string) => void;
 }) {
   const { totals, coverage, activity } = snapshot;
   // The summary already gives time to finish, the backlog, and rework. The flow tiles add what it does not: how demand moved.
@@ -43,16 +49,21 @@ export function OverviewPage({
       <OverviewSummary snapshot={snapshot} scope={scope} readiness={readiness} canAdminister={canAdminister} onTest={onTest} onLoadSample={onLoadSample} />
 
       <Section title="How work flows">
-        <div className="grid-2">
-          <WeeklyFlowCard weekly={snapshot.weekly} />
-          <BacklogCard weekly={snapshot.weekly} />
-        </div>
-        {flow && (
-          <div className="tiles tiles-2">
-            <StatTile label="New requests a week" value={`${formatCount(Math.round(flow.created.first))} → ${formatCount(Math.round(flow.created.last))}`} note={changeNote(flow.created.first, flow.created.last, flow.weeks)} />
-            <StatTile label="Finished a week" value={`${formatCount(Math.round(flow.finished.first))} → ${formatCount(Math.round(flow.finished.last))}`} note={keepingUp(flow)} />
-          </div>
-        )}
+        <FlowSection
+          projectId={snapshot.projectId}
+          weekly={snapshot.weekly}
+          groups={groups}
+          filtered={scope !== null}
+          onPick={onPick}
+          tiles={
+            flow && (
+              <div className="tiles tiles-2">
+                <StatTile label="New requests a week" value={`${formatCount(Math.round(flow.created.first))} → ${formatCount(Math.round(flow.created.last))}`} note={changeNote(flow.created.first, flow.created.last, flow.weeks)} />
+                <StatTile label="Finished a week" value={`${formatCount(Math.round(flow.finished.first))} → ${formatCount(Math.round(flow.finished.last))}`} note={keepingUp(flow)} />
+              </div>
+            )
+          }
+        />
       </Section>
 
       <Section title="Where time goes" description="Calendar time in each status beside the work people logged there. The gap is mostly waiting.">

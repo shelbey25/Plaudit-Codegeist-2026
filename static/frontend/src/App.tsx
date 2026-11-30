@@ -214,8 +214,10 @@ export function App() {
                   scope={selected ? scope : null}
                   readiness={projectSnapshot?.readiness}
                   canAdminister={canAdminister}
+                  groups={data?.groups ?? null}
                   onTest={testTechnology}
                   onLoadSample={() => void loadSample()}
+                  onPick={setGroupId}
                 />
                 </div>
                 )}

@@ -2,6 +2,9 @@
   --pl-series-1: #257de0;
   --pl-series-2: #f47230;
   --pl-series-3: #00b894;
+  --pl-series-4: #f2a600;
+  --pl-series-5: #ee7fac;
+  --pl-series-rest: var(--ds-text-subtlest, #6b6e76);
   --pl-surface: var(--ds-surface-raised, #ffffff);
   --pl-ink: var(--ds-text, #292a2e);
   --pl-ink-2: var(--ds-text-subtle, #505258);
@@ -12,6 +15,8 @@ html[data-color-mode='dark'] {
   --pl-series-1: #338ced;
   --pl-series-2: #e76624;
   --pl-series-3: #00a888;
+  --pl-series-4: #d28e05;
+  --pl-series-5: #e24d8b;
 }
 html, body { background: var(--ds-surface, #ffffff); color: var(--pl-ink); }
 .app { box-sizing: border-box; overflow-wrap: anywhere; container: app / inline-size; width: 100%; max-width: 1360px; margin: 0 auto; padding: 24px 32px 48px; display: flex; flex-direction: column; gap: 20px; }
@@ -153,6 +158,48 @@ html, body { background: var(--ds-surface, #ffffff); color: var(--pl-ink); }
 .card-subtitle { color: var(--pl-ink-2); font: var(--ds-font-body-small, 400 12px/16px sans-serif); }
 .section-title { margin: 20px 0 8px; font: var(--ds-font-heading-xsmall, 600 14px/16px sans-serif); }
 .chart { height: 260px; }
+
+/*
+ * How work flows: two charts side by side, the weekly figures under them. Advanced widens one chart,
+ * and the other sits beside the weekly figures, stacked. The DOM order never changes, so focus stays put.
+ */
+.flow-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "created backlog" "tiles tiles"; gap: 28px 40px; align-items: start; }
+.flow-item { min-width: 0; }
+.flow-created { grid-area: created; view-transition-name: flow-created; }
+.flow-backlog { grid-area: backlog; view-transition-name: flow-backlog; }
+.flow-tiles { grid-area: tiles; view-transition-name: flow-tiles; }
+.flow-tiles .tiles.tiles-2 { column-gap: 40px; }
+.flow-wide-created { grid-template-areas: "created created" "backlog tiles"; }
+.flow-wide-backlog { grid-template-areas: "backlog backlog" "created tiles"; }
+.flow-wide-created .flow-tiles .tiles.tiles-2, .flow-wide-backlog .flow-tiles .tiles.tiles-2 { grid-template-columns: minmax(0, 1fr); row-gap: 24px; }
+.flow-wide-created .flow-created .chart, .flow-wide-backlog .flow-backlog .chart { height: 300px; }
+@container app (max-width: 879px) {
+  .flow-grid, .flow-wide-created { grid-template-columns: minmax(0, 1fr); grid-template-areas: "created" "backlog" "tiles"; }
+  .flow-wide-backlog { grid-template-columns: minmax(0, 1fr); grid-template-areas: "backlog" "created" "tiles"; }
+  .flow-tiles .tiles.tiles-2, .flow-wide-created .flow-tiles .tiles.tiles-2, .flow-wide-backlog .flow-tiles .tiles.tiles-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 12px; }
+}
+.flow-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 24px; margin-bottom: 16px; }
+.flow-field { display: flex; flex-direction: column; gap: 4px; width: 220px; max-width: 100%; }
+.flow-field.flow-measure { width: auto; }
+/* As tall as the dropdown beside it, so the two controls line up. */
+.flow-measure .segmented label { box-sizing: border-box; min-height: 40px; padding: 0 12px; }
+.flow-split { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
+.flow-notes { font: var(--ds-font-body-small, 400 12px/16px sans-serif); }
+.flow-caption { margin-bottom: -8px; font: var(--ds-font-body-small, 400 12px/16px sans-serif); }
+.series-name { display: inline-flex; align-items: center; gap: 8px; }
+.series-key { flex: none; width: 14px; border-top: 2px solid; }
+.series-key-dashed { border-top-style: dashed; }
+/*
+ * The cards glide to their new places and sizes. Their contents are clipped by the moving box rather than
+ * stretched, so text never scales. The sections below slide down with them instead of fading through.
+ */
+.overview > .dash-section { view-transition-name: match-element; }
+::view-transition-group(*) { animation-duration: 320ms; animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+::view-transition-group(flow-created), ::view-transition-group(flow-backlog), ::view-transition-group(flow-tiles) { overflow: clip; }
+::view-transition-old(flow-created), ::view-transition-new(flow-created), ::view-transition-old(flow-backlog), ::view-transition-new(flow-backlog), ::view-transition-old(flow-tiles), ::view-transition-new(flow-tiles) { inline-size: auto; block-size: auto; }
+/* The old picture leaves quickly, so two charts are never read on top of each other. */
+::view-transition-old(flow-created), ::view-transition-old(flow-backlog), ::view-transition-old(flow-tiles) { animation-duration: 140ms; }
+::view-transition-old(root), ::view-transition-new(root) { animation: none; }
 .legend-text { color: var(--pl-ink); }
 .chart-tooltip { padding: 8px 12px; border-radius: 4px; background: var(--ds-surface-overlay, #ffffff); box-shadow: var(--ds-shadow-overlay, 0 8px 12px #1e1f2126, 0 0 1px #1e1f214f); color: var(--pl-ink); }
 .chart-tooltip-title { color: var(--pl-ink-2); margin-bottom: 4px; }

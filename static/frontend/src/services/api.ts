@@ -8,6 +8,7 @@ import type {
   LifecyclePage,
   LifecycleGroups,
   GroupKind,
+  WeeklyBreakdown,
   OverviewResponse,
   ProjectSummary,
   RecentTransition,
@@ -51,6 +52,7 @@ export const api = {
   routes: (projectId: string, groupId: string | null) =>
     call<LifecyclePage>('getLifecycles', { projectId, offset: 0, limit: 0, ...(groupId ? { groupId } : {}) }).then((page) => page.paths),
   lifecycleGroups: (projectId: string, kind: GroupKind) => call<LifecycleGroups>('getLifecycleGroups', { projectId, kind }),
+  weeklyBreakdown: (projectId: string, kind: GroupKind) => call<WeeklyBreakdown>('getWeeklyBreakdown', { projectId, kind }),
   simulationSetup: (projectId: string) => call<SimulationSetup>('getSimulationSetup', { projectId }),
   simulations: (projectId: string) => call<SimulationSummary[]>('listSimulations', { projectId }),
   simulation: (projectId: string, runId: string) => call<SimulationRunView>('getSimulation', { projectId, runId }),

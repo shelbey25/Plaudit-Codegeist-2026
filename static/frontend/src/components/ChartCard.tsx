@@ -12,9 +12,9 @@ export interface TableData {
  * A chart with no table switch on screen. The same numbers stay in a table for
  * screen readers, so the chart is never the only way to read them.
  */
-export function ChartCard({ title, subtitle, table, children }: { title: string; subtitle: string; table: TableData; children: ReactNode }) {
+export function ChartCard({ title, subtitle, table, action, children }: { title: string; subtitle: string; table: TableData; action?: ReactNode; children: ReactNode }) {
   return (
-    <Card title={title} subtitle={subtitle}>
+    <Card title={title} subtitle={subtitle} action={action}>
       {children}
       <div className="visually-hidden">
         <SimpleTable label={`${title}, as a table`} {...table} />
