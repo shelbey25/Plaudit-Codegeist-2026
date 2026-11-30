@@ -138,6 +138,12 @@ span.summary-headline { display: block; }
 .facts.facts-list dd { margin: 0 0 0 auto; text-align: right; }
 .empty-sample { margin-top: 12px; padding: 16px; border-radius: 8px; background: var(--ds-surface-sunken, #f7f8f9); display: flex; flex-direction: column; gap: 8px; }
 .empty-sample h3 { margin: 0; font: var(--ds-font-heading-small, 600 16px/20px sans-serif); }
+/* The sample notice: what it is on the left, the way to your own history on the right. */
+.sample-note { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; }
+.sample-note-text { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.sample-note-title { margin: 0; font: var(--ds-font-heading-small, 600 16px/20px sans-serif); color: var(--pl-ink); }
+/* The page's shape in the HTML itself, shown before the script runs and replaced by the same shape from React. */
+.boot-select { box-sizing: border-box; display: flex; align-items: center; height: 40px; padding: 0 8px; border: 1px solid var(--ds-border-input, #8c8f97); border-radius: 6px; color: var(--ds-text-subtlest, #6b6e76); }
 @container card (max-width: 560px) {
   .findings { grid-template-columns: 1fr; gap: 2px; }
   .finding dd { margin-bottom: 10px; }

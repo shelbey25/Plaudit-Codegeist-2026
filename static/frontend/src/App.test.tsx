@@ -469,8 +469,11 @@ describe('summary and sample history', () => {
   it('says plainly when the figures are sample history', async () => {
     respond({ getOverview: overview({ snapshot: { ...ready, sample: true } }) });
     render(<App />);
-    expect(await screen.findByText('Sample history')).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Sample history' })).toBeTruthy();
     expect(screen.getByText("Sample, not this project's Jira")).toBeTruthy();
+    // Importing your own history is one click from the notice, for the period chosen above.
+    await userEvent.click(screen.getByRole('button', { name: 'Import history' }));
+    await waitFor(() => expect(calls('beginImport')).toHaveLength(1));
   });
 
   it('keeps detail closed until asked, but shows data problems without being asked', async () => {
@@ -495,12 +498,13 @@ describe('summary and sample history', () => {
 });
 
 describe('loading', () => {
-  it('shows the shape of the overview while the first answer is slow, and nothing for a quick one', async () => {
+  it('shows the shape of the overview at once on the first load, under the title and project that need no wait', async () => {
     let finish: (value: unknown) => void = () => {};
     respond({ getOverview: () => new Promise((resolve) => { finish = resolve; }) });
     render(<App />);
-    expect(screen.queryByText("Loading this project's workflow")).toBeNull();
-    expect(await screen.findByText("Loading this project's workflow")).toBeTruthy();
+    expect(screen.getByText("Loading this project's workflow")).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'Plaudit' })).toBeTruthy();
+    expect(screen.getByLabelText('Project')).toBeTruthy();
     await act(async () => finish(overview()));
     expect(await screen.findByText('3,456')).toBeTruthy();
     expect(screen.queryByText("Loading this project's workflow")).toBeNull();

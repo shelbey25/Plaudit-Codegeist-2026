@@ -61,11 +61,13 @@ export function App() {
   const snapshot = groupId ? (detail?.snapshot ?? null) : projectSnapshot;
   const selected = data?.groups?.groups.find((group) => group.id === groupId) ?? null;
   const scope = selected ? `${SCOPE[selected.kind]} "${selected.name}"` : 'all work items';
-  // Placeholders only for waits long enough to notice; figures already shown stay readable while they refresh.
-  const firstLoad = useDelayed(loading && !data && !error);
+  // The first load shows the page's shape at once, as the static page did before the script ran; later waits get
+  // placeholders only when long enough to notice, and figures already shown stay readable while they refresh.
+  const firstLoad = loading && !data && !error;
   const updating = useDelayed(loading && data !== null, 400);
   const groupLoading = useDelayed(groupId !== null && !detail && !groupError, 150);
   const loadSample = () => attempt(async () => setImportJob(await api.loadSampleHistory(project!.id)));
+  const startImport = () => attempt(async () => setImportJob(await api.startImport({ projectId: project!.id, ...importRange(period) })));
   const testTechnology = () => {
     setTab(TABS.indexOf('Simulate'));
     setStartRequests((n) => n + 1);
@@ -94,7 +96,7 @@ export function App() {
             busy={running || !project}
             ready={periodProblem(period) === null}
             hasData={projectSnapshot !== null}
-            onImport={() => attempt(async () => setImportJob(await api.startImport({ projectId: project!.id, ...importRange(period) })))}
+            onImport={() => void startImport()}
           />
           {/* A destructive action stays out of the way, as in Atlassian's own products; its dialog is where it turns red. */}
           {data && canAdminister && (projectSnapshot || job) && (
@@ -138,10 +140,6 @@ export function App() {
       {firstLoad && (
         <LoadingRegion label="Loading this project's workflow">
           <div className="stack">
-            <div className="sk-inline">
-              <SkeletonLine width="110px" size="small" />
-              <SkeletonLine width="min(340px, 60%)" size="heading" />
-            </div>
             <div className="sk-inline sk-tabs">
               {[72, 72, 80, 64].map((w, i) => (
                 <SkeletonLine key={i} width={`${w}px`} size="small" />
@@ -180,8 +178,18 @@ export function App() {
       )}
 
       {projectSnapshot?.sample && (
-        <SectionMessage appearance="discovery" title="Sample history">
-          <p>Figures come from an invented client services desk, not {project?.name ?? 'this project'}. Import history to use your own.</p>
+        <SectionMessage appearance="discovery">
+          <div className="sample-note">
+            <div className="sample-note-text">
+              <h2 className="sample-note-title">Sample history</h2>
+              <p>Figures come from an invented client services desk, not {project?.name ?? 'this project'}. Import history to use your own.</p>
+            </div>
+            {canAdminister && (
+              <Button isDisabled={running || periodProblem(period) !== null} onClick={() => void startImport()}>
+                Import history
+              </Button>
+            )}
+          </div>
         </SectionMessage>
       )}
 
