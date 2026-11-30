@@ -38,7 +38,7 @@ export function LifecyclePage({
   const nouns = kinds.map((kind) => KIND_LABEL[kind].noun);
   const listed = nouns.length > 1 ? `${nouns.slice(0, -1).join(', ')}, or ${nouns[nouns.length - 1]}` : nouns[0];
   return (
-    <div className="stack">
+    <div className="stack sections">
       {/* A tag chosen above already narrows every tab, so there is nothing to group. */}
       {groupId === null && by && (
         <Disclosure lazy title="Common lifecycles" description={`How each ${listed} moves from start to finish.`}>

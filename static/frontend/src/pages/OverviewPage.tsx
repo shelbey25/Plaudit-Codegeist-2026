@@ -13,8 +13,8 @@ import { formatCount, formatDate, formatDateTime, formatPercent } from '../utils
 import { flowTrend, hasSeriousWarnings, type FlowTrend } from '../utils/insights';
 
 /**
- * Answer first, then evidence, then detail: a summary, four headline figures,
- * sections in the order people ask about work, and detail on request.
+ * Answer first, then evidence, then detail: a summary, then sections in the order people
+ * ask about work, with headline figures under the charts, and detail on request.
  */
 export function OverviewPage({
   snapshot,
@@ -35,25 +35,24 @@ export function OverviewPage({
   onLoadSample: () => void;
 }) {
   const { totals, coverage, activity } = snapshot;
-  // The summary already gives time to finish, the backlog, and rework. The tiles add what it does not: how demand moved.
+  // The summary already gives time to finish, the backlog, and rework. The flow tiles add what it does not: how demand moved.
   const flow = flowTrend(snapshot.weekly);
   return (
-    <div className="stack overview">
+    <div className="stack sections overview">
       {readiness?.ready !== false && <Guide />}
       <OverviewSummary snapshot={snapshot} scope={scope} readiness={readiness} canAdminister={canAdminister} onTest={onTest} onLoadSample={onLoadSample} />
-
-      {flow && (
-        <div className="tiles tiles-2">
-          <StatTile label="New requests a week" value={`${formatCount(Math.round(flow.created.first))} → ${formatCount(Math.round(flow.created.last))}`} note={changeNote(flow.created.first, flow.created.last, flow.weeks)} />
-          <StatTile label="Finished a week" value={`${formatCount(Math.round(flow.finished.first))} → ${formatCount(Math.round(flow.finished.last))}`} note={keepingUp(flow)} />
-        </div>
-      )}
 
       <Section title="How work flows">
         <div className="grid-2">
           <WeeklyFlowCard weekly={snapshot.weekly} />
           <BacklogCard weekly={snapshot.weekly} />
         </div>
+        {flow && (
+          <div className="tiles tiles-2">
+            <StatTile label="New requests a week" value={`${formatCount(Math.round(flow.created.first))} → ${formatCount(Math.round(flow.created.last))}`} note={changeNote(flow.created.first, flow.created.last, flow.weeks)} />
+            <StatTile label="Finished a week" value={`${formatCount(Math.round(flow.finished.first))} → ${formatCount(Math.round(flow.finished.last))}`} note={keepingUp(flow)} />
+          </div>
+        )}
       </Section>
 
       <Section title="Where time goes" description="Calendar time in each status beside the work people logged there. The gap is mostly waiting.">
