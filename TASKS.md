@@ -147,6 +147,7 @@ Depends on: M5. Spec: FR-018 to FR-021, Pages 4 to 6.
 | 7o | Calmer pages: first-visit steps, one call to action, answer card first, essentials open and detail in summarised collapsible cards (ADR-030) | M3 | [x] form 2,557 → 1,621 px, result 4,986 → 1,526 px at 1,280 px; nothing removed |
 | 7x | Organization tab: teams, goals, and engineering work read on opening, the other projects each team works in, who does the work, and how work connects (ADR-039) | M3 | [x] |
 | 7y | Common lifecycles compares groups on one chart (time to finish, where time goes, costliest detour); summary cards with a border (ADR-040) | M3 | [x] |
+| 7z | Imports and simulations run steps back to back in one worker, with smaller stored work items; choose Quick, Standard, or Thorough runs (ADR-041) | M5 | [x] |
 | 7w | Advanced on the flow charts: full width, break down by work type, request type, component, or tag, the other chart beside the weekly figures, animated (ADR-038) | M3 | [x] |
 | 7v | Statistics pages lead with a takeaway and next step; key columns by default, the rest on request; Delete in a More actions menu (ADR-037) | M3 | [x] |
 | 7u | Professional pass: one name for work (work items), one line per heading, one primary button, method notes on request, compare shows what differs (ADR-036) | M3 | [x] |

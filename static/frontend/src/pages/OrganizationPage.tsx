@@ -208,27 +208,6 @@ function ConnectionsBody({ data }: { data: WorkStructure }) {
   const duplicates = links?.types.filter((t) => /duplicat/i.test(t.name)).reduce((sum, t) => sum + t.count, 0) ?? 0;
   return (
     <div className="grid-2">
-      <div className="stack-tight">
-        <div className="tiles tiles-2">
-          {links && <StatTile label="Linked to other work" value={formatPercent(links.share)} note={`${formatCount(links.workItems)} work items`} />}
-          {children && (
-            <StatTile
-              label="Part of a larger item"
-              value={formatPercent(children.share)}
-              note={children.heldHours !== null ? `The larger item waits a median ${formatHours(children.heldHours)} for its last part` : `${formatCount(children.workItems)} work items`}
-            />
-          )}
-          {blocked && (
-            <StatTile
-              label="Wait on other work"
-              value={formatPercent(blocked.share)}
-              note={blocked.heldHours !== null ? `What they wait on closes a median ${formatHours(blocked.heldHours)} after they are raised` : `${formatCount(blocked.workItems)} work items`}
-            />
-          )}
-          <StatTile label="Changes of assignee a work item" value={reassignments.perWorkItem.toFixed(1)} note={`${formatCount(reassignments.total)} in all`} />
-        </div>
-        {outside > 0 && <p className="muted list-hint">{`${formatCount(outside)} ${outside === 1 ? 'work item links' : 'work items link'} to work Plaudit did not import, such as another project's, so ${outside === 1 ? 'it' : 'they'} cannot be followed.`}</p>}
-      </div>
       {links && (
         <Card
           title="Link types"
@@ -251,6 +230,27 @@ function ConnectionsBody({ data }: { data: WorkStructure }) {
           )}
         </Card>
       )}
+      <div className="stack-tight">
+        <div className="tiles tiles-2">
+          {links && <StatTile label="Linked to other work" value={formatPercent(links.share)} note={`${formatCount(links.workItems)} work items`} />}
+          {children && (
+            <StatTile
+              label="Part of a larger item"
+              value={formatPercent(children.share)}
+              note={children.heldHours !== null ? `The larger item waits a median ${formatHours(children.heldHours)} for its last part` : `${formatCount(children.workItems)} work items`}
+            />
+          )}
+          {blocked && (
+            <StatTile
+              label="Wait on other work"
+              value={formatPercent(blocked.share)}
+              note={blocked.heldHours !== null ? `What they wait on closes a median ${formatHours(blocked.heldHours)} after they are raised` : `${formatCount(blocked.workItems)} work items`}
+            />
+          )}
+          <StatTile label="Changes of assignee a work item" value={reassignments.perWorkItem.toFixed(1)} note={`${formatCount(reassignments.total)} in all`} />
+        </div>
+        {outside > 0 && <p className="muted list-hint">{`${formatCount(outside)} ${outside === 1 ? 'work item links' : 'work items link'} to work Plaudit did not import, such as another project's, so ${outside === 1 ? 'it' : 'they'} cannot be followed.`}</p>}
+      </div>
     </div>
   );
 }

@@ -3,7 +3,7 @@ import { consumeImportMessage, type ConsumerDecision } from '../../src/events/im
 import { JiraClient } from '../../src/integrations/jira/client';
 import type { HandlerDeps, RequestContext } from '../../src/resolvers/handlers';
 import type { ImportMessage } from '../../src/services/importJob';
-import type { SimulationMessage } from '../../src/simulation/runService';
+import type { RunDeps, SimulationMessage } from '../../src/simulation/runService';
 import { consumeSimulationMessage } from '../../src/events/simulationConsumer';
 import { WorkflowStore } from '../../src/storage/workflowStore';
 import { FakeJira, type FakeJiraOptions } from './fakeJira';
@@ -39,7 +39,7 @@ export function createHarness(project: SyntheticProject, options: { user?: FakeJ
       simQueue.push(structuredClone(message));
     },
   };
-  const runDeps = { store, enqueue: deps.enqueueSimulation, now: () => clock, newId: deps.newId };
+  const runDeps: RunDeps = { store, enqueue: deps.enqueueSimulation, now: () => clock, newId: deps.newId };
   const ctx: RequestContext = { contextProjectId: project.project.id };
   const consume = (message: ImportMessage, retryCount = 0): Promise<ConsumerDecision> =>
     consumeImportMessage(deps, message, INSTALLATION, retryCount);

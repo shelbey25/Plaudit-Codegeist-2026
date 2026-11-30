@@ -22,6 +22,13 @@ export const MAX_CASES_PER_IMPORT = 5000;
 export const MAX_RETRIES = 5;
 /** Further worklog and comment requests allowed per page of 100 issues, so a page stays well inside its time limit. */
 export const MAX_EXTRA_CALLS_PER_PAGE = 40;
+/**
+ * How long one worker invocation keeps starting import steps before it hands the rest to the queue. A hop
+ * through the queue waits 10 to 25 seconds before it runs, far longer than most steps take, so steps run back
+ * to back while time allows. Forge stops a worker at 300 seconds; the slowest page, with its waits for Jira,
+ * fits in what is left.
+ */
+export const STEP_BUDGET_MS = 120_000;
 
 export interface ImportDeps {
   store: WorkflowStore;
@@ -30,6 +37,8 @@ export interface ImportDeps {
   enqueue: (message: ImportMessage) => Promise<void>;
   now: () => number;
   newId: () => string;
+  /** How long a worker may keep starting steps. Absent or 0: one step a message. */
+  budgetMs?: number;
 }
 
 export interface StartRequest {
@@ -92,39 +101,56 @@ export async function startImport(deps: ImportDeps, request: StartRequest): Prom
 export type StepOutcome = 'processed' | 'resent' | 'ignored' | 'cancelled';
 
 /**
- * Handles one queue message. The queue delivers at least once, so every path is
- * safe to repeat:
+ * Handles one queue message, then the steps after it while the budget lasts. The queue delivers at least once,
+ * so every path is safe to repeat:
  *  - an already completed step is ignored;
- *  - the most recent step re-sends its successor, in case the first send was lost;
+ *  - the message whose worker saved the job last re-sends the step after, in case that worker stopped, or its
+ *    send was lost, before the next message went out;
  *  - case writes replace whole cases, so repeating them changes nothing.
+ * Each page saves the job as it finishes, so the page shows progress and nothing done is lost.
  */
-export async function runImportStep(deps: ImportDeps, message: ImportMessage, installationId: string): Promise<StepOutcome> {
-  const job = await deps.store.getJob(message.projectId);
-  if (!job || job.id !== message.jobId || !isActive(job)) return 'ignored';
+export async function runImportStep(deps: ImportDeps, message: ImportMessage, installationId: string): Promise<{ outcome: StepOutcome; steps: number }> {
+  const deadline = deps.now() + (deps.budgetMs ?? 0);
+  let job = await deps.store.getJob(message.projectId);
+  if (!job || job.id !== message.jobId || !isActive(job)) return { outcome: 'ignored', steps: 0 };
 
   const { step } = message.step;
-  if (step < job.lastCompletedStep || step > job.lastCompletedStep + 1) return 'ignored';
-  if (step === job.lastCompletedStep) {
-    if (!job.nextStep) return 'ignored';
+  const savedBy = job.savedByStep ?? job.lastCompletedStep;
+  if (step === job.lastCompletedStep || (step === savedBy && step < job.lastCompletedStep)) {
+    if (!job.nextStep) return { outcome: 'ignored', steps: 0 };
     await send(deps, job, job.nextStep);
-    return 'resent';
+    return { outcome: 'resent', steps: 0 };
   }
-  if (await deps.store.isCancelRequested(job.projectId, job.id)) {
-    await deps.store.putJob({ ...job, status: 'cancelled', phase: 'done', nextStep: null, waitingUntil: null, completedAt: iso(deps.now()) });
-    return 'cancelled';
-  }
+  if (step < job.lastCompletedStep || step > job.lastCompletedStep + 1) return { outcome: 'ignored', steps: 0 };
 
-  if (message.step.kind === 'page') await importPage(deps, job, message.step, installationId);
-  else await finalize(deps, job, message.step);
-  return 'processed';
+  let current: ImportStep = message.step;
+  for (let steps = 0; ; steps += 1) {
+    if (await deps.store.isCancelRequested(job.projectId, job.id)) {
+      await deps.store.putJob({ ...job, status: 'cancelled', phase: 'done', nextStep: null, waitingUntil: null, completedAt: iso(deps.now()) });
+      return { outcome: 'cancelled', steps };
+    }
+    if (current.kind === 'finalize') {
+      await finalize(deps, job, current);
+      return { outcome: 'processed', steps: steps + 1 };
+    }
+    job = await importPage(deps, job, current, installationId, step);
+    current = job.nextStep!;
+    if (deps.now() >= deadline) {
+      await send(deps, job, current);
+      return { outcome: 'processed', steps: steps + 1 };
+    }
+  }
 }
 
+/** Imports one page and saves the job with the step after it, which it returns in nextStep. */
 async function importPage(
   deps: ImportDeps,
   job: ImportJob,
   step: Extract<ImportStep, { kind: 'page' }>,
   installationId: string,
-): Promise<void> {
+  /** The step of the message this worker started from. */
+  messageStep: number,
+): Promise<ImportJob> {
   const client = clientFor(deps, job);
   const statesList = step.step === 0 ? [...(await client.projectStatuses(job.projectId)).values()] : job.states;
   const serviceFields = step.step === 0 ? await client.serviceFieldIds() : (job.serviceFields ?? NO_SERVICE_FIELDS);
@@ -134,8 +160,8 @@ async function importPage(
   const retrievedSoFar = job.importedCases + job.skippedCases;
   const pageSize = Math.min(PAGE_SIZE, MAX_CASES_PER_IMPORT - retrievedSoFar);
   const page = await client.searchIssues(jql, step.pageToken, pageSize, serviceFields);
-  const changelogs = await client.changelogs(page.issues.map((issue) => issue.id));
-  const extras = await completeLists(client, page.issues);
+  // Both need only the page's issues, so they are read at the same time.
+  const [changelogs, extras] = await Promise.all([client.changelogs(page.issues.map((issue) => issue.id)), completeLists(client, page.issues)]);
   const pseudonymize = await loadPseudonymizer(deps.store);
 
   const bundles: CaseBundle[] = [];
@@ -178,12 +204,13 @@ async function importPage(
     states: statesList,
     serviceFields,
     lastCompletedStep: step.step,
+    savedByStep: messageStep,
     nextStep,
     heartbeatAt: iso(deps.now()),
     waitingUntil: null,
   };
   await saveIfCurrent(deps, updated);
-  await send(deps, updated, nextStep);
+  return updated;
 }
 
 /**

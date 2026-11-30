@@ -12,7 +12,10 @@ import { POINT_REPLICATIONS, SENSITIVITY_KEYS, sensitivityParameter } from './se
 /**
  * Simulations run in the background as numbered steps: batches of
  * replications, one step per sensitivity input, the held-out check, then the
- * analysis. Delivery is at least once, so a step runs only when it is next,
+ * analysis. A worker runs steps back to back while its budget lasts, keeping
+ * replications in memory, and saves where it got to only when it stops: so a
+ * retry of the message that started it always resumes from the saved point.
+ * Delivery is at least once, so a message runs only when its step is next,
  * and repeating the latest step re-sends the one after it.
  */
 export interface StoredRun {
@@ -26,8 +29,15 @@ export interface StoredRun {
   createdAt: string;
   completedAt: string | null;
   error: string | null;
-  /** Absent on runs saved before steps were numbered. */
+  /** Absent on runs saved before steps were numbered. Where the next worker resumes. */
   stepsDone?: number;
+  /** Steps a running worker has finished but not saved, for the progress bar only. */
+  shownSteps?: number;
+  /**
+   * The step of the message whose worker saved stepsDone. A worker runs several steps, so that message can be
+   * well behind; delivered again, it re-sends the next. Absent on older runs: stepsDone - 1.
+   */
+  savedByStep?: number;
   /**
    * Raw replications, only on runs started before they moved to their own
    * records. Newer runs keep them in batches (see ReplicationBatch), so the run
@@ -48,6 +58,8 @@ export interface SimulationMessage extends Record<string, unknown> {
   projectId: string;
   runId: string;
   step: number;
+  /** When the queue adapter sent it, in epoch milliseconds, so the log can show how long it waited. */
+  sentAt?: number;
 }
 
 /** One step's replications, stored on their own and read only by the steps that need them. */
@@ -66,8 +78,8 @@ export interface RunStore {
   putRunIndex(projectId: string, runs: SimulationSummary[]): Promise<void>;
   deleteRun(projectId: string, runId: string): Promise<void>;
   putRunBatch(projectId: string, runId: string, from: number, batch: ReplicationBatch): Promise<void>;
-  /** In the order asked for. Missing batches are left out. */
-  getRunBatches(projectId: string, runId: string, froms: readonly number[]): Promise<ReplicationBatch[]>;
+  /** By the replication each starts at. Missing batches are left out. */
+  getRunBatches(projectId: string, runId: string, froms: readonly number[]): Promise<Map<number, ReplicationBatch>>;
   deleteRunBatches(projectId: string, runId: string, froms: readonly number[]): Promise<void>;
 }
 
@@ -76,10 +88,20 @@ export interface RunDeps {
   enqueue: (message: SimulationMessage) => Promise<void>;
   now: () => number;
   newId: () => string;
+  /** How long a worker may keep starting steps. Absent or 0: one step a message. */
+  budgetMs?: number;
 }
 
 export const BATCH = 20;
 export const MAX_RUNS = 30;
+/**
+ * How long one worker invocation keeps starting steps before it hands the rest to the queue. A hop through the
+ * queue waits 10 to 25 seconds, while a step usually takes well under one, so most runs finish in one invocation.
+ * Forge stops a worker at 300 seconds.
+ */
+export const STEP_BUDGET_MS = 120_000;
+/** While steps run back to back, progress is shown at least this often. */
+export const SHOW_PROGRESS_MS = 3_000;
 
 type Step = { kind: 'batch'; from: number; to: number } | { kind: 'sensitivity'; key: (typeof SENSITIVITY_KEYS)[number] } | { kind: 'holdout' } | { kind: 'analysis' };
 
@@ -127,39 +149,72 @@ export async function startRun(deps: RunDeps, projectId: string, name: string, c
   return run;
 }
 
-export async function runStep(deps: RunDeps, message: SimulationMessage): Promise<'processed' | 'ignored' | 'resent'> {
-  const run = await deps.store.getRun(message.projectId, message.runId);
-  if (!run || (run.status !== 'queued' && run.status !== 'running') || typeof message.step !== 'number') return 'ignored';
-  const done = run.stepsDone ?? 0;
-  if (message.step === done - 1) {
-    // The step just finished may have lost its follow-up message.
-    await next(deps, run);
-    return 'resent';
+export async function runStep(deps: RunDeps, message: SimulationMessage): Promise<{ outcome: 'processed' | 'ignored' | 'resent'; steps: number }> {
+  const deadline = deps.now() + (deps.budgetMs ?? 0);
+  const stored = await deps.store.getRun(message.projectId, message.runId);
+  if (!stored || (stored.status !== 'queued' && stored.status !== 'running') || typeof message.step !== 'number') return { outcome: 'ignored', steps: 0 };
+  const start = stored.stepsDone ?? 0;
+  if (message.step === (stored.savedByStep ?? start - 1) && message.step < start) {
+    // Its worker saved progress but may have stopped before the follow-up message went out.
+    await next(deps, stored);
+    return { outcome: 'resent', steps: 0 };
   }
-  if (message.step !== done) return 'ignored';
+  if (message.step !== start) return { outcome: 'ignored', steps: 0 };
 
-  const model = await deps.store.getRunModel(run.projectId, run.id);
+  const model = await deps.store.getRunModel(stored.projectId, stored.id);
   if (!model) throw new AppError('NOT_FOUND', 'The model for this simulation is missing.');
-  const steps = plan(run.config);
+  const steps = plan(stored.config);
+  const run = structuredClone(stored);
+  delete run.shownSteps;
+  delete run.savedByStep;
+  const cache: BatchCache = new Map();
+  let shownAt = deps.now();
+  for (let done = start; ; ) {
+    await runOne(deps, run, model, steps, done, cache);
+    done += 1;
+    run.stepsDone = done;
+    if (run.status === 'queued') run.status = 'running';
+    const finished = run.status === 'completed';
+    if (finished || deps.now() >= deadline) {
+      // The next worker reads what this one computed.
+      if (!finished) await keepBatches(deps, run, cache);
+      const kept = await saveIfPresent(deps, finished ? run : { ...run, savedByStep: message.step });
+      // Only after the results are saved, so a retried analysis step still finds its batches.
+      // A run deleted or cancelled while this worker computed goes without them too.
+      if (!kept || finished) await dropBatches(deps, run);
+      else await next(deps, run);
+      return { outcome: 'processed', steps: done - start };
+    }
+    if (deps.now() - shownAt >= SHOW_PROGRESS_MS) {
+      // Progress for the page only: where a retry resumes stays as it was.
+      if (!(await saveIfPresent(deps, { ...stored, status: 'running', shownSteps: done }))) {
+        await dropBatches(deps, run);
+        return { outcome: 'processed', steps: done - start };
+      }
+      shownAt = deps.now();
+    }
+  }
+}
+
+/** Replication batches by where each starts, and whether storage already holds them. */
+type BatchCache = Map<number, { batch: ReplicationBatch; stored: boolean }>;
+
+async function runOne(deps: RunDeps, run: StoredRun, model: WorkflowModel, steps: readonly Step[], done: number, cache: BatchCache): Promise<void> {
   const step = steps[done]!;
   switch (step.kind) {
     case 'batch': {
-      const batch: ReplicationBatch = { baseline: [], technology: [] };
-      for (let rep = step.from; rep < step.to; rep += 1) {
-        batch.baseline.push(simulateReplication(model, run.config, 'baseline', rep));
-        batch.technology.push(simulateReplication(model, run.config, 'technology', rep));
-      }
+      const batch = computeBatch(model, run.config, step.from, step.to);
       if (run.baseline && run.technology) {
         run.baseline.push(...batch.baseline);
         run.technology.push(...batch.technology);
       } else {
-        await deps.store.putRunBatch(run.projectId, run.id, step.from, batch);
+        cache.set(step.from, { batch, stored: false });
       }
       break;
     }
     case 'sensitivity': {
-      // Each input is varied over the first replications only, so only their batches are read.
-      const reps = await replications(deps, run, steps, POINT_REPLICATIONS);
+      // Each input is varied over the first replications only, so only their batches are needed.
+      const reps = await replications(deps, run, model, steps, cache, POINT_REPLICATIONS);
       run.sensitivity = [...(run.sensitivity ?? []), sensitivityParameter(step.key, model, run.config, reps.baseline, reps.technology)];
       break;
     }
@@ -167,7 +222,7 @@ export async function runStep(deps: RunDeps, message: SimulationMessage): Promis
       run.holdout = model.holdout ? validateHoldout(model.holdout, run.config, model) : null;
       break;
     case 'analysis': {
-      const reps = await replications(deps, run, steps);
+      const reps = await replications(deps, run, model, steps, cache);
       run.results = analyze(model, run.config, reps.baseline, reps.technology, model.defaults.workSource, {
         sensitivity: { replicationsPerPoint: Math.min(POINT_REPLICATIONS, reps.baseline.length), parameters: run.sensitivity ?? [] },
         holdout: run.holdout ?? null,
@@ -184,23 +239,41 @@ export async function runStep(deps: RunDeps, message: SimulationMessage): Promis
       break;
     }
   }
-  run.stepsDone = done + 1;
-  if (run.status === 'queued') run.status = 'running';
-  const kept = await saveIfPresent(deps, run);
-  // Only after the results are saved, so a retried analysis step still finds its batches.
-  // A run deleted while this step computed has just had a batch written for it, so that goes too.
-  if (!kept || run.status === 'completed') await dropBatches(deps, run);
-  if (kept) await next(deps, run);
-  return 'processed';
 }
 
-/** The replications so far: from the run itself on older runs, otherwise from their batches. With a limit, only the batches that start below it. */
-async function replications(deps: RunDeps, run: StoredRun, steps: readonly Step[], limit = Number.POSITIVE_INFINITY): Promise<ReplicationBatch> {
+function computeBatch(model: WorkflowModel, config: SimulationConfig, from: number, to: number): ReplicationBatch {
+  const batch: ReplicationBatch = { baseline: [], technology: [] };
+  for (let rep = from; rep < to; rep += 1) {
+    batch.baseline.push(simulateReplication(model, config, 'baseline', rep));
+    batch.technology.push(simulateReplication(model, config, 'technology', rep));
+  }
+  return batch;
+}
+
+/**
+ * The replications so far: from the run itself on older runs, otherwise from this worker's memory, then storage.
+ * A batch found in neither is computed again: each replication has its own seed, so it comes out the same.
+ * With a limit, only the batches that start below it.
+ */
+async function replications(deps: RunDeps, run: StoredRun, model: WorkflowModel, steps: readonly Step[], cache: BatchCache, limit = Number.POSITIVE_INFINITY): Promise<ReplicationBatch> {
   if (run.baseline && run.technology) return { baseline: run.baseline, technology: run.technology };
-  const froms = batchStarts(steps).filter((from) => from < limit);
-  const batches = await deps.store.getRunBatches(run.projectId, run.id, froms);
-  if (batches.length !== froms.length) throw new AppError('NOT_FOUND', 'Part of this simulation is missing. Run it again.');
+  const wanted = steps.flatMap((s) => (s.kind === 'batch' && s.from < limit ? [s] : []));
+  const missing = wanted.filter((s) => !cache.has(s.from)).map((s) => s.from);
+  if (missing.length > 0) {
+    for (const [from, batch] of await deps.store.getRunBatches(run.projectId, run.id, missing)) cache.set(from, { batch, stored: true });
+  }
+  for (const s of wanted) if (!cache.has(s.from)) cache.set(s.from, { batch: computeBatch(model, run.config, s.from, s.to), stored: false });
+  const batches = wanted.map((s) => cache.get(s.from)!.batch);
   return { baseline: batches.flatMap((b) => b.baseline), technology: batches.flatMap((b) => b.technology) };
+}
+
+/** Stores the batches only this worker holds, for the worker that carries on. */
+async function keepBatches(deps: RunDeps, run: StoredRun, cache: BatchCache): Promise<void> {
+  for (const [from, entry] of cache) {
+    if (entry.stored) continue;
+    await deps.store.putRunBatch(run.projectId, run.id, from, entry.batch);
+    entry.stored = true;
+  }
 }
 
 const batchStarts = (steps: readonly Step[]): number[] => steps.flatMap((s) => (s.kind === 'batch' ? [s.from] : []));
@@ -242,9 +315,10 @@ export async function deleteRun(deps: RunDeps, projectId: string, runId: string)
   await deps.store.putRunIndex(projectId, (await deps.store.listRuns(projectId)).filter((r) => r.id !== runId));
 }
 
-/** A deleted run must not come back because a step finished afterwards. Says whether it was saved. */
+/** A run deleted or cancelled while a worker computed must not come back. Says whether it was saved. */
 async function saveIfPresent(deps: RunDeps, run: StoredRun): Promise<boolean> {
-  if (!(await deps.store.getRun(run.projectId, run.id))) return false;
+  const current = await deps.store.getRun(run.projectId, run.id);
+  if (!current || (current.status === 'cancelled' && run.status !== 'cancelled')) return false;
   await deps.store.putRun(run);
   const runs = await deps.store.listRuns(run.projectId);
   await deps.store.putRunIndex(run.projectId, runs.map((r) => (r.id === run.id ? summarize(run) : r)));
@@ -257,7 +331,7 @@ export function summarize(run: StoredRun): SimulationSummary {
     id: run.id,
     name: run.name,
     status: run.status,
-    progress: run.status === 'completed' ? 1 : Math.min((run.stepsDone ?? 0) / total, 1),
+    progress: run.status === 'completed' ? 1 : Math.min(Math.max(run.stepsDone ?? 0, run.shownSteps ?? 0) / total, 1),
     createdAt: run.createdAt,
     completedAt: run.completedAt,
     headline: run.results ? headline(run.results) : null,

@@ -146,9 +146,12 @@ export const operationsSchema = z.object({
 });
 export type OperationsConfig = z.infer<typeof operationsSchema>;
 
+/** Most runs one simulation may have. Results stay the same size however many there are. */
+export const MAX_REPLICATIONS = 500;
+
 export const runSchema = z.object({
   days: z.number().int().min(7).max(180),
-  replications: z.number().int().min(10).max(200),
+  replications: z.number().int().min(10).max(MAX_REPLICATIONS),
   seed: z.number().int().min(0).max(2_147_483_647),
 });
 export type RunConfig = z.infer<typeof runSchema>;

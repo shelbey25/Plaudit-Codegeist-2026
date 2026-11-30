@@ -4,7 +4,7 @@ import Textfield from '@atlaskit/textfield';
 import { useMemo, useState, type ReactNode } from 'react';
 import SectionMessage from '@atlaskit/section-message';
 import { aiLabels } from '../../../../../shared/aiLabels';
-import type { InterventionMode, Schedule, SideEffect, SimulationConfig, SimulationSetup, TechnologyConfig, TechnologyDraft } from '../../../../../shared/schemas/simulation';
+import { MAX_REPLICATIONS, type InterventionMode, type Schedule, type SideEffect, type SimulationConfig, type SimulationSetup, type TechnologyConfig, type TechnologyDraft } from '../../../../../shared/schemas/simulation';
 import { Card } from '../../components/Card';
 import { NumberField } from '../../components/NumberField';
 import { SourceTag } from '../../components/SourceTag';
@@ -93,7 +93,7 @@ export function SimulationForm({ projectId, setup, initial, initialName, draft, 
   ].filter(Boolean) as string[];
 
   if (reviewing) {
-    return <Review name={name} config={config} setup={setup} draft={draft} onBack={() => setReviewing(false)} onRun={() => onSubmit(name.trim(), config)} busy={busy} />;
+    return <Review name={name} config={config} setup={setup} draft={draft} onBack={() => setReviewing(false)} onRun={() => onSubmit(name.trim(), config)} onRuns={(replications) => set.run({ replications })} busy={busy} />;
   }
 
   return (
@@ -318,7 +318,10 @@ export function SimulationForm({ projectId, setup, initial, initialName, draft, 
             <Textfield id="sim-name" value={name} isCompact maxLength={80} onChange={(e) => setName((e.target as HTMLInputElement).value)} />
           </div>
           <NumberField label="Days simulated" value={config.run.days} onChange={(v) => set.run({ days: Math.round(v) })} min={7} max={180} hint="After a 14-day warm-up" />
-          <NumberField label="Runs" value={config.run.replications} onChange={(v) => set.run({ replications: Math.round(v) })} min={10} max={200} hint="Each with different random variation" />
+          <div className="field">
+            <NumberField label="Runs" value={config.run.replications} onChange={(v) => set.run({ replications: Math.round(v) })} min={10} max={MAX_REPLICATIONS} hint="Each with different random variation" />
+            <RunPicks value={config.run.replications} onChange={(replications) => set.run({ replications })} />
+          </div>
           <NumberField label="Random seed" value={config.run.seed} onChange={(v) => set.run({ seed: Math.max(0, Math.round(v)) })} hint="The same seed gives the same results" />
         </div>
         <div className="criteria">
@@ -365,7 +368,26 @@ function Criterion({ label, checked, onCheck, children }: { label: string; check
   );
 }
 
-function Review({ name, config, setup, draft, onBack, onRun, busy }: { name: string; config: SimulationConfig; setup: SimulationSetup; draft?: TechnologyDraft; onBack: () => void; onRun: () => void; busy: boolean }) {
+/** How many runs, in three choices. More runs pin the averages down more closely, and take longer. */
+const RUN_DEPTHS = [
+  { runs: 30, label: 'Quick', note: 'A first look. The averages are the least precise.' },
+  { runs: 100, label: 'Standard', note: 'Precise enough for most decisions.' },
+  { runs: 500, label: 'Thorough', note: 'Pins the averages down about twice as closely as Standard, and takes a little longer.' },
+] as const;
+
+function RunPicks({ value, onChange }: { value: number; onChange: (runs: number) => void }) {
+  return (
+    <div className="quick-picks" role="group" aria-label="Quick choices for runs">
+      {RUN_DEPTHS.map((d) => (
+        <button key={d.runs} type="button" className={`quick-pick${value === d.runs ? ' quick-pick-on' : ''}`} aria-pressed={value === d.runs} onClick={() => onChange(d.runs)}>
+          {d.label} <span className="quick-pick-detail">{d.runs}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Review({ name, config, setup, draft, onBack, onRun, onRuns, busy }: { name: string; config: SimulationConfig; setup: SimulationSetup; draft?: TechnologyDraft; onBack: () => void; onRun: () => void; onRuns: (runs: number) => void; busy: boolean }) {
   const t = config.technology;
   const o = config.operations;
   const schedule = scheduleOf(config);
@@ -403,6 +425,13 @@ function Review({ name, config, setup, draft, onBack, onRun, busy }: { name: str
           </div>
         ))}
       </dl>
+      <div className="run-depth">
+        <span className="run-depth-label">How many runs</span>
+        <RunPicks value={config.run.replications} onChange={onRuns} />
+        <p className="muted">
+          {config.run.replications} runs of {config.run.days} days, each with different random variation. {RUN_DEPTHS.find((d) => d.runs === config.run.replications)?.note ?? 'More runs pin the averages down more closely.'}
+        </p>
+      </div>
       <div className="actions">
         <Button appearance="primary" isLoading={busy} onClick={onRun}>
           Run simulation

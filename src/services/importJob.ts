@@ -20,6 +20,11 @@ export interface ImportJob {
   lastCompletedStep: number;
   /** What to do after lastCompletedStep. Kept so a lost message can be re-sent. */
   nextStep: ImportStep | null;
+  /**
+   * The step of the message whose worker saved the job last. A worker runs several steps, so that message can
+   * be behind lastCompletedStep; delivered again, it re-sends nextStep. Absent on older jobs: lastCompletedStep.
+   */
+  savedByStep?: number;
   states: StateRef[];
   /** Site-specific Service Management field IDs, found on the first page. Absent on older jobs. */
   serviceFields?: ServiceFieldIds;
@@ -41,6 +46,8 @@ export interface ImportMessage extends Record<string, unknown> {
   jobId: string;
   projectId: string;
   step: ImportStep;
+  /** When the queue adapter sent it, in epoch milliseconds, so the log can show how long it waited. */
+  sentAt?: number;
 }
 
 /** Longer than the longest platform retry delay of 15 minutes. */

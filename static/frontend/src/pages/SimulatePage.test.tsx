@@ -153,6 +153,22 @@ describe('Simulate tab', () => {
     expect(screen.getByText('Vary inputs').getAttribute('aria-current')).toBe('step');
   });
 
+  it('chooses how many runs just before running, and runs that many', async () => {
+    respond({ getSimulationSetup: setup, listSimulations: [], startSimulation: run('queued'), getSimulation: run('running') });
+    draw();
+    await userEvent.click(await screen.findByRole('button', { name: 'Start from a blank form' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Review inputs' }));
+    const picks = screen.getByRole('group', { name: 'Quick choices for runs' });
+    expect(within(picks).getAllByRole('button').map((b) => b.textContent)).toEqual(['Quick 30', 'Standard 100', 'Thorough 500']);
+    expect(within(picks).getByRole('button', { name: 'Standard 100' }).getAttribute('aria-pressed')).toBe('true');
+    await userEvent.click(within(picks).getByRole('button', { name: 'Thorough 500' }));
+    expect(within(picks).getByRole('button', { name: 'Thorough 500' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByText(/^500 runs of 30 days, each with different random variation\. Pins the averages down/)).toBeTruthy();
+    expect(screen.getByText(/30 days, 500 runs, seed/)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Run simulation' }));
+    expect(calls('startSimulation')[0]).toMatchObject({ config: { run: { replications: 500 } } });
+  });
+
   it('keeps the essentials open and the rest summarised, and counts savings in one click', async () => {
     respond({ getSimulationSetup: setup, listSimulations: [], startSimulation: run('queued'), getSimulation: run('running') });
     draw();

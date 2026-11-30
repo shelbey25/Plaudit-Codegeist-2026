@@ -4,7 +4,7 @@ import { InvocationError, InvocationErrorCode, Queue, type AsyncEvent } from '@f
 import Resolver from '@forge/resolver';
 import { consumeImportMessage } from './events/importConsumer';
 import { consumeSimulationMessage } from './events/simulationConsumer';
-import type { SimulationMessage } from './simulation/runService';
+import { STEP_BUDGET_MS as SIMULATION_BUDGET_MS, type SimulationMessage } from './simulation/runService';
 import { JiraClient } from './integrations/jira/client';
 import { ForgeJiraTransport } from './integrations/jira/forgeTransport';
 import { ForgeGraphTransport } from './integrations/graph/forgeGraph';
@@ -14,27 +14,28 @@ import { dispatch } from './resolvers/dispatch';
 import { handlers, type HandlerDeps, type HandlerName } from './resolvers/handlers';
 import { runAction, type ActionName, type ActionPayload } from './rovo/actions';
 import type { ImportMessage } from './services/importJob';
-import type { ImportDeps } from './services/importService';
+import { STEP_BUDGET_MS as IMPORT_BUDGET_MS, type ImportDeps } from './services/importService';
 import { ForgeKv } from './storage/forgeKv';
 import { WorkflowStore } from './storage/workflowStore';
 
 const importQueue = new Queue<ImportMessage>({ key: 'plaudit-import' });
 const simulationQueue = new Queue<SimulationMessage>({ key: 'plaudit-simulate' });
 const enqueueSimulation = async (body: SimulationMessage) => {
-  // One batch at a time per run, so batches arrive in order.
-  await simulationQueue.push({ body, concurrency: { key: `sim-${body.runId}`, limit: 1 } });
+  // One worker at a time per run, so steps run in order.
+  await simulationQueue.push({ body: { ...body, sentAt: Date.now() }, concurrency: { key: `sim-${body.runId}`, limit: 1 } });
 };
 const store = new WorkflowStore(new ForgeKv());
 
-/** The worker has minutes to run, so it can sit out longer waits than a resolver. */
-const importDeps = (maxInlineWaitSeconds: number): ImportDeps => ({
+/** The worker has minutes to run, so it can sit out longer waits than a resolver, and run steps back to back. */
+const importDeps = (maxInlineWaitSeconds: number, budgetMs = 0): ImportDeps => ({
   store,
   appClient: new JiraClient(new ForgeJiraTransport('app'), { maxInlineWaitSeconds }),
   enqueue: async (body) => {
-    await importQueue.push({ body, concurrency: { key: `import-${body.projectId}`, limit: 1 } });
+    await importQueue.push({ body: { ...body, sentAt: Date.now() }, concurrency: { key: `import-${body.projectId}`, limit: 1 } });
   },
   now: Date.now,
   newId: randomUUID,
+  budgetMs,
 });
 
 const resolverInstance = new Resolver();
@@ -62,7 +63,7 @@ export async function importWorker(
   context: { installContext: string },
 ): Promise<InvocationError | void> {
   const decision = await consumeImportMessage(
-    importDeps(20),
+    importDeps(20, IMPORT_BUDGET_MS),
     event.body,
     context.installContext,
     event.retryContext?.retryCount ?? 0,
@@ -103,7 +104,7 @@ export const addTimeCost = action('addTimeCost');
 
 export async function simulationWorker(event: AsyncEvent<SimulationMessage>): Promise<InvocationError | void> {
   const outcome = await consumeSimulationMessage(
-    { store, enqueue: enqueueSimulation, now: Date.now, newId: randomUUID },
+    { store, enqueue: enqueueSimulation, now: Date.now, newId: randomUUID, budgetMs: SIMULATION_BUDGET_MS },
     event.body,
     event.retryContext?.retryCount ?? 0,
   );

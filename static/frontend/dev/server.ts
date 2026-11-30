@@ -16,6 +16,8 @@ export function previewBackend(): Plugin {
       const { dispatch } = await load('src/resolvers/dispatch.ts');
       const { runAction } = await load('src/rovo/actions.ts');
       const { FakeGraph } = await load('tests/support/fakeGraph.ts');
+      const { STEP_BUDGET_MS: importBudget } = await load('src/services/importService.ts');
+      const { STEP_BUDGET_MS: simulationBudget } = await load('src/simulation/runService.ts');
 
       const now = Date.now();
       const project = generateProject({
@@ -40,8 +42,11 @@ export function previewBackend(): Plugin {
       const deps = { ...harness.deps, graph };
       const ctx = { ...harness.ctx, cloudId };
       harness.runDeps.now = Date.now;
+      // Workers run steps back to back while their budget lasts, as on Forge.
+      harness.deps.budgetMs = importBudget;
+      harness.runDeps.budgetMs = simulationBudget;
 
-      // One message at a time with a pause, so import progress is visible.
+      // One message at a time with a pause, like a hop through the Forge queue.
       let busy = false;
       const timer = setInterval(async () => {
         if (busy) return;

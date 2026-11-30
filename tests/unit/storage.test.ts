@@ -36,6 +36,30 @@ describe('WorkflowStore', () => {
     expect(loaded.find((b) => b.case.caseId === '42')).toEqual(bundles[41]);
   });
 
+  it('stores events without what they share with their case, and reads them back whole', async () => {
+    const { kv, store } = setup();
+    const full = bundle('100', '1', 6);
+    await store.putBundles('100', [full]);
+    const stored = JSON.parse(kv.data.get('case:100:1')!) as { events: Record<string, unknown>[] };
+    for (const event of stored.events) for (const key of ['schemaVersion', 'installationId', 'projectId', 'caseId', 'sourceSystem']) expect(event).not.toHaveProperty(key);
+    expect(Buffer.byteLength(kv.data.get('case:100:1')!)).toBeLessThan(Buffer.byteLength(JSON.stringify({ case: full.case, events: full.events, parts: 1 })) * 0.85);
+    expect(await store.loadBundles('100')).toEqual([full]);
+    expect(await store.getCases('100', ['1'])).toEqual([full]);
+  });
+
+  it('keeps any shared field an event does not share, and reads records written with every field', async () => {
+    const { kv, store } = setup();
+    const moved = bundle('100', '1', 3);
+    moved.events[0] = { ...moved.events[0]!, projectId: '99', sourceSystem: 'other' };
+    await store.putBundles('100', [moved]);
+    expect(await store.loadBundles('100')).toEqual([moved]);
+
+    const older = bundle('100', '2', 3);
+    kv.data.set('case:100:2', JSON.stringify({ case: older.case, events: older.events, parts: 1 }));
+    expect((await store.loadBundles('100')).find((b) => b.case.caseId === '2')).toEqual(older);
+    expect(await store.getCases('100', ['2'])).toEqual([older]);
+  });
+
   it('writing the same bundles twice changes nothing', async () => {
     const { kv, store } = setup();
     const bundles = [bundle('100', '1', 4), bundle('100', '2', 4)];

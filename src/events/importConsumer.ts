@@ -17,11 +17,14 @@ export async function consumeImportMessage(
   installationId: string,
   retryCount: number,
 ): Promise<ConsumerDecision> {
+  const started = deps.now();
   try {
-    const outcome = await runImportStep(deps, message, installationId);
-    console.log(JSON.stringify({ msg: 'import step', jobId: message.jobId, step: message.step.step, kind: message.step.kind, outcome }));
+    const { outcome, steps } = await runImportStep(deps, message, installationId);
+    // How long the message waited in the queue, and how long its steps took: the two parts of an import's time.
+    console.log(JSON.stringify({ msg: 'import step', jobId: message.jobId, step: message.step.step, kind: message.step.kind, outcome, steps, waitedMs: waited(message, started), ranMs: deps.now() - started }));
     return { action: 'done' };
   } catch (error) {
+    // A step after the first may have failed: the pages before it are saved, and this message, retried, re-sends it.
     console.error(JSON.stringify({ msg: 'import step failed', jobId: message.jobId, step: message.step.step, retryCount, error: describe(error) }));
 
     if (error instanceof JiraRateLimitError) {
@@ -36,6 +39,11 @@ export async function consumeImportMessage(
     }
     return { action: 'retry', afterSeconds: Math.min(5 * 2 ** retryCount, MAX_RETRY_SECONDS), reason: 'transient' };
   }
+}
+
+/** Set by the queue adapter when it sends a message. Absent in tests. */
+function waited(message: ImportMessage, now: number): number | null {
+  return typeof message.sentAt === 'number' ? Math.max(0, now - message.sentAt) : null;
 }
 
 /** Error class and message only. Response bodies can contain customer content. */

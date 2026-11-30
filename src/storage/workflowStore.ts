@@ -33,10 +33,30 @@ const SALT_KEY = 'pseudonym-salt';
 const PART_BYTES = Math.floor(KV_VALUE_LIMIT_BYTES * 0.8);
 const BATCH_BYTES = Math.floor(KV_BATCH_LIMIT_BYTES * 0.8);
 
+/**
+ * Stored events leave out the fields they share with their case (see INHERITED), about a quarter of a case's
+ * size, and get them back when read. Records written before then hold every field, and read the same way.
+ */
 interface CaseRecord {
   case?: WorkflowCase;
-  events: WorkflowEvent[];
+  events: StoredEvent[];
   parts?: number;
+}
+
+/** Fields every event repeats from its case: the same installation, project, case, source, and schema. */
+const INHERITED = ['schemaVersion', 'installationId', 'projectId', 'caseId', 'sourceSystem'] as const;
+type StoredEvent = Omit<WorkflowEvent, (typeof INHERITED)[number]> & Partial<Pick<WorkflowEvent, (typeof INHERITED)[number]>>;
+
+/** Leaves out what the event shares with its case. A field that differs is kept, so nothing is lost. */
+export function compactEvent(c: WorkflowCase, event: WorkflowEvent): StoredEvent {
+  const stored: Partial<WorkflowEvent> = { ...event };
+  for (const key of INHERITED) if (stored[key] === c[key]) delete stored[key];
+  return stored as StoredEvent;
+}
+
+/** Fills in what a stored event left out. A full event from an older record is returned as it was. */
+export function expandEvent(c: WorkflowCase, stored: StoredEvent): WorkflowEvent {
+  return { schemaVersion: c.schemaVersion, installationId: c.installationId, projectId: c.projectId, caseId: c.caseId, sourceSystem: c.sourceSystem, ...stored } as WorkflowEvent;
 }
 
 export class WorkflowStore implements SaltStore, RunStore, DraftStore {
@@ -65,14 +85,14 @@ export class WorkflowStore implements SaltStore, RunStore, DraftStore {
 
   async loadBundles(projectId: string): Promise<CaseBundle[]> {
     const headers = new Map<string, CaseRecord>();
-    const parts = new Map<string, Map<number, WorkflowEvent[]>>();
+    const parts = new Map<string, Map<number, StoredEvent[]>>();
     for await (const { key, value } of this.scan<CaseRecord>(`case:${projectId}:`)) {
       const [, , caseId, part] = key.split(':');
       if (!caseId) continue;
       if (part === undefined) {
         headers.set(caseId, value);
       } else {
-        const existing = parts.get(caseId) ?? new Map<number, WorkflowEvent[]>();
+        const existing = parts.get(caseId) ?? new Map<number, StoredEvent[]>();
         existing.set(Number(part), value.events);
         parts.set(caseId, existing);
       }
@@ -83,7 +103,7 @@ export class WorkflowStore implements SaltStore, RunStore, DraftStore {
       const events = [...header.events];
       // Reads only the parts this version wrote, so leftovers from a longer history are ignored.
       for (let n = 1; n < (header.parts ?? 1); n += 1) events.push(...(parts.get(caseId)?.get(n) ?? []));
-      bundles.push({ case: header.case, events: canonicalizeEvents(events) });
+      bundles.push(toBundle(header.case, events));
     }
     return bundles;
   }
@@ -99,7 +119,7 @@ export class WorkflowStore implements SaltStore, RunStore, DraftStore {
       const partKeys = Array.from({ length: (header.parts ?? 1) - 1 }, (_, n) => `${key}:${n + 1}`);
       const parts = partKeys.length > 0 ? await this.getMany<CaseRecord>(partKeys) : new Map<string, CaseRecord>();
       const events = [...header.events, ...partKeys.flatMap((partKey) => parts.get(partKey)?.events ?? [])];
-      bundles.push({ case: header.case, events: canonicalizeEvents(events) });
+      bundles.push(toBundle(header.case, events));
     }
     return bundles;
   }
@@ -192,10 +212,12 @@ export class WorkflowStore implements SaltStore, RunStore, DraftStore {
   async putRunBatch(projectId: string, runId: string, from: number, batch: ReplicationBatch): Promise<void> {
     await this.kv.set(`simrep:${projectId}:${runId}:${from}`, batch);
   }
-  async getRunBatches(projectId: string, runId: string, froms: readonly number[]): Promise<ReplicationBatch[]> {
-    const keys = froms.map((from) => `simrep:${projectId}:${runId}:${from}`);
-    const found = await this.getMany<ReplicationBatch>(keys);
-    return keys.flatMap((key) => (found.has(key) ? [found.get(key)!] : []));
+  async getRunBatches(projectId: string, runId: string, froms: readonly number[]): Promise<Map<number, ReplicationBatch>> {
+    const found = await this.getMany<ReplicationBatch>(froms.map((from) => `simrep:${projectId}:${runId}:${from}`));
+    return new Map(froms.flatMap((from) => {
+      const batch = found.get(`simrep:${projectId}:${runId}:${from}`);
+      return batch ? [[from, batch] as const] : [];
+    }));
   }
   async deleteRunBatches(projectId: string, runId: string, froms: readonly number[]): Promise<void> {
     await this.deleteKeys(froms.map((from) => `simrep:${projectId}:${runId}:${from}`));
@@ -254,11 +276,15 @@ export class WorkflowStore implements SaltStore, RunStore, DraftStore {
   }
 }
 
+function toBundle(c: WorkflowCase, events: readonly StoredEvent[]): CaseBundle {
+  return { case: c, events: canonicalizeEvents(events.map((event) => expandEvent(c, event))) };
+}
+
 function toRecords(projectId: string, bundle: CaseBundle): { key: string; value: CaseRecord }[] {
   const key = `case:${projectId}:${bundle.case.caseId}`;
-  const groups: WorkflowEvent[][] = [[]];
+  const groups: StoredEvent[][] = [[]];
   let bytes = byteLength(bundle.case) + 64;
-  for (const event of bundle.events) {
+  for (const event of bundle.events.map((e) => compactEvent(bundle.case, e))) {
     const size = byteLength(event) + 1;
     if (bytes + size > PART_BYTES && groups[groups.length - 1]!.length > 0) {
       groups.push([]);
