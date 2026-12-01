@@ -35,7 +35,7 @@ export function isAiEstimate(draft: TechnologyDraft | undefined, technology: Tec
   return !!draft && aiLabels(draft, technology).includes(field);
 }
 
-export function SimulationForm({ projectId, setup, initial, initialName, draft, onSubmit, onCancel, busy }: {
+export function SimulationForm({ projectId, setup, initial, initialName, draft, onSubmit, onCancel, onDeleteDraft, busy }: {
   projectId: string;
   setup: SimulationSetup;
   initial: SimulationConfig;
@@ -44,6 +44,8 @@ export function SimulationForm({ projectId, setup, initial, initialName, draft, 
   draft?: TechnologyDraft;
   onSubmit: (name: string, config: SimulationConfig) => void;
   onCancel: () => void;
+  /** Set when the form edits a saved draft, which can then be deleted from here. */
+  onDeleteDraft?: () => void;
   busy: boolean;
 }) {
   const [name, setName] = useState(initialName);
@@ -352,6 +354,11 @@ export function SimulationForm({ projectId, setup, initial, initialName, draft, 
         <Button onClick={onCancel}>
           Cancel
         </Button>
+        {onDeleteDraft && (
+          <span className="actions-end">
+            <Button onClick={onDeleteDraft}>Delete draft</Button>
+          </span>
+        )}
       </div>
     </div>
   );

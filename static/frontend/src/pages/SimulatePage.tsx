@@ -170,17 +170,9 @@ export function SimulatePage({
         <DraftsCard
           drafts={drafts}
           setup={setup}
-          onReview={(draft) => {
+          onEdit={(draft) => {
             setFilled(null);
             openDraft(draft);
-          }}
-          onDelete={async (draft) => {
-            try {
-              await api.deleteDraft(projectId, draft.id);
-            } catch (cause) {
-              setError((cause as ApiRequestError).message);
-            }
-            await refresh();
           }}
         />
       )}
@@ -199,6 +191,21 @@ export function SimulatePage({
             setFilled(null);
             setView({ kind: 'list' });
           }}
+          onDeleteDraft={
+            view.origin?.draftId
+              ? async () => {
+                  const draftId = view.origin!.draftId!;
+                  try {
+                    await api.deleteDraft(projectId, draftId);
+                  } catch (cause) {
+                    setError((cause as ApiRequestError).message);
+                  }
+                  setFilled(null);
+                  setView({ kind: 'list' });
+                  await refresh();
+                }
+              : undefined
+          }
           onSubmit={async (name, config) => {
             setBusy(true);
             setError(null);

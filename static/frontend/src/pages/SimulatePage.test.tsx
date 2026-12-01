@@ -365,7 +365,10 @@ describe('drafts from the agent', () => {
     const card = await screen.findByRole('region', { name: 'Drafts from Plaudit Analyst' });
     expect(within(card).getByText('Topic sorter')).toBeTruthy();
     expect(within(card).getByText('Waiting for support')).toBeTruthy();
-    await userEvent.click(within(card).getByRole('button', { name: 'Review and run' }));
+    // Only what tells drafts apart, and one way in.
+    expect(within(card).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Technology', 'Acts on', 'Drafted', 'Actions']);
+    expect(within(card).getAllByRole('button').map((b) => b.textContent)).toEqual(['Edit']);
+    await userEvent.click(within(card).getByRole('button', { name: 'Edit draft Topic sorter' }));
     expect(screen.getByText('Drafted by Plaudit Analyst')).toBeTruthy();
     expect(screen.getByText(/Sorts new requests by topic/)).toBeTruthy();
     expect(screen.getByText(/3 figures are AI estimates/)).toBeTruthy();
@@ -384,13 +387,19 @@ describe('drafts from the agent', () => {
     expect(sent).toMatchObject({ draftId: 'draft-1', config: { technology: { successRate: 0.85, adoptionRate: 0.5 } } });
   });
 
-  it('deletes a draft', async () => {
+  it('deletes a draft from its editor, and offers no delete on a blank form', async () => {
     let drafts = [draft];
     respond({ getSimulationSetup: setup, listSimulations: [], listDrafts: () => drafts, deleteDraft: () => ((drafts = []), { deleted: true }) });
     draw();
-    await userEvent.click(await screen.findByRole('button', { name: 'Delete draft Topic sorter' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit draft Topic sorter' }));
+    expect(screen.getByText('Drafted by Plaudit Analyst')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Delete draft' }));
     expect(calls('deleteDraft')).toEqual([{ projectId: '10042', draftId: 'draft-1' }]);
+    // Back on the list, with the draft gone.
+    expect(await screen.findByRole('button', { name: 'Start from a blank form' })).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Drafts from Plaudit Analyst' })).toBeNull());
+    await userEvent.click(screen.getByRole('button', { name: 'Start from a blank form' }));
+    expect(screen.queryByRole('button', { name: 'Delete draft' })).toBeNull();
   });
 
   it('warns when a result rests on unchanged AI estimates, and keeps them labelled when run again', async () => {
@@ -506,7 +515,7 @@ describe('new time it adds', () => {
     };
     respond({ getSimulationSetup: setup, listSimulations: [], listDrafts: [drafted] });
     draw();
-    await userEvent.click(await screen.findByRole('button', { name: 'Review and run' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit draft Topic sorter' }));
     // Opened already, because the AI proposed what is in it.
     const card = screen.getByRole('region', { name: 'New time it adds' });
     expect(within(card).getByRole('button', { name: 'New time it adds' }).getAttribute('aria-expanded')).toBe('true');

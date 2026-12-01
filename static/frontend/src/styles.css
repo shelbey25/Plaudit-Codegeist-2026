@@ -286,7 +286,10 @@ span.summary-headline { display: block; }
 .draft-quote { font-style: italic; margin-bottom: 4px !important; }
 .draft-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .draft-name .muted { font-weight: 400; font: var(--ds-font-body-small, 400 12px/16px sans-serif); }
-.row-actions { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+/* Column headings stay on one line. */
+.drafts-table .data-table th { white-space: nowrap; }
+/* A destructive action sits apart, at the end of its row. */
+.actions-end { margin-left: auto; }
 .list-hint { margin-top: 12px !important; font: var(--ds-font-body-small, 400 12px/16px sans-serif); }
 .compare-pickers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px 20px; }
 .effects { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 12px; }

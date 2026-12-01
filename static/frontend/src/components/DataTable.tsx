@@ -9,6 +9,8 @@ export interface Column<R> {
   primary?: boolean;
   /** Never broken across lines while shown as a table. */
   nowrap?: boolean;
+  /** Heading read by screen readers only, for a column whose cells say what they are, such as a button. */
+  hideLabel?: boolean;
   /** When stacked, shown as the row's bold title with no label. */
   heading?: boolean;
   cell: (row: R) => ReactNode;
@@ -86,6 +88,8 @@ export function DataTable<R>({ label, columns, rows, rowKey, stack, initialSort,
                       {column.label}
                       <span aria-hidden="true">{active ? (sort.descending ? ' ↓' : ' ↑') : ''}</span>
                     </button>
+                  ) : column.hideLabel ? (
+                    <span className="visually-hidden">{column.label}</span>
                   ) : (
                     column.label
                   )}
@@ -98,7 +102,7 @@ export function DataTable<R>({ label, columns, rows, rowKey, stack, initialSort,
           {visible.map((row, index) => (
             <tr key={rowKey(row, index)} role="row">
               {columns.map((column) => (
-                <td key={column.key} role="cell" data-label={column.label} data-primary={column.primary || undefined} data-nowrap={column.nowrap || undefined} data-heading={column.heading || undefined} className={column.numeric ? 'numeric' : undefined}>
+                <td key={column.key} role="cell" data-label={column.hideLabel ? '' : column.label} data-primary={column.primary || undefined} data-nowrap={column.nowrap || undefined} data-heading={column.heading || undefined} className={column.numeric ? 'numeric' : undefined}>
                   <span className="cell-value">{column.cell(row)}</span>
                 </td>
               ))}

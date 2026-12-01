@@ -4,49 +4,45 @@ import { Card } from '../../components/Card';
 import { DataTable } from '../../components/DataTable';
 import { formatDateTime } from '../../utils/format';
 
-/** Technology profiles the Rovo agent drafted. None runs until a person reviews it. */
-export function DraftsCard({ drafts, setup, onReview, onDelete }: { drafts: TechnologyDraft[]; setup: SimulationSetup; onReview: (draft: TechnologyDraft) => void; onDelete: (draft: TechnologyDraft) => void }) {
+/** Technology profiles the Rovo agent drafted. None runs until a person opens it, checks it, and runs it. */
+export function DraftsCard({ drafts, setup, onEdit }: { drafts: TechnologyDraft[]; setup: SimulationSetup; onEdit: (draft: TechnologyDraft) => void }) {
   const activity = (id: string | null) => setup.states.find((s) => s.id === id)?.name ?? 'Unknown activity';
   return (
-    <Card title="Drafts from Plaudit Analyst" subtitle="Drafted in Rovo. Check each AI estimate before running.">
-      <DataTable
-        label="Drafts from Plaudit Analyst"
-        rows={drafts}
-        rowKey={(d) => d.id}
-        stack="wide"
-        pageSize={10}
-        columns={[
-          {
-            key: 'name',
-            label: 'Technology',
-            heading: true,
-            cell: (d) => (
-              <span className="draft-name">
-                <strong>{d.technology.name}</strong>
-                {d.description && <span className="muted">{d.description}</span>}
-              </span>
-            ),
-          },
-          { key: 'activity', label: 'Acts on', cell: (d) => activity(d.technology.targetStateId) },
-          { key: 'estimates', label: 'AI estimates', numeric: true, cell: (d) => String(d.aiFields.length) },
-          { key: 'effects', label: 'New time costs', numeric: true, cell: (d) => String((d.technology.sideEffects ?? []).length) },
-          { key: 'created', label: 'Drafted', nowrap: true, cell: (d) => formatDateTime(d.createdAt) },
-          {
-            key: 'actions',
-            label: 'Actions',
-            cell: (d) => (
-              <span className="row-actions">
-                <Button onClick={() => onReview(d)}>
-                  Review and run
+    <Card title="Drafts from Plaudit Analyst" subtitle="Drafted in Rovo. Edit one to check its AI estimates, then run or delete it.">
+      <div className="drafts-table">
+        <DataTable
+          label="Drafts from Plaudit Analyst"
+          rows={drafts}
+          rowKey={(d) => d.id}
+          stack="wide"
+          pageSize={10}
+          columns={[
+            {
+              key: 'name',
+              label: 'Technology',
+              heading: true,
+              cell: (d) => (
+                <span className="draft-name">
+                  <strong>{d.technology.name}</strong>
+                  {d.description && <span className="muted">{d.description}</span>}
+                </span>
+              ),
+            },
+            { key: 'activity', label: 'Acts on', cell: (d) => activity(d.technology.targetStateId) },
+            { key: 'created', label: 'Drafted', nowrap: true, cell: (d) => formatDateTime(d.createdAt) },
+            {
+              key: 'edit',
+              label: 'Actions',
+              hideLabel: true,
+              cell: (d) => (
+                <Button onClick={() => onEdit(d)} aria-label={`Edit draft ${d.technology.name}`}>
+                  Edit
                 </Button>
-                <Button onClick={() => onDelete(d)} aria-label={`Delete draft ${d.technology.name}`}>
-                  Delete
-                </Button>
-              </span>
-            ),
-          },
-        ]}
-      />
+              ),
+            },
+          ]}
+        />
+      </div>
     </Card>
   );
 }
