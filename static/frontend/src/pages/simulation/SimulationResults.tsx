@@ -297,7 +297,7 @@ function CompareCard({ run, rows, leftOut }: { run: SimulationRunView; rows: typ
       title="Baseline and with technology"
       subtitle={`Means of ${run.config.run.replications} runs of ${run.config.run.days} days.`}
       action={
-        <Button appearance="subtle" spacing="compact" aria-pressed={more} onClick={() => setMore(!more)}>
+        <Button aria-pressed={more} onClick={() => setMore(!more)}>
           {more ? 'Key figures only' : 'All statistics'}
         </Button>
       }

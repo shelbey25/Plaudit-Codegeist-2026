@@ -1,4 +1,5 @@
 import Button from '@atlaskit/button/new';
+import { BackButton } from './simulation/BackButton';
 import SectionMessage from '@atlaskit/section-message';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { READINESS_HELP, readinessText } from '../../../../shared/readiness';
@@ -103,7 +104,7 @@ export function SimulatePage({
           <p>{READINESS_HELP}</p>
           {canAdminister && onLoadSample && !setup.sample && (
             <div className="actions">
-              <Button onClick={onLoadSample}>Load sample history</Button>
+              <Button appearance="primary" onClick={onLoadSample}>Load sample history</Button>
             </div>
           )}
         </SectionMessage>
@@ -269,13 +270,13 @@ function RunView({ projectId, runId, sampleNow, canAdminister, onBack, onEdit, o
   return (
     <div className="stack">
       <div className="run-head">
-        <Button appearance="subtle" onClick={onBack}>All simulations</Button>
+        <BackButton onClick={onBack}>All simulations</BackButton>
         {run && <h2 className="run-title">{run.name}</h2>}
         <span className="run-actions">
-          {run && !active && <Button onClick={() => onEdit(run)}>Change inputs and run again</Button>}
+          {run && !active && <Button appearance="primary" onClick={() => onEdit(run)}>Change inputs and run again</Button>}
           {run && active && <Button onClick={() => void api.cancelSimulation(projectId, runId)}>Cancel</Button>}
           {run && canAdminister && !active && (
-            <Button appearance="subtle" onClick={async () => { await api.deleteSimulation(projectId, runId); onDeleted(); }}>Delete</Button>
+            <Button onClick={async () => { await api.deleteSimulation(projectId, runId); onDeleted(); }}>Delete</Button>
           )}
         </span>
       </div>

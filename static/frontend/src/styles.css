@@ -56,10 +56,11 @@ html, body { background: var(--ds-surface, #ffffff); color: var(--pl-ink); }
 .detail-row-summary { color: var(--pl-ink-2); overflow-wrap: anywhere; }
 .detail-chevron { flex: none; width: 8px; height: 8px; margin-right: 4px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); color: var(--pl-ink-2); }
 .detail-page { display: flex; flex-direction: column; gap: 12px; }
-.detail-page-back { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px 6px 8px; font: inherit; font-weight: 500; color: var(--pl-ink); background: transparent; border: 0; border-radius: 4px; cursor: pointer; }
+.detail-page-back { align-self: flex-start; box-sizing: border-box; display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px 0 10px; font: inherit; font-weight: 500; color: var(--ds-text-subtle, #505258); background: transparent; border: 1px solid var(--ds-border, #0b120e24); border-radius: 6px; cursor: pointer; }
 .detail-page-back:hover { background: var(--ds-background-neutral-subtle-hovered, #0515240f); }
+.detail-page-back:active { background: var(--ds-background-neutral-subtle-pressed, #0b120e24); }
 .detail-page-back:focus-visible { outline: 2px solid var(--ds-border-focused, #4688ec); outline-offset: 2px; }
-.detail-page-back-chevron { flex: none; width: 7px; height: 7px; margin-left: 4px; border-left: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); }
+.detail-page-back-chevron { flex: none; width: 7px; height: 7px; margin-left: 2px; border-left: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); }
 .detail-page .card-title:focus { outline: none; }
 .detail-hidden[hidden] { display: none; }
 .app .detail-page-title { margin: 8px 0 0; font: var(--ds-font-heading-xlarge, 653 29px/32px sans-serif); overflow-wrap: anywhere; }
@@ -590,3 +591,31 @@ span.summary-headline { display: block; }
 .more-item:hover, .more-item:focus-visible { background: var(--ds-background-neutral-subtle-hovered, #f1f2f4); outline: none; }
 .more-item:focus-visible { box-shadow: inset 2px 0 0 var(--ds-border-focused, #4688ec); }
 .more-item:disabled { color: var(--ds-text-disabled, #b7b9be); cursor: not-allowed; background: none; }
+
+/*
+ * Simulate: every control is one of two heights. Text fields and selects are 40 px, the design system's
+ * default; buttons and the choices that act like them are 32 px with a 1 px border, like its default button.
+ * One primary button per view marks the next step; everything else is bordered and secondary.
+ */
+.simulate .form-grid, .simulate .work-grid { align-items: start; }
+.back-button { display: inline-flex; align-items: center; gap: 8px; }
+.back-chevron { flex: none; width: 7px; height: 7px; margin-left: 2px; border-left: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); }
+.simulate .quick-picks { flex-wrap: wrap; }
+.simulate .quick-pick,
+.simulate .day,
+.simulate .segmented label {
+  box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; margin: 0;
+  font: inherit; font-weight: 500; white-space: nowrap; color: var(--ds-text-subtle, #505258);
+  background: transparent; border: 1px solid var(--ds-border, #0b120e24); border-radius: 6px; cursor: pointer;
+}
+.simulate .quick-pick:hover, .simulate .day:hover, .simulate .segmented label:hover { background: var(--ds-background-neutral-subtle-hovered, #0515240f); }
+.simulate .quick-pick-on, .simulate .day-on, .simulate .segmented .segmented-on,
+.simulate .quick-pick-on:hover, .simulate .day-on:hover, .simulate .segmented .segmented-on:hover {
+  border-color: var(--ds-border-selected, #1868db); background: var(--ds-background-selected, #e9f2fe); color: var(--ds-text-selected, #1868db);
+}
+.simulate .quick-pick:focus-visible { outline: 2px solid var(--ds-border-focused, #4688ec); outline-offset: 2px; }
+.simulate .quick-pick-detail { font-weight: 400; }
+/* A criterion's checkbox lines up with the input beside it, not with that input's label. */
+.simulate .criterion { align-items: flex-end; }
+.simulate .criterion > label { min-height: 40px; }
+.simulate .criteria { gap: 4px; }

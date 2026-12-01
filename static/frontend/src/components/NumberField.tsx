@@ -26,7 +26,7 @@ export function NumberField({ label, value, onChange, min = 0, max, step = 1, pe
           min={percent ? min * 100 : min}
           max={max === undefined ? undefined : percent ? max * 100 : max}
           step={step}
-          isCompact
+         
           onChange={(event) => {
             const raw = Number((event.target as HTMLInputElement).value);
             if (!Number.isFinite(raw)) return;

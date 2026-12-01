@@ -249,7 +249,7 @@ export function App() {
               </div>
             </TabPanel>
             <TabPanel>
-              <div className="tab-body">
+              <div className="tab-body simulate">
                 {/* Simulations always cover the whole project, so they need not wait for a tag. */}
                 <SimulatePage
                   projectId={projectSnapshot.projectId}

@@ -112,7 +112,7 @@ export function SimulationForm({ projectId, setup, initial, initialName, draft, 
         <div className="form-grid">
           <div className="field">
             <label htmlFor="tech-name">Technology name</label>
-            <Textfield id="tech-name" value={t.name} isCompact maxLength={80} onChange={(e) => set.tech({ name: (e.target as HTMLInputElement).value })} />
+            <Textfield id="tech-name" value={t.name} maxLength={80} onChange={(e) => set.tech({ name: (e.target as HTMLInputElement).value })} />
           </div>
           <div className="field">
             <label htmlFor="tech-target">Activity it acts on</label>
@@ -315,7 +315,7 @@ export function SimulationForm({ projectId, setup, initial, initialName, draft, 
         <div className="form-grid">
           <div className="field">
             <label htmlFor="sim-name">Simulation name</label>
-            <Textfield id="sim-name" value={name} isCompact maxLength={80} onChange={(e) => setName((e.target as HTMLInputElement).value)} />
+            <Textfield id="sim-name" value={name} maxLength={80} onChange={(e) => setName((e.target as HTMLInputElement).value)} />
           </div>
           <NumberField label="Days simulated" value={config.run.days} onChange={(v) => set.run({ days: Math.round(v) })} min={7} max={180} hint="After a 14-day warm-up" />
           <div className="field">
@@ -349,7 +349,7 @@ export function SimulationForm({ projectId, setup, initial, initialName, draft, 
         <Button appearance="primary" isDisabled={problems.length > 0} onClick={() => setReviewing(true)}>
           Review inputs
         </Button>
-        <Button appearance="subtle" onClick={onCancel}>
+        <Button onClick={onCancel}>
           Cancel
         </Button>
       </div>
@@ -436,7 +436,7 @@ function Review({ name, config, setup, draft, onBack, onRun, onRuns, busy }: { n
         <Button appearance="primary" isLoading={busy} onClick={onRun}>
           Run simulation
         </Button>
-        <Button appearance="subtle" onClick={onBack}>
+        <Button onClick={onBack}>
           Change inputs
         </Button>
       </div>

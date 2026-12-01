@@ -142,7 +142,7 @@ export function Answer({ run }: { run: SimulationRunView }) {
         </div>
       )}
       <div>
-        <Button appearance="subtle" spacing="compact" aria-expanded={all} onClick={() => setAll(!all)}>
+        <Button aria-expanded={all} onClick={() => setAll(!all)}>
           {all ? 'Hide the reasoning' : 'Show the reasoning'}
         </Button>
         {all && (

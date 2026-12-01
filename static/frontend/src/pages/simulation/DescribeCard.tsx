@@ -63,7 +63,7 @@ export function DescribeCard({ projectId, onFilled, onBlank }: { projectId: stri
         {!busy && (
           <>
             <span className="muted actions-or">or</span>
-            <Button appearance="subtle" onClick={onBlank}>
+            <Button onClick={onBlank}>
               Start from a blank form
             </Button>
           </>

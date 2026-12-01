@@ -98,7 +98,7 @@ export function ConfidenceCard({ confidence: c, probabilityOfSuccess, summary }:
       title="How sure these results are"
       subtitle={`Technology minus baseline, paired over ${c.runs} runs.`}
       action={
-        <Button appearance="subtle" spacing="compact" aria-pressed={more} onClick={() => setMore(!more)}>
+        <Button aria-pressed={more} onClick={() => setMore(!more)}>
           {more ? 'Key figures only' : 'All statistics'}
         </Button>
       }

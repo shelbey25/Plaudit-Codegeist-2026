@@ -36,10 +36,10 @@ export function DraftsCard({ drafts, setup, onReview, onDelete }: { drafts: Tech
             label: 'Actions',
             cell: (d) => (
               <span className="row-actions">
-                <Button spacing="compact" onClick={() => onReview(d)}>
+                <Button onClick={() => onReview(d)}>
                   Review and run
                 </Button>
-                <Button spacing="compact" appearance="subtle" onClick={() => onDelete(d)} aria-label={`Delete draft ${d.technology.name}`}>
+                <Button onClick={() => onDelete(d)} aria-label={`Delete draft ${d.technology.name}`}>
                   Delete
                 </Button>
               </span>

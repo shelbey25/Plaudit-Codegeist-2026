@@ -46,7 +46,7 @@ export function SideEffectsCard({ effects, activities, people, aiIndexes, onChan
             <div className="effect-head">
               <span className="effect-kind">{KIND_NAME[effect.kind]}</span>
               {aiIndexes.has(i) && <SourceTag source="ai_estimate" />}
-              <Button appearance="subtle" spacing="compact" onClick={() => onChange(effects.filter((_, j) => j !== i))} aria-label={`Remove ${effect.label}`}>
+              <Button onClick={() => onChange(effects.filter((_, j) => j !== i))} aria-label={`Remove ${effect.label}`}>
                 Remove
               </Button>
             </div>
@@ -54,7 +54,7 @@ export function SideEffectsCard({ effects, activities, people, aiIndexes, onChan
             <div className="form-grid">
               <div className="field">
                 <label htmlFor={`effect-${i}-label`}>Label</label>
-                <Textfield id={`effect-${i}-label`} value={effect.label} isCompact maxLength={80} onChange={(e) => update(i, { label: (e.target as HTMLInputElement).value })} />
+                <Textfield id={`effect-${i}-label`} value={effect.label} maxLength={80} onChange={(e) => update(i, { label: (e.target as HTMLInputElement).value })} />
               </div>
               {effect.kind === 'slower_work' && (
                 <>

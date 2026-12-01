@@ -1,4 +1,5 @@
 import Button from '@atlaskit/button/new';
+import { BackButton } from './BackButton';
 import SectionMessage from '@atlaskit/section-message';
 import Select from '@atlaskit/select';
 import { useEffect, useRef, useState } from 'react';
@@ -139,9 +140,7 @@ export function CompareRuns({ projectId, runs, setup, onBack }: { projectId: str
   return (
     <div className="stack">
       <div className="run-head">
-        <Button appearance="subtle" onClick={onBack}>
-          All simulations
-        </Button>
+        <BackButton onClick={onBack}>All simulations</BackButton>
         <h2 className="run-title">Compare simulations</h2>
       </div>
       {error && (
@@ -193,7 +192,7 @@ export function CompareRuns({ projectId, runs, setup, onBack }: { projectId: str
               />
               {section === 'Inputs' && differing > 0 && (
                 <span className="compare-more">
-                <Button appearance="subtle" spacing="compact" onClick={() => setAllInputs(!allInputs)}>
+                <Button onClick={() => setAllInputs(!allInputs)}>
                   {allInputs ? 'Show only inputs that differ' : 'Show all inputs'}
                 </Button>
                 </span>

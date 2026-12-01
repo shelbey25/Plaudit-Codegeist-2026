@@ -99,7 +99,7 @@ function DetailPage({ backLabel, context, onBack, children }: { backLabel: strin
   return (
     <div
       ref={page}
-      className="detail-page"
+      className="detail-page simulate"
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
           event.stopPropagation();

@@ -61,7 +61,7 @@ export function DependenciesCard({ report: d, summary }: { report: DependencyRep
       subtitle="Whose time it changes, and what waits on it."
       action={
         tables ? (
-          <Button appearance="subtle" spacing="compact" aria-pressed={more} onClick={() => setMore(!more)}>
+          <Button aria-pressed={more} onClick={() => setMore(!more)}>
             {more ? 'Key figures only' : 'All figures'}
           </Button>
         ) : undefined
