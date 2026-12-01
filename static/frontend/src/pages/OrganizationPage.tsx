@@ -69,7 +69,7 @@ export function OrganizationPage({ snapshot, filtered }: { snapshot: Observation
   const summary = data && organizationSummary(data);
 
   return (
-    <div className="stack sections">
+    <div className="stack sections org-page">
       {(summary || (!data && !error)) && (
         <section className="card summary" aria-labelledby="org-summary-title">
           <div className="summary-head">

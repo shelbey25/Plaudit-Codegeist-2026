@@ -139,11 +139,14 @@ function GroupedLifecycles({ projectId, jobId, kind }: { projectId: string; jobI
       {!data && !error && <GroupsLoading />}
       {data && groups.length === 0 && <p className="muted">No work item has a {label.noun}.</p>}
       {data && groups.length > 0 && (data.ungrouped > 0 || data.omitted > 0 || (kind !== 'type' && kind !== 'request_type')) && (
-        <ul className="limitations muted lgroup-notes">
-          {data.ungrouped > 0 && <li>{`${formatCount(data.ungrouped)} of ${formatCount(data.total)} work items ${label.none}${data.omitted > 0 ? ' shown here' : ''}.`}</li>}
-          {kind !== 'type' && kind !== 'request_type' && <li>{`A work item with several ${label.plural} counts in each.`}</li>}
-          {data.omitted > 0 && <li>{`${formatCount(data.omitted)} smaller ${label.plural} are not listed. Use Filter to see one.`}</li>}
-        </ul>
+        <div className="notes lgroup-notes">
+          <h3 className="notes-title">{`Notes on ${label.plural}`}</h3>
+          <ul className="limitations muted">
+            {data.ungrouped > 0 && <li>{`${formatCount(data.ungrouped)} of ${formatCount(data.total)} work items ${label.none}${data.omitted > 0 ? ' shown here' : ''}.`}</li>}
+            {kind !== 'type' && kind !== 'request_type' && <li>{`A work item with several ${label.plural} counts in each.`}</li>}
+            {data.omitted > 0 && <li>{`${formatCount(data.omitted)} smaller ${label.plural} are not listed. Use Filter to see one.`}</li>}
+          </ul>
+        </div>
       )}
       {groups.length > 0 && <GroupCompare groups={groups} noun={label.option} plural={label.plural} measure={measure} onMeasure={setMeasure} />}
       {groups.length > 0 && (

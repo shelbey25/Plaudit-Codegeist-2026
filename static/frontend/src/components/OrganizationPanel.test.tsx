@@ -32,7 +32,13 @@ describe('teams and goals around this work', () => {
     // Imports made before projects were read have no column for them.
     expect(within(screen.getByRole('table', { name: 'Linked teams' })).queryByText('Also works in')).toBeNull();
     expect(screen.getByText('None of the 20 most recent work items is linked to a goal.')).toBeTruthy();
-    expect(screen.getByText('Deployments are not available from Teamwork Graph here.')).toBeTruthy();
+    // What stands out, then what could not be read, as one list under one heading, above the tables.
+    const notes = screen.getByRole('heading', { level: 3, name: 'Notes on linked work' }).nextElementSibling as HTMLElement;
+    expect(within(notes).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Service desk is linked to this project, but their size could not be read.',
+      'Deployments are not available from Teamwork Graph here.',
+    ]);
+    expect(notes.compareDocumentPosition(screen.getByRole('table', { name: 'Linked teams' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     unmount();
     render(<OrganizationPanel projectId="10042" />);
     expect(screen.getByText(/their size could not be read/)).toBeTruthy();

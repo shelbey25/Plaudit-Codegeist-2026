@@ -33,11 +33,17 @@ export function OrganizationPanel({ projectId }: { projectId: string }) {
       {!response && loading && <GraphLoading />}
       {response && c && (
         <>
-          <ul className="reasons">
-            {response.insights.map((insight) => (
-              <li key={insight}>{insight}</li>
-            ))}
-          </ul>
+          {/* What stands out first, then what could not be read, as one list. */}
+          {response.insights.length + c.notes.length > 0 && (
+            <div className="notes">
+              <h3 className="notes-title">Notes on linked work</h3>
+              <ul className="reasons">
+                {[...response.insights, ...c.notes].map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            </div>
+          )}
           {c.reachable && (
             <div className="grid-2">
               <div>
@@ -79,15 +85,6 @@ export function OrganizationPanel({ projectId }: { projectId: string }) {
                 )}
               </div>
             </div>
-          )}
-          {c.notes.length > 0 && (
-            <ul className="limitations">
-              {c.notes.map((note) => (
-                <li key={note} className="muted">
-                  {note}
-                </li>
-              ))}
-            </ul>
           )}
         </>
       )}

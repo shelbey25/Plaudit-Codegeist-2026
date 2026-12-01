@@ -595,9 +595,10 @@ describe('lifecycles by group', () => {
     expect(within(section).getByRole('group', { name: 'Group by' })).toBeTruthy();
     expect(within(section).queryByLabelText('No grouping')).toBeNull();
     expect(await within(section).findByRole('heading', { level: 3, name: 'booking-client' })).toBeTruthy();
-    expect(within(section).getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Compare tags', 'booking-client', 'onboarding']);
-    // The notes sit under the grouping choice, above the chart and the groups.
+    expect(within(section).getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Notes on tags', 'Compare tags', 'booking-client', 'onboarding']);
+    // The notes sit under the grouping choice and their own heading, above the chart and the groups.
     const note = within(section).getByText(/1,070 of 1,234 work items have no tag/);
+    expect(within(section).getByRole('heading', { name: 'Notes on tags' }).compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(note.compareDocumentPosition(within(section).getByRole('heading', { name: 'Compare tags' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // The chart compares time to finish first, slowest first; each group's own figures are text only.
     const rows = () => within(within(section).getByRole('table', { name: 'Compare tags, as a table' })).getAllByRole('row').map((row) => row.textContent);
