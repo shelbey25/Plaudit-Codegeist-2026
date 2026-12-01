@@ -77,9 +77,6 @@ export function DescribeCard({ projectId, onFilled, onBlank }: { projectId: stri
           </p>
         )}
       </div>
-      <p className="muted list-hint">
-        Runs on Forge LLMs, so your description stays on Atlassian. It also reads the titles of Confluence pages linked to your recent work. You can also ask Plaudit Analyst in Rovo.
-      </p>
     </Card>
   );
 }

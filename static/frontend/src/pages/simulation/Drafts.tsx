@@ -4,14 +4,17 @@ import { Card } from '../../components/Card';
 import { DataTable } from '../../components/DataTable';
 import { formatDateTime } from '../../utils/format';
 
-/** Technology profiles the Rovo agent drafted. None runs until a person opens it, checks it, and runs it. */
+/** Where a draft was made, after when. */
+const made = (d: TechnologyDraft) => (d.source === 'rovo' ? ' · Rovo' : d.source === 'fill' ? ' · Fill in with AI' : '');
+
+/** Technology profiles drafted by AI, in Rovo or with Fill in with AI. None runs until a person opens it, checks it, and runs it. */
 export function DraftsCard({ drafts, setup, onEdit }: { drafts: TechnologyDraft[]; setup: SimulationSetup; onEdit: (draft: TechnologyDraft) => void }) {
   const activity = (id: string | null) => setup.states.find((s) => s.id === id)?.name ?? 'Unknown activity';
   return (
-    <Card title="Drafts from Plaudit Analyst" subtitle="Drafted in Rovo. Edit one to check its AI estimates, then run or delete it.">
+    <Card title="AI drafts" subtitle="Drafted by Plaudit Analyst in Rovo, or saved by Fill in with AI. Edit one to check its AI estimates, then run or delete it.">
       <div className="drafts-table">
         <DataTable
-          label="Drafts from Plaudit Analyst"
+          label="AI drafts"
           rows={drafts}
           rowKey={(d) => d.id}
           stack="wide"
@@ -29,7 +32,7 @@ export function DraftsCard({ drafts, setup, onEdit }: { drafts: TechnologyDraft[
               ),
             },
             { key: 'activity', label: 'Acts on', cell: (d) => activity(d.technology.targetStateId) },
-            { key: 'created', label: 'Drafted', nowrap: true, cell: (d) => formatDateTime(d.createdAt) },
+            { key: 'created', label: 'Drafted', nowrap: true, cell: (d) => `${formatDateTime(d.createdAt)}${made(d)}` },
             {
               key: 'edit',
               label: 'Actions',

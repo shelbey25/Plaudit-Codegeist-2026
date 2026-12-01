@@ -72,7 +72,7 @@ const sensitivity: SensitivityResult = {
   ],
 };
 const draft: TechnologyDraft = {
-  id: 'draft-1', createdAt: '2026-11-25T13:00:00.000Z', description: 'Sorts new requests by topic. Cautious figures from public vendor claims.',
+  id: 'draft-1', createdAt: '2026-11-25T13:00:00.000Z', source: 'rovo', description: 'Sorts new requests by topic. Cautious figures from public vendor claims.',
   technology: { ...setup.defaults.technology, name: 'Topic sorter', targetStateId: '1', adoptionRate: 0.5, successRate: 0.7 },
   aiFields: ['targetStateId', 'adoptionRate', 'successRate'],
 };
@@ -362,7 +362,7 @@ describe('drafts from the agent', () => {
   it('opens a draft with its AI estimates tagged until changed, and runs it as a draft', async () => {
     respond({ getSimulationSetup: setup, listSimulations: [], listDrafts: [draft], startSimulation: run('queued'), getSimulation: run('running') });
     draw();
-    const card = await screen.findByRole('region', { name: 'Drafts from Plaudit Analyst' });
+    const card = await screen.findByRole('region', { name: 'AI drafts' });
     expect(within(card).getByText('Topic sorter')).toBeTruthy();
     expect(within(card).getByText('Waiting for support')).toBeTruthy();
     // Only what tells drafts apart, and one way in.
@@ -397,7 +397,7 @@ describe('drafts from the agent', () => {
     expect(calls('deleteDraft')).toEqual([{ projectId: '10042', draftId: 'draft-1' }]);
     // Back on the list, with the draft gone.
     expect(await screen.findByRole('button', { name: 'Start from a blank form' })).toBeTruthy();
-    await waitFor(() => expect(screen.queryByRole('region', { name: 'Drafts from Plaudit Analyst' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'AI drafts' })).toBeNull());
     await userEvent.click(screen.getByRole('button', { name: 'Start from a blank form' }));
     expect(screen.queryByRole('button', { name: 'Delete draft' })).toBeNull();
   });
@@ -781,10 +781,35 @@ describe('describe it', () => {
     expect(calls('describeTechnology')).toEqual([{ projectId: '10042', description: 'Sorts new requests by topic before anyone reads them.' }]);
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect(await screen.findByText('Filled in by AI from your description')).toBeTruthy();
+    // One banner, which says where the figures came from: not Plaudit Analyst, though the draft it returned says so.
+    expect(screen.queryByText('Drafted by Plaudit Analyst')).toBeNull();
+    expect(screen.getAllByText(/AI estimates?, tagged below/)).toHaveLength(1);
     expect(screen.getByText(/It also read: How we triage/)).toBeTruthy();
     expect(screen.getByText(/Left out a new time cost/)).toBeTruthy();
     expect(screen.getAllByText('AI estimate').length).toBeGreaterThan(0);
     expect((screen.getByLabelText('Technology name') as HTMLInputElement).value).toBe('Topic sorter');
+  });
+
+  it('says nothing more under the button', async () => {
+    respond({ getSimulationSetup: setup, listSimulations: [] });
+    draw();
+    await screen.findByLabelText('What it does');
+    expect(screen.queryByText(/Runs on Forge LLMs/)).toBeNull();
+    expect(screen.queryByText(/You can also ask Plaudit Analyst/)).toBeNull();
+  });
+
+  it('labels each draft by where it was made', async () => {
+    const filledDraft: TechnologyDraft = { ...draft, id: 'draft-2', source: 'fill', technology: { ...draft.technology, name: 'Reply writer' } };
+    respond({ getSimulationSetup: setup, listSimulations: [], listDrafts: [draft, filledDraft] });
+    draw();
+    const card = await screen.findByRole('region', { name: 'AI drafts' });
+    expect(within(card).getByText(/Drafted by Plaudit Analyst in Rovo, or saved by Fill in with AI/)).toBeTruthy();
+    const rows = within(card).getAllByRole('row').slice(1).map((row) => row.textContent);
+    expect(rows[0]).toMatch(/Topic sorter.*· Rovo/);
+    expect(rows[1]).toMatch(/Reply writer.*· Fill in with AI/);
+    await userEvent.click(within(card).getByRole('button', { name: 'Edit draft Reply writer' }));
+    expect(screen.getByText('Filled in by AI from your description')).toBeTruthy();
+    expect(screen.queryByText('Drafted by Plaudit Analyst')).toBeNull();
   });
 
   it('says why it could not fill it in, and keeps the text', async () => {

@@ -148,7 +148,7 @@ export function draftFromAnswer(model: WorkflowModel, answer: unknown, descripti
     const busiest = [...candidates(model)].sort((x, y) => y.samples - x.samples)[0];
     if (busiest) input.targetActivity = busiest.name;
   }
-  let draft = draftFromInput(model, input, id, now);
+  let draft: TechnologyDraft = { ...draftFromInput(model, input, id, now), source: 'fill' };
   // The busiest activity was Plaudit's choice, not the AI's.
   if (!activity) draft = { ...draft, aiFields: draft.aiFields.filter((f) => f !== 'targetStateId') };
 

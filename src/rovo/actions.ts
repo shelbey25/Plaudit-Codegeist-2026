@@ -100,7 +100,7 @@ export async function runAction(name: ActionName, deps: ActionDeps, payload: Act
 async function draftProfile(deps: ActionDeps, projectId: string, payload: ActionPayload): Promise<object> {
   const model = await deps.store.getModel(projectId);
   if (!model) return { status: 'NO_DATA', message: 'History must be imported again before a technology can be drafted for this project.' };
-  const draft = draftFromInput(model, payload as DraftInput, (deps.newId ?? randomUUID)(), new Date((deps.now ?? Date.now)()).toISOString());
+  const draft = { ...draftFromInput(model, payload as DraftInput, (deps.newId ?? randomUUID)(), new Date((deps.now ?? Date.now)()).toISOString()), source: 'rovo' as const };
   await saveDraft(deps.store, projectId, draft);
   return {
     status: 'DRAFT_SAVED',

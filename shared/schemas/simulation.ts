@@ -456,10 +456,12 @@ export interface SimulationRunView extends SimulationSummary {
   sampleHistory?: boolean;
 }
 
-/** A technology profile drafted by the Rovo agent, waiting for a person to check it. */
+/** A technology profile drafted by AI, waiting for a person to check it. */
 export interface TechnologyDraft {
   id: string;
   createdAt: string;
+  /** Plaudit Analyst in Rovo, or Fill in with AI on the Simulate tab. Absent on drafts saved before it was recorded. */
+  source?: 'rovo' | 'fill';
   technology: TechnologyConfig;
   /** What the person asked for, in their words. */
   description: string;

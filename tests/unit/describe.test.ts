@@ -98,7 +98,8 @@ describe('the describe endpoint', () => {
     const h = await imported(llm);
     const result = await describeTechnology(h.deps, { description: 'A bot that answers the phone and books callbacks.' }, h.ctx);
     expect(result.draft.technology.name).toBe('AI receptionist');
-    expect((await listDrafts(h.deps, {}, h.ctx)).map((d) => d.id)).toEqual([result.draft.id]);
+    // Saved as made by Fill in with AI, not by Plaudit Analyst.
+    expect((await listDrafts(h.deps, {}, h.ctx)).map((d) => [d.id, d.source])).toEqual([[result.draft.id, 'fill']]);
     expect(llm.requests[0]!.system).toMatch(/new cases a day/);
     const model = (await h.store.getModel('10042'))!;
     const config = { ...(await import('../support/simulation')).configFor(model), technology: result.draft.technology };

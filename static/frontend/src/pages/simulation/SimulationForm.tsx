@@ -35,13 +35,20 @@ export function isAiEstimate(draft: TechnologyDraft | undefined, technology: Tec
   return !!draft && aiLabels(draft, technology).includes(field);
 }
 
-export function SimulationForm({ projectId, setup, initial, initialName, draft, onSubmit, onCancel, onDeleteDraft, busy }: {
+/** Where a draft's figures came from, as the banner above the form says it. */
+export function draftTitle(draft: Pick<TechnologyDraft, 'source'>): string {
+  return draft.source === 'rovo' ? 'Drafted by Plaudit Analyst' : draft.source === 'fill' ? 'Filled in by AI from your description' : 'Contains AI estimates';
+}
+
+export function SimulationForm({ projectId, setup, initial, initialName, draft, filled, onSubmit, onCancel, onDeleteDraft, busy }: {
   projectId: string;
   setup: SimulationSetup;
   initial: SimulationConfig;
   initialName: string;
-  /** Set when the inputs came from a draft by the Rovo agent. */
+  /** Set when the inputs came from a draft by AI: Plaudit Analyst in Rovo, or Fill in with AI. */
   draft?: TechnologyDraft;
+  /** Just filled in with AI: what it left out, and the Confluence pages it read. */
+  filled?: { notes: string[]; pagesUsed: string[] } | null;
   onSubmit: (name: string, config: SimulationConfig) => void;
   onCancel: () => void;
   /** Set when the form edits a saved draft, which can then be deleted from here. */
@@ -101,13 +108,21 @@ export function SimulationForm({ projectId, setup, initial, initialName, draft, 
   return (
     <div className="stack">
       {draft && (
-        <SectionMessage appearance="discovery" title="Drafted by Plaudit Analyst">
+        <SectionMessage appearance="discovery" title={filled ? draftTitle({ source: 'fill' }) : draftTitle(draft)}>
           {draft.description && <p className="draft-quote">{draft.description}</p>}
           <p>
             {aiCount > 0
               ? `${aiCount} ${aiCount === 1 ? 'figure is an AI estimate' : 'figures are AI estimates'}, tagged below. Check each before running.`
               : 'Every AI estimate has been replaced.'}
+            {filled && filled.pagesUsed.length > 0 ? ` It also read: ${filled.pagesUsed.join(', ')}.` : ''}
           </p>
+          {filled && filled.notes.length > 0 && (
+            <ul className="limitations">
+              {filled.notes.map((note) => (
+                <li key={note}>{note}</li>
+              ))}
+            </ul>
+          )}
         </SectionMessage>
       )}
       <Card title="What you are testing">

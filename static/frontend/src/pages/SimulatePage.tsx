@@ -150,21 +150,7 @@ export function SimulatePage({
         </Card>
       )}
 
-      {view.kind === 'form' && filled && (
-        <SectionMessage appearance="discovery" title="Filled in by AI from your description">
-          <p>
-            Every figure it chose is tagged AI estimate. Check each one, change what you know better, then review and run.
-            {filled.pagesUsed.length > 0 ? ` It also read: ${filled.pagesUsed.join(', ')}.` : ''}
-          </p>
-          {filled.notes.length > 0 && (
-            <ul className="limitations">
-              {filled.notes.map((note) => (
-                <li key={note}>{note}</li>
-              ))}
-            </ul>
-          )}
-        </SectionMessage>
-      )}
+      {/* What Fill in with AI left out, and what it read, are in the banner above the form. */}
 
       {view.kind === 'list' && setup && drafts.length > 0 && (
         <DraftsCard
@@ -186,6 +172,7 @@ export function SimulatePage({
           initial={view.config}
           initialName={view.name}
           draft={view.origin?.draft}
+          filled={filled}
           busy={busy}
           onCancel={() => {
             setFilled(null);

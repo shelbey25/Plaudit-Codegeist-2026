@@ -71,7 +71,7 @@ AI ticket classification acting on the first status where someone works on a req
 
 1. On the Plaudit page, select **Ask Plaudit Analyst** and type, for example: "Draft an AI agent that answers password reset requests in Waiting for support. It costs $800 a month."
 2. Rovo should ask you to confirm the draft action, because it saves something. Confirm it. The agent should say the draft is saved but not run, and list the figures it estimated.
-3. Open the **Simulate** tab. Under **Drafts from Plaudit Analyst**, select **Edit**. To discard a draft instead, select **Delete draft** at the bottom of the form. The banner shows the description, and each estimated figure carries an **AI estimate** tag. Change one figure: its tag disappears and the count in the banner falls.
+3. Open the **Simulate** tab. Under **AI drafts**, select **Edit**. Each draft says where it was made: Rovo, or Fill in with AI. To discard a draft instead, select **Delete draft** at the bottom of the form. The banner shows the description, and each estimated figure carries an **AI estimate** tag. Change one figure: its tag disappears and the count in the banner falls.
 4. Run it. The result opens with **N figures are unchanged AI estimates**, and the matching rows under **Assumptions** are tagged AI estimate. The draft has moved to Simulations.
 5. Select **Change inputs and run again** and run it: the unchanged estimates stay tagged.
 

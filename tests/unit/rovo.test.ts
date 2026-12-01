@@ -231,7 +231,7 @@ describe('drafting a technology through the agent', () => {
     expect([...result.estimatedByYou].sort()).toEqual(['adoptionRate', 'reviewMinutes', 'targetStateId']);
     expect(result.filledWithDefaults).toContain('successRate');
     const [saved] = await h.store.listDrafts('10042');
-    expect(saved).toMatchObject({ technology: { name: 'Triage bot', targetStateId: activity.id, adoptionRate: 0.6, reviewMinutes: 2 } });
+    expect(saved).toMatchObject({ source: 'rovo', technology: { name: 'Triage bot', targetStateId: activity.id, adoptionRate: 0.6, reviewMinutes: 2 } });
     // It never starts a run on its own.
     expect(await h.store.listRuns('10042')).toEqual([]);
   });
