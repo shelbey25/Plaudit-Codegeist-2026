@@ -52,16 +52,12 @@ export function TeamStructure({ setup, operations: o, onChange }: { setup: Simul
               {roles.map((role) => (
                 <NumberField
                   key={role.id}
-                  label={`${labels[role.id]}: ${role.states.join(', ')}`}
+                  label={labels[role.id]!}
                   value={people[role.id] ?? 0}
                   onChange={(v) => setPeople(role.id, v)}
                   min={0}
-                  hint={
-                    <>
-                      <SourceTag source="assumed" />
-                      {`${formatCount(role.people)} ${role.people === 1 ? 'person' : 'people'} did this in history, ${formatPercent(role.share)} of the moves. Suggested ${role.suggested}.`}
-                    </>
-                  }
+                  tag={<SourceTag source="assumed" />}
+                  hint={`${role.states.join(', ')}. ${formatCount(role.people)} ${role.people === 1 ? 'person' : 'people'} did this in history, ${formatPercent(role.share)} of the moves. Suggested ${role.suggested}.`}
                 />
               ))}
             </div>
@@ -76,22 +72,22 @@ export function TeamStructure({ setup, operations: o, onChange }: { setup: Simul
           {found.blocked.cases > 0 && (
             <label className="schedule-toggle">
               <input type="checkbox" checked={holds.blocked} onChange={(e) => onChange({ dependencies: { ...holds, blocked: e.target.checked } })} /> Hold blocked work until what it waits on closes
+              <SourceTag source="measured" />
             </label>
           )}
           {found.blocked.cases > 0 && (
             <p className="field-hint">
-              <SourceTag source="measured" />
               {`${formatPercent(found.blocked.share)} of work items were blocked by another${found.blocked.heldHours === null ? '' : `, typically ${formatDuration(found.blocked.heldHours * 3600)} from their creation until it closed`}.${respected(found.blocked)}`}
             </p>
           )}
           {found.children.cases > 0 && (
             <label className="schedule-toggle">
               <input type="checkbox" checked={holds.children} onChange={(e) => onChange({ dependencies: { ...holds, children: e.target.checked } })} /> Hold larger items until their parts close
+              <SourceTag source="measured" />
             </label>
           )}
           {found.children.cases > 0 && (
             <p className="field-hint">
-              <SourceTag source="measured" />
               {`${formatPercent(found.children.share)} of work items are part of a larger one.${respected(found.children)}`}
             </p>
           )}

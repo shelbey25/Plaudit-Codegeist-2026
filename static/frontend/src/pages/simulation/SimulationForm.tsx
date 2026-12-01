@@ -1,12 +1,13 @@
 import Button from '@atlaskit/button/new';
 import Select from '@atlaskit/select';
 import Textfield from '@atlaskit/textfield';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useId, useMemo, useState } from 'react';
 import SectionMessage from '@atlaskit/section-message';
 import { aiLabels } from '../../../../../shared/aiLabels';
 import { MAX_REPLICATIONS, type InterventionMode, type Schedule, type SideEffect, type SimulationConfig, type SimulationSetup, type TechnologyConfig, type TechnologyDraft } from '../../../../../shared/schemas/simulation';
 import { Card } from '../../components/Card';
-import { NumberField } from '../../components/NumberField';
+import { NumberField, NumberInput } from '../../components/NumberField';
+import { PresetField } from '../../components/PresetField';
 import { SourceTag } from '../../components/SourceTag';
 import { formatCount, formatDuration, formatMoney } from '../../utils/format';
 import { DAY_NAMES, describeEffect, describeSchedule, neededPeople as peopleNeeded, openMinutesPerWeek, scheduleOf } from './inputs';
@@ -128,13 +129,17 @@ export function SimulationForm({ projectId, setup, initial, initialName, draft, 
       <Card title="What you are testing">
         <div className="form-grid">
           <div className="field">
-            <label htmlFor="tech-name">Technology name</label>
+            <div className="field-head">
+              <label htmlFor="tech-name">Technology name</label>
+            </div>
             <Textfield id="tech-name" value={t.name} maxLength={80} onChange={(e) => set.tech({ name: (e.target as HTMLInputElement).value })} />
           </div>
           <div className="field">
-            <label htmlFor="tech-target">Activity it acts on</label>
+            <div className="field-head">
+              <label htmlFor="tech-target">Activity it acts on</label>
+              {ai('targetStateId')}
+            </div>
             <Select inputId="tech-target" options={targets} value={targets.find((x) => x.value === t.targetStateId) ?? null} onChange={(v) => v && set.tech({ targetStateId: v.value })} placeholder="Choose an activity" />
-            {ai('targetStateId') && <div className="field-hint">{ai('targetStateId')}</div>}
           </div>
         </div>
         <fieldset className="modes">
@@ -150,32 +155,23 @@ export function SimulationForm({ projectId, setup, initial, initialName, draft, 
           ))}
         </fieldset>
         <div className="form-grid">
-          <NumberField label="Cases it handles" value={t.adoptionRate} onChange={(v) => set.tech({ adoptionRate: v })} percent max={1} hint={<>{ai('adoptionRate')}Of cases reaching the activity</>} />
-          <NumberField label="Cases it gets right" value={t.successRate} onChange={(v) => set.tech({ successRate: v })} percent max={1} hint={<>{ai('successRate')}Of the cases it handles</>} />
+          <NumberField label="Cases it handles" value={t.adoptionRate} onChange={(v) => set.tech({ adoptionRate: v })} percent max={1} tag={ai('adoptionRate')} hint="Of cases reaching the activity" />
+          <NumberField label="Cases it gets right" value={t.successRate} onChange={(v) => set.tech({ successRate: v })} percent max={1} tag={ai('successRate')} hint="Of the cases it handles" />
         </div>
       </Card>
 
       <Card title="What it costs">
         <div className="form-grid">
-          <NumberField label="Implementation, one time" value={t.implementationCost} onChange={(v) => set.tech({ implementationCost: v })} suffix="$" step={100} hint={ai('implementationCost')} />
-          <NumberField label="Subscription, per month" value={t.monthlyCost} onChange={(v) => set.tech({ monthlyCost: v })} suffix="$" step={10} hint={ai('monthlyCost')} />
-          <div className="field">
-            <NumberField
-              label="Released time that becomes savings"
-              value={o.savingsRealization}
-              onChange={(v) => set.ops({ savingsRealization: v })}
-              percent
-              max={1}
-              hint="Only if it avoids hiring or overtime. Time people spend on other work is not cash."
-            />
-            <div className="quick-picks" role="group" aria-label="Quick choices for released time that becomes savings">
-              {[0, 0.5, 1].map((v) => (
-                <button key={v} type="button" className={`quick-pick${o.savingsRealization === v ? ' quick-pick-on' : ''}`} aria-pressed={o.savingsRealization === v} onClick={() => set.ops({ savingsRealization: v })}>
-                  {v === 0 ? 'None' : v === 0.5 ? 'Half' : 'All'}
-                </button>
-              ))}
-            </div>
-          </div>
+          <NumberField label="Implementation, one time" value={t.implementationCost} onChange={(v) => set.tech({ implementationCost: v })} suffix="$" step={100} tag={ai('implementationCost')} />
+          <NumberField label="Subscription, per month" value={t.monthlyCost} onChange={(v) => set.tech({ monthlyCost: v })} suffix="$" step={10} tag={ai('monthlyCost')} />
+          <PresetField
+            label="Released time that becomes savings"
+            value={o.savingsRealization}
+            presets={SAVINGS}
+            onChange={(v) => set.ops({ savingsRealization: v })}
+            custom={{ label: 'Share of released time that becomes savings', percent: true, max: 1 }}
+            hint="Only if it avoids hiring or overtime. Time people spend on other work is not cash."
+          />
         </div>
       </Card>
 
@@ -185,29 +181,33 @@ export function SimulationForm({ projectId, setup, initial, initialName, draft, 
       <Card title="How it performs" summary={performanceSummary(t, labels)}>
         <div className="form-grid">
           <div className="field">
-            <label htmlFor="tech-category">Kind of technology</label>
+            <div className="field-head">
+              <label htmlFor="tech-category">Kind of technology</label>
+              {ai('category')}
+            </div>
             <Select inputId="tech-category" options={[...CATEGORIES]} value={CATEGORIES.find((c) => c.value === t.category)} onChange={(v) => v && set.tech({ category: v.value })} isSearchable={false} />
-            {ai('category') && <div className="field-hint">{ai('category')}</div>}
           </div>
-          <NumberField label="Its processing time" value={t.techMinutes} onChange={(v) => set.tech({ techMinutes: v })} suffix="min" step={0.5} hint={<>{ai('techMinutes')}Per case</>} />
-          {t.mode === 'assist' && <NumberField label="Hands-on time it saves" value={t.humanTimeSaved} onChange={(v) => set.tech({ humanTimeSaved: v })} percent max={1} hint={ai('humanTimeSaved')} />}
+          <NumberField label="Its processing time" value={t.techMinutes} onChange={(v) => set.tech({ techMinutes: v })} suffix="min" step={0.5} tag={ai('techMinutes')} hint="Per case" />
+          {t.mode === 'assist' && <NumberField label="Hands-on time it saves" value={t.humanTimeSaved} onChange={(v) => set.tech({ humanTimeSaved: v })} percent max={1} tag={ai('humanTimeSaved')} />}
           {t.mode !== 'auto_resolve' && (
-            <NumberField label="Waiting it removes" value={t.waitingReduction} onChange={(v) => set.tech({ waitingReduction: v })} percent max={1} hint={<>{ai('waitingReduction')}Of the time nobody is working on the case</>} />
+            <NumberField label="Waiting it removes" value={t.waitingReduction} onChange={(v) => set.tech({ waitingReduction: v })} percent max={1} tag={ai('waitingReduction')} hint="Of the time nobody is working on the case" />
           )}
-          <NumberField label="Outputs a person checks" value={t.reviewRate} onChange={(v) => set.tech({ reviewRate: v })} percent max={1} hint={ai('reviewRate')} />
-          <NumberField label="Time to check one" value={t.reviewMinutes} onChange={(v) => set.tech({ reviewMinutes: v })} suffix="min" hint={ai('reviewMinutes')} />
-          <NumberField label="Extra time when it fails" value={t.recoveryMinutes} onChange={(v) => set.tech({ recoveryMinutes: v })} suffix="min" hint={<>{ai('recoveryMinutes')}On top of doing the work by hand</>} />
+          <NumberField label="Outputs a person checks" value={t.reviewRate} onChange={(v) => set.tech({ reviewRate: v })} percent max={1} tag={ai('reviewRate')} />
+          <NumberField label="Time to check one" value={t.reviewMinutes} onChange={(v) => set.tech({ reviewMinutes: v })} suffix="min" tag={ai('reviewMinutes')} />
+          <NumberField label="Extra time when it fails" value={t.recoveryMinutes} onChange={(v) => set.tech({ recoveryMinutes: v })} suffix="min" tag={ai('recoveryMinutes')} hint="On top of doing the work by hand" />
         </div>
       </Card>
 
-      <SideEffectsCard effects={effects} activities={activities} people={o.peopleAvailable} aiIndexes={aiEffects} onChange={(next) => set.tech({ sideEffects: next })} summary={effectsSummary(effects)} />
+      <SideEffectsCard effects={effects} activities={activities} people={o.peopleAvailable} aiIndexes={aiEffects} onChange={(next) => set.tech({ sideEffects: next })} summary={effectsSummary(effects, aiEffects.size)} />
 
       <Card title="Team and workload" summary={teamSummary(config, setup, workPerDay)} subtitle="Hands-on time is measured only where time is logged in Jira, so check it.">
         <div className="form-grid">
           {o.roles?.enabled ? (
             <div className="field">
-              <span className="field-label">{schedule.enabled ? 'People working during working hours' : 'People available at any moment'}</span>
-              <p>{formatCount(o.peopleAvailable)}, split into roles below</p>
+              <div className="field-head">
+                <span className="field-label">{schedule.enabled ? 'People working during working hours' : 'People available at any moment'}</span>
+              </div>
+              <p className="field-static">{formatCount(o.peopleAvailable)}, split into roles below</p>
             </div>
           ) : (
           <NumberField
@@ -215,9 +215,9 @@ export function SimulationForm({ projectId, setup, initial, initialName, draft, 
             value={o.peopleAvailable}
             onChange={(v) => set.ops({ peopleAvailable: Math.max(1, Math.round(v)), peopleFrom: undefined })}
             min={1}
+            tag={<SourceTag source={o.peopleFrom === 'teams' ? 'atlassian' : setup.sources.peopleAvailable} />}
             hint={
               <>
-                <SourceTag source={o.peopleFrom === 'teams' ? 'atlassian' : setup.sources.peopleAvailable} />
                 {Number.isFinite(neededPeople) ? `The workload below needs at least ${neededPeople}${schedule.enabled ? ' in these hours' : ''}.` : 'Choose working hours first.'}
                 <span className="team-size">
                   {roster !== null ? (
@@ -264,7 +264,9 @@ export function SimulationForm({ projectId, setup, initial, initialName, draft, 
           {schedule.enabled && (
             <div className="schedule-fields">
               <div className="field">
-                <span className="field-label" id="working-days">Working days</span>
+                <div className="field-head">
+                  <span className="field-label" id="working-days">Working days</span>
+                </div>
                 <div className="days" role="group" aria-labelledby="working-days">
                   {DAY_NAMES.map((day, i) => (
                     <label key={day} className={`day${schedule.workingDays[i] ? ' day-on' : ''}`}>
@@ -303,12 +305,8 @@ export function SimulationForm({ projectId, setup, initial, initialName, draft, 
               value={o.workMinutes[s.id] ?? 0}
               onChange={(v) => set.ops({ workMinutes: { ...o.workMinutes, [s.id]: Math.max(0, v) } })}
               suffix="min"
-              hint={
-                <>
-                  {s.workSource && <SourceTag source={s.workSource} />}
-                  {`${s.visitsPerDay.toFixed(1)} visits a day${s.medianSojournSeconds !== null ? `, median stay ${formatDuration(s.medianSojournSeconds)}` : ''}`}
-                </>
-              }
+              tag={s.workSource && <SourceTag source={s.workSource} />}
+              hint={`${s.visitsPerDay.toFixed(1)} visits a day${s.medianSojournSeconds !== null ? `, median stay ${formatDuration(s.medianSojournSeconds)}` : ''}`}
             />
           ))}
         </div>
@@ -318,7 +316,7 @@ export function SimulationForm({ projectId, setup, initial, initialName, draft, 
       <Card title="More about costs" summary={`${formatMoney(o.hourlyCost)} an hour of work, ${formatMoney(t.costPerCase)} a case handled.`}>
         <div className="form-grid">
           <NumberField label="Cost of an hour of work" value={o.hourlyCost} onChange={(v) => set.ops({ hourlyCost: v })} suffix="$" hint="Including overheads" />
-          <NumberField label="Cost per case handled" value={t.costPerCase} onChange={(v) => set.tech({ costPerCase: v })} suffix="$" step={0.01} hint={ai('costPerCase')} />
+          <NumberField label="Cost per case handled" value={t.costPerCase} onChange={(v) => set.tech({ costPerCase: v })} suffix="$" step={0.01} tag={ai('costPerCase')} />
         </div>
       </Card>
 
@@ -331,25 +329,28 @@ export function SimulationForm({ projectId, setup, initial, initialName, draft, 
         )}
         <div className="form-grid">
           <div className="field">
-            <label htmlFor="sim-name">Simulation name</label>
+            <div className="field-head">
+              <label htmlFor="sim-name">Simulation name</label>
+            </div>
             <Textfield id="sim-name" value={name} maxLength={80} onChange={(e) => setName((e.target as HTMLInputElement).value)} />
           </div>
           <NumberField label="Days simulated" value={config.run.days} onChange={(v) => set.run({ days: Math.round(v) })} min={7} max={180} hint="After a 14-day warm-up" />
-          <div className="field">
-            <NumberField label="Runs" value={config.run.replications} onChange={(v) => set.run({ replications: Math.round(v) })} min={10} max={MAX_REPLICATIONS} hint="Each with different random variation" />
-            <RunPicks value={config.run.replications} onChange={(replications) => set.run({ replications })} />
-          </div>
+          <RunsField config={config} onRuns={(replications) => set.run({ replications })} />
           <NumberField label="Random seed" value={config.run.seed} onChange={(v) => set.run({ seed: Math.max(0, Math.round(v)) })} hint="The same seed gives the same results" />
         </div>
         <div className="criteria">
-          <Criterion label="Median resolution time falls by at least" checked={config.criteria.medianReduction !== null} onCheck={(on) => set.criteria({ medianReduction: on ? 0.2 : null })}>
-            {config.criteria.medianReduction !== null && <NumberField label="Reduction" value={config.criteria.medianReduction} onChange={(v) => set.criteria({ medianReduction: v })} percent max={1} />}
-          </Criterion>
-          <Criterion label="Cases resolved within target rise by at least" checked={config.criteria.targetComplianceGain !== null} onCheck={(on) => set.criteria({ targetComplianceGain: on ? 0.1 : null })}>
-            {config.criteria.targetComplianceGain !== null && (
-              <NumberField label="Points" value={config.criteria.targetComplianceGain} onChange={(v) => set.criteria({ targetComplianceGain: v })} percent max={1} />
-            )}
-          </Criterion>
+          <Criterion
+            label="Median resolution time falls by at least"
+            checked={config.criteria.medianReduction !== null}
+            onCheck={(on) => set.criteria({ medianReduction: on ? 0.2 : null })}
+            figure={{ label: 'Least fall in median resolution time', value: config.criteria.medianReduction ?? 0.2, onChange: (v) => set.criteria({ medianReduction: v }), percent: true, max: 1 }}
+          />
+          <Criterion
+            label="Cases resolved within target rise by at least"
+            checked={config.criteria.targetComplianceGain !== null}
+            onCheck={(on) => set.criteria({ targetComplianceGain: on ? 0.1 : null })}
+            figure={{ label: 'Least rise in cases resolved within target', value: config.criteria.targetComplianceGain ?? 0.1, onChange: (v) => set.criteria({ targetComplianceGain: v }), percent: true, suffix: 'pts', max: 1 }}
+          />
           <Criterion label="Annual net benefit is above zero" checked={config.criteria.positiveNetBenefit} onCheck={(on) => set.criteria({ positiveNetBenefit: on })} />
           <Criterion label="Human hours fall without more rework" checked={config.criteria.lessWorkNoMoreRework} onCheck={(on) => set.criteria({ lessWorkNoMoreRework: on })} />
         </div>
@@ -379,33 +380,56 @@ export function SimulationForm({ projectId, setup, initial, initialName, draft, 
   );
 }
 
-function Criterion({ label, checked, onCheck, children }: { label: string; checked: boolean; onCheck: (on: boolean) => void; children?: ReactNode }) {
+/** One success criterion. Where it takes a figure, the figure finishes its sentence, and waits until it is ticked. */
+function Criterion({ label, checked, onCheck, figure }: {
+  label: string;
+  checked: boolean;
+  onCheck: (on: boolean) => void;
+  figure?: { label: string; value: number; onChange: (value: number) => void; percent?: boolean; suffix?: string; max?: number };
+}) {
+  const id = useId();
   return (
     <div className="criterion">
       <label>
         <input type="checkbox" checked={checked} onChange={(e) => onCheck(e.target.checked)} /> {label}
       </label>
-      {children}
+      {figure && (
+        <span className="criterion-figure">
+          <label className="visually-hidden" htmlFor={id}>
+            {figure.label}
+          </label>
+          <NumberInput id={id} value={figure.value} onChange={figure.onChange} percent={figure.percent} suffix={figure.suffix} max={figure.max} isDisabled={!checked} />
+        </span>
+      )}
     </div>
   );
 }
 
 /** How many runs, in three choices. More runs pin the averages down more closely, and take longer. */
 const RUN_DEPTHS = [
-  { runs: 30, label: 'Quick', note: 'A first look. The averages are the least precise.' },
-  { runs: 100, label: 'Standard', note: 'Precise enough for most decisions.' },
-  { runs: 500, label: 'Thorough', note: 'Pins the averages down about twice as closely as Standard, and takes a little longer.' },
+  { value: 30, label: 'Quick', note: 'A first look. The averages are the least precise.' },
+  { value: 100, label: 'Standard', note: 'Precise enough for most decisions.' },
+  { value: 500, label: 'Thorough', note: 'Pins the averages down about twice as closely as Standard, and takes a little longer.' },
 ] as const;
 
-function RunPicks({ value, onChange }: { value: number; onChange: (runs: number) => void }) {
+/** None, half, or all of the released time counted as savings. */
+const SAVINGS = [
+  { value: 0, label: 'None' },
+  { value: 0.5, label: 'Half' },
+  { value: 1, label: 'All' },
+] as const;
+
+function RunsField({ config, onRuns, label = 'Runs' }: { config: SimulationConfig; onRuns: (runs: number) => void; label?: string }) {
+  const n = config.run.replications;
   return (
-    <div className="quick-picks" role="group" aria-label="Quick choices for runs">
-      {RUN_DEPTHS.map((d) => (
-        <button key={d.runs} type="button" className={`quick-pick${value === d.runs ? ' quick-pick-on' : ''}`} aria-pressed={value === d.runs} onClick={() => onChange(d.runs)}>
-          {d.label} <span className="quick-pick-detail">{d.runs}</span>
-        </button>
-      ))}
-    </div>
+    <PresetField
+      label={label}
+      value={n}
+      presets={RUN_DEPTHS}
+      onChange={(v) => onRuns(Math.round(v))}
+      custom={{ label: 'Number of runs', min: 10, max: MAX_REPLICATIONS }}
+      hint={`${n} runs of ${config.run.days} days, each with different random variation. ${RUN_DEPTHS.find((d) => d.value === n)?.note ?? 'More runs pin the averages down more closely.'}`}
+    />
   );
 }
 
@@ -448,11 +472,7 @@ function Review({ name, config, setup, draft, onBack, onRun, onRuns, busy }: { n
         ))}
       </dl>
       <div className="run-depth">
-        <span className="run-depth-label">How many runs</span>
-        <RunPicks value={config.run.replications} onChange={onRuns} />
-        <p className="muted">
-          {config.run.replications} runs of {config.run.days} days, each with different random variation. {RUN_DEPTHS.find((d) => d.runs === config.run.replications)?.note ?? 'More runs pin the averages down more closely.'}
-        </p>
+        <RunsField config={config} onRuns={onRuns} label="How many runs" />
       </div>
       <div className="actions">
         <Button appearance="primary" isLoading={busy} onClick={onRun}>
@@ -480,9 +500,10 @@ function performanceSummary(t: TechnologyConfig, labels: readonly string[]): str
   return `${parts.join(', ')}.${ai > 0 ? ` ${ai} AI ${ai === 1 ? 'estimate' : 'estimates'} inside.` : ''}`;
 }
 
-function effectsSummary(effects: readonly SideEffect[]): string {
+/** Closed, the card still says when the AI drafted some of it, as How it performs does. */
+function effectsSummary(effects: readonly SideEffect[], ai: number): string {
   if (effects.length === 0) return 'None yet. Add learning time, a new step such as complaints, or training.';
-  return `${effects.length} added: ${effects.map((e) => e.label).join(', ')}.`;
+  return `${effects.length} added: ${effects.map((e) => e.label).join(', ')}.${ai > 0 ? ` ${ai} AI ${ai === 1 ? 'estimate' : 'estimates'} inside.` : ''}`;
 }
 
 function teamSummary(config: SimulationConfig, setup: SimulationSetup, workPerDay: number): string {

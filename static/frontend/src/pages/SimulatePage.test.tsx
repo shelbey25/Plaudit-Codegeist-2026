@@ -158,11 +158,13 @@ describe('Simulate tab', () => {
     draw();
     await userEvent.click(await screen.findByRole('button', { name: 'Start from a blank form' }));
     await userEvent.click(screen.getByRole('button', { name: 'Review inputs' }));
-    const picks = screen.getByRole('group', { name: 'Quick choices for runs' });
-    expect(within(picks).getAllByRole('button').map((b) => b.textContent)).toEqual(['Quick 30', 'Standard 100', 'Thorough 500']);
-    expect(within(picks).getByRole('button', { name: 'Standard 100' }).getAttribute('aria-pressed')).toBe('true');
-    await userEvent.click(within(picks).getByRole('button', { name: 'Thorough 500' }));
-    expect(within(picks).getByRole('button', { name: 'Thorough 500' }).getAttribute('aria-pressed')).toBe('true');
+    // The choices are the control: one per value, with Custom for anything else.
+    const picks = screen.getByRole('group', { name: 'How many runs' });
+    expect(within(picks).getAllByRole('button').map((b) => b.textContent)).toEqual(['Quick', 'Standard', 'Thorough', 'Custom']);
+    expect(within(picks).getByRole('button', { name: 'Standard' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByLabelText('Number of runs')).toBeNull();
+    await userEvent.click(within(picks).getByRole('button', { name: 'Thorough' }));
+    expect(within(picks).getByRole('button', { name: 'Thorough' }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByText(/^500 runs of 30 days, each with different random variation\. Pins the averages down/)).toBeTruthy();
     expect(screen.getByText(/30 days, 500 runs, seed/)).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Run simulation' }));
@@ -177,14 +179,53 @@ describe('Simulate tab', () => {
     const closed = ['How it performs', 'New time it adds', 'Team and workload', 'More about costs', 'Success, and how it runs'];
     for (const name of closed) expect(screen.getByRole('button', { name }).getAttribute('aria-expanded')).toBe('false');
     expect(screen.getByText(/^2 people, around the clock, about \d+ hours of hands-on work a day, assumed/)).toBeTruthy();
-    const picks = screen.getByRole('group', { name: 'Quick choices for released time that becomes savings' });
+    const picks = screen.getByRole('group', { name: 'Released time that becomes savings' });
+    expect(within(picks).getAllByRole('button').map((b) => b.textContent)).toEqual(['None', 'Half', 'All', 'Custom']);
     expect(within(picks).getByRole('button', { name: 'None' }).getAttribute('aria-pressed')).toBe('true');
     await userEvent.click(within(picks).getByRole('button', { name: 'Half' }));
     expect(within(picks).getByRole('button', { name: 'Half' }).getAttribute('aria-pressed')).toBe('true');
-    expect((screen.getByLabelText('Released time that becomes savings') as HTMLInputElement).value).toBe('50');
     await userEvent.click(screen.getByRole('button', { name: 'Review inputs' }));
     await userEvent.click(screen.getByRole('button', { name: 'Run simulation' }));
     expect(calls('startSimulation')[0]).toMatchObject({ config: { operations: { savingsRealization: 0.5 } } });
+  });
+
+  it('opens a number box for any other share, and keeps it open for a value that matches a choice', async () => {
+    respond({ getSimulationSetup: setup, listSimulations: [], startSimulation: run('queued'), getSimulation: run('running') });
+    draw();
+    await userEvent.click(await screen.findByRole('button', { name: 'Start from a blank form' }));
+    const picks = screen.getByRole('group', { name: 'Released time that becomes savings' });
+    await userEvent.click(within(picks).getByRole('button', { name: 'Custom' }));
+    const box = screen.getByLabelText('Share of released time that becomes savings') as HTMLInputElement;
+    expect(document.activeElement).toBe(box);
+    await userEvent.clear(box);
+    await userEvent.type(box, '30');
+    expect(within(picks).getByRole('button', { name: 'Custom' }).getAttribute('aria-pressed')).toBe('true');
+    await userEvent.clear(box);
+    await userEvent.type(box, '50');
+    expect(screen.getByLabelText('Share of released time that becomes savings')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Review inputs' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Run simulation' }));
+    expect(calls('startSimulation')[0]).toMatchObject({ config: { operations: { savingsRealization: 0.5 } } });
+  });
+
+  it('puts each figure in its sentence, and waits for its criterion to be ticked', async () => {
+    respond({ getSimulationSetup: setup, listSimulations: [], startSimulation: run('queued'), getSimulation: run('running') });
+    draw();
+    await userEvent.click(await screen.findByRole('button', { name: 'Start from a blank form' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Success, and how it runs' }));
+    const rise = screen.getByLabelText('Least rise in cases resolved within target') as HTMLInputElement;
+    const tick = screen.getByLabelText('Cases resolved within target rise by at least') as HTMLInputElement;
+    // Same line as its words, and off until ticked.
+    expect(rise.closest('.criterion')).toBe(tick.closest('.criterion'));
+    expect(tick.checked).toBe(false);
+    expect(rise.disabled).toBe(true);
+    await userEvent.click(tick);
+    expect(rise.disabled).toBe(false);
+    await userEvent.clear(rise);
+    await userEvent.type(rise, '15');
+    await userEvent.click(screen.getByRole('button', { name: 'Review inputs' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Run simulation' }));
+    expect(calls('startSimulation')[0]).toMatchObject({ config: { criteria: { targetComplianceGain: 0.15 } } });
   });
 
   it('will not continue without a technology name', async () => {
@@ -373,6 +414,9 @@ describe('drafts from the agent', () => {
     expect(screen.getByText(/Sorts new requests by topic/)).toBeTruthy();
     expect(screen.getByText(/3 figures are AI estimates/)).toBeTruthy();
     expect(screen.getAllByText('AI estimate')).toHaveLength(3);
+    // Each tag is on its field's label line; the help text below holds only words.
+    for (const tag of screen.getAllByText('AI estimate')) expect(tag.closest('.field-head, legend')).not.toBeNull();
+    expect(screen.getByText('Of the cases it handles').textContent).toBe('Of the cases it handles');
 
     const right = screen.getByLabelText('Cases it gets right');
     await userEvent.clear(right);
@@ -516,9 +560,12 @@ describe('new time it adds', () => {
     respond({ getSimulationSetup: setup, listSimulations: [], listDrafts: [drafted] });
     draw();
     await userEvent.click(await screen.findByRole('button', { name: 'Edit draft Topic sorter' }));
-    // Opened already, because the AI proposed what is in it.
+    // Closed like every Fine-tune card, but its summary says the AI drafted what is in it.
     const card = screen.getByRole('region', { name: 'New time it adds' });
-    expect(within(card).getByRole('button', { name: 'New time it adds' }).getAttribute('aria-expanded')).toBe('true');
+    const toggle = within(card).getByRole('button', { name: 'New time it adds' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(within(card).getByText('1 added: Complaints. 1 AI estimate inside.')).toBeTruthy();
+    await userEvent.click(toggle);
     expect(within(card).getByText('Wrong answers annoy customers.')).toBeTruthy();
     expect(within(card).getAllByText('AI estimate')).toHaveLength(1);
     const label = within(card).getByLabelText('Label');
@@ -614,7 +661,9 @@ describe('roles and work that waits', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Start from a blank form' }));
     await open('Team and workload');
     expect(screen.getByText('3, split into roles below')).toBeTruthy();
-    const groupA = screen.getByLabelText('Group A: Waiting for support');
+    // A short label; what the group does is in the help text under the box.
+    const groupA = screen.getByLabelText('Group A');
+    expect(groupA.closest('.field')!.querySelector('.field-hint')!.textContent).toMatch(/^Waiting for support\. /);
     await userEvent.clear(groupA);
     await userEvent.type(groupA, '4');
     expect(screen.getByText('5 people in all.')).toBeTruthy();
@@ -636,7 +685,7 @@ describe('roles and work that waits', () => {
     await open('Team and workload');
     await userEvent.click(screen.getByLabelText('Split the team into the roles found in history'));
     expect(screen.getByLabelText('People available at any moment')).toBeTruthy();
-    expect(screen.queryByLabelText('Group A: Waiting for support')).toBeNull();
+    expect(screen.queryByLabelText('Group A')).toBeNull();
   });
 
   it('asks for a new import when the setup predates roles', async () => {

@@ -35,7 +35,6 @@ export function SideEffectsCard({ effects, activities, people, aiIndexes, onChan
   return (
     <Card
       summary={summary}
-      defaultOpen={effects.length > 0 && aiIndexes.size > 0}
       title="New time it adds"
       subtitle="Technologies often bring new work: a harder tool to learn, checking or fixing its output, complaints, or training. Add what you expect. Plaudit Analyst can propose these by walking through your workflow."
     >
@@ -53,13 +52,17 @@ export function SideEffectsCard({ effects, activities, people, aiIndexes, onChan
             {effect.reason && <p className="muted effect-reason">{effect.reason}</p>}
             <div className="form-grid">
               <div className="field">
-                <label htmlFor={`effect-${i}-label`}>Label</label>
+                <div className="field-head">
+                  <label htmlFor={`effect-${i}-label`}>Label</label>
+                </div>
                 <Textfield id={`effect-${i}-label`} value={effect.label} maxLength={80} onChange={(e) => update(i, { label: (e.target as HTMLInputElement).value })} />
               </div>
               {effect.kind === 'slower_work' && (
                 <>
                   <div className="field">
-                    <label htmlFor={`effect-${i}-where`}>Where work slows</label>
+                    <div className="field-head">
+                      <label htmlFor={`effect-${i}-where`}>Where work slows</label>
+                    </div>
                     <Select
                       inputId={`effect-${i}-where`}
                       options={[EVERY, ...options]}
@@ -75,11 +78,15 @@ export function SideEffectsCard({ effects, activities, people, aiIndexes, onChan
               {effect.kind === 'new_step' && (
                 <>
                   <div className="field">
-                    <label htmlFor={`effect-${i}-after`}>After</label>
+                    <div className="field-head">
+                      <label htmlFor={`effect-${i}-after`}>After</label>
+                    </div>
                     <Select inputId={`effect-${i}-after`} options={options} value={options.find((o) => o.value === effect.afterStateId) ?? null} onChange={(v) => v && update(i, { afterStateId: v.value })} placeholder="Choose an activity" />
                   </div>
                   <div className="field">
-                    <label htmlFor={`effect-${i}-for`}>For</label>
+                    <div className="field-head">
+                      <label htmlFor={`effect-${i}-for`}>For</label>
+                    </div>
                     <Select inputId={`effect-${i}-for`} options={[...APPLIES]} value={APPLIES.find((o) => o.value === effect.appliesTo)} onChange={(v) => v && update(i, { appliesTo: v.value })} isSearchable={false} />
                   </div>
                   <NumberField label="Cases that need it" value={effect.chance} onChange={(v) => update(i, { chance: v })} percent max={1} />

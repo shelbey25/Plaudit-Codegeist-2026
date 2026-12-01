@@ -56,7 +56,7 @@ export function DescribeCard({ projectId, onFilled, onBlank }: { projectId: stri
           <p>{error}</p>
         </SectionMessage>
       )}
-      <div className="actions">
+      <div className="actions describe-actions">
         <Button appearance="primary" isDisabled={tooShort || busy} onClick={() => void fill()}>
           {busy ? 'Filling in…' : 'Fill in with AI'}
         </Button>

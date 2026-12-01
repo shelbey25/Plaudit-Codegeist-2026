@@ -327,7 +327,6 @@ span.summary-headline { display: block; }
 .mode-selected { border-color: var(--ds-border-selected, #1868db); background: var(--ds-background-selected, #e9f2fe); }
 .criteria { display: flex; flex-direction: column; gap: 12px; }
 .criterion { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
-.criterion .field { width: 160px; }
 .criterion label { display: inline-flex; gap: 8px; align-items: center; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .problems { margin: 0; padding-left: 20px; color: var(--ds-text-danger, #ae2e24); }
@@ -434,16 +433,7 @@ span.summary-headline { display: block; }
 .guide-close { font: inherit; font-weight: 500; padding: 4px 12px; border: 0; border-radius: 4px; background: transparent; color: var(--pl-ink); cursor: pointer; }
 .guide-close:hover { background: var(--ds-background-neutral-subtle-hovered, rgba(0, 0, 0, 0.06)); }
 .guide-close:focus-visible { outline: 2px solid var(--ds-border-focused, #4688ec); outline-offset: 2px; }
-.quick-picks { display: flex; gap: 6px; margin-top: 6px; }
-.quick-pick { font: inherit; padding: 2px 10px; border-radius: 12px; border: 1px solid var(--ds-border, #e4e6ea); background: var(--pl-surface); color: var(--pl-ink); cursor: pointer; }
-.quick-pick:hover { background: var(--ds-background-neutral-subtle-hovered, #f0f1f2); }
-.quick-pick-on { border-color: var(--ds-border-selected, #1868db); background: var(--ds-background-selected, #e9f2fe); color: var(--ds-text-selected, #1868db); }
-.quick-pick-detail { color: var(--ds-text-subtlest, #6b6e76); margin-left: 2px; }
-.quick-pick-on .quick-pick-detail { color: inherit; }
 .run-depth { margin: 16px 0 20px; padding-top: 16px; border-top: 1px solid var(--ds-border, #0b120e24); }
-.run-depth-label { display: block; font-weight: 600; }
-.run-depth p { margin: 8px 0 0; }
-.quick-pick:focus-visible { outline: 2px solid var(--ds-border-focused, #4688ec); outline-offset: 2px; }
 .form-fine-title { margin: 12px 0 -10px; font: var(--ds-font-heading-small, 600 16px/20px sans-serif); }
 .form-fine-title .muted { font-weight: 400; }
 .form-fine-hint { margin-bottom: -6px !important; }
@@ -564,6 +554,8 @@ span.summary-headline { display: block; }
   .tile { padding: 2px 0 2px 12px; }
 }
 .actions-or { align-self: center; }
+/* Room between the character count and the buttons under it. */
+.describe-actions { margin-top: 12px; }
 
 /* A table with one short note under it, inside a section that already has its heading. */
 .stack-tight { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
@@ -599,29 +591,75 @@ span.summary-headline { display: block; }
 .more-item:disabled { color: var(--ds-text-disabled, #b7b9be); cursor: not-allowed; background: none; }
 
 /*
- * Simulate: every control is one of two heights. Text fields and selects are 40 px, the design system's
- * default; buttons and the choices that act like them are 32 px with a 1 px border, like its default button.
+ * Simulate: every control is one of two heights. Fields (text, number, select, and the choices that stand in for
+ * one) are 40 px, the design system's default; buttons are 32 px with a 1 px border, like its default button.
  * One primary button per view marks the next step; everything else is bordered and secondary.
+ *
+ * Every field reads label, control, help text, in that order. Where a value came from (AI estimate, Measured,
+ * Assumed) sits on the label's line; the help text holds only words. Fields side by side share their rows, so a
+ * label that wraps never pushes its box below its neighbours'.
  */
-.simulate .form-grid, .simulate .work-grid { align-items: start; }
+.field-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.field-head label, .field-head .field-label { font-weight: 600; }
+.simulate .form-grid, .simulate .work-grid { container-type: inline-size; align-items: start; }
+.simulate .schedule-fields > .field { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 4px; align-content: start; }
+.simulate .schedule-fields > .field > .field-head { align-self: end; }
+/* With fields side by side, they share rows; and a field of choices takes two columns. In one column, neither is needed. */
+@container (min-width: 460px) {
+  .simulate .form-grid > .field, .simulate .work-grid > .field { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 4px; align-content: start; }
+  .simulate .form-grid > .field > .field-head, .simulate .work-grid > .field > .field-head { align-self: end; }
+  .simulate .form-grid > .field-wide { grid-column: span 2; }
+}
+.field-static { margin: 0; min-height: 40px; display: flex; align-items: center; }
+
+/* Choices that stand in for a field: one 40 px control, its options sharing the width. */
+.segmented-control {
+  box-sizing: border-box; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; width: 100%; max-width: 480px; height: 40px;
+  border: 1px solid var(--ds-border-input, #8c8f97); border-radius: 6px; overflow: hidden; background: var(--ds-background-input, #ffffff);
+}
+.segmented-control button {
+  box-sizing: border-box; display: flex; align-items: center; justify-content: center; min-width: 0; padding: 0 10px; margin: 0;
+  font: inherit; font-weight: 500; white-space: nowrap; color: var(--ds-text-subtle, #505258); background: transparent; border: 0; cursor: pointer;
+}
+.segmented-control button + button { border-left: 1px solid var(--ds-border, #0b120e24); }
+.segmented-control button:hover { background: var(--ds-background-neutral-subtle-hovered, #0515240f); }
+.segmented-control button[aria-pressed='true'] { color: var(--ds-text-selected, #1868db); background: var(--ds-background-selected, #e9f2fe); box-shadow: inset 0 0 0 1px var(--ds-border-selected, #1868db); }
+.segmented-control button:focus-visible { outline: 2px solid var(--ds-border-focused, #4688ec); outline-offset: -2px; }
+.field-control { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.field-custom { width: min(160px, 100%); }
+
 .back-button { display: inline-flex; align-items: center; gap: 8px; }
 .back-chevron { flex: none; width: 7px; height: 7px; margin-left: 2px; border-left: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); }
-.simulate .quick-picks { flex-wrap: wrap; }
-.simulate .quick-pick,
-.simulate .day,
+/* The chart's measure switch is a 32 px button set. */
 .simulate .segmented label {
   box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; margin: 0;
   font: inherit; font-weight: 500; white-space: nowrap; color: var(--ds-text-subtle, #505258);
   background: transparent; border: 1px solid var(--ds-border, #0b120e24); border-radius: 6px; cursor: pointer;
 }
-.simulate .quick-pick:hover, .simulate .day:hover, .simulate .segmented label:hover { background: var(--ds-background-neutral-subtle-hovered, #0515240f); }
-.simulate .quick-pick-on, .simulate .day-on, .simulate .segmented .segmented-on,
-.simulate .quick-pick-on:hover, .simulate .day-on:hover, .simulate .segmented .segmented-on:hover {
+.simulate .segmented label:hover { background: var(--ds-background-neutral-subtle-hovered, #0515240f); }
+.simulate .segmented .segmented-on, .simulate .segmented .segmented-on:hover {
   border-color: var(--ds-border-selected, #1868db); background: var(--ds-background-selected, #e9f2fe); color: var(--ds-text-selected, #1868db);
 }
-.simulate .quick-pick:focus-visible { outline: 2px solid var(--ds-border-focused, #4688ec); outline-offset: 2px; }
-.simulate .quick-pick-detail { font-weight: 400; }
-/* A criterion's checkbox lines up with the input beside it, not with that input's label. */
-.simulate .criterion { align-items: flex-end; }
-.simulate .criterion > label { min-height: 40px; }
+/* Working days: one 40 px control of seven days, like the choices above. Each day is still a checkbox. */
+.simulate .days {
+  box-sizing: border-box; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0; height: 40px;
+  border: 1px solid var(--ds-border-input, #8c8f97); border-radius: 6px; overflow: hidden; background: var(--ds-background-input, #ffffff);
+}
+.simulate .day {
+  position: relative; box-sizing: border-box; display: flex; align-items: center; justify-content: center; min-width: 0; padding: 0 4px;
+  border: 0; border-radius: 0; font-weight: 500; color: var(--ds-text-subtle, #505258); cursor: pointer;
+}
+.simulate .day + .day { border-left: 1px solid var(--ds-border, #0b120e24); }
+.simulate .day input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
+.simulate .day:hover { background: var(--ds-background-neutral-subtle-hovered, #0515240f); }
+.simulate .day-on, .simulate .day-on:hover { color: var(--ds-text-selected, #1868db); background: var(--ds-background-selected, #e9f2fe); box-shadow: inset 0 0 0 1px var(--ds-border-selected, #1868db); }
+.simulate .day:focus-within { outline: 2px solid var(--ds-border-focused, #4688ec); outline-offset: -2px; }
+/* A criterion's figure finishes its sentence, on the same line. */
 .simulate .criteria { gap: 4px; }
+.simulate .criterion { gap: 8px 12px; min-height: 40px; }
+.criterion-figure { width: 112px; }
+/* A source tag after a checkbox's words. */
+.schedule-toggle .source-tag { margin-left: 4px; }
+.field-head .source-tag { margin-right: 0; }
+/* On a narrow screen a criterion's figure wraps under its words, so it lines up with them, not the checkbox. */
+@media (max-width: 600px) { .criterion-figure { margin-left: 24px; } }
