@@ -150,6 +150,18 @@ describe('the agent with the new data', () => {
     expect(result.result.technology).toMatch(/No draft yet/);
   });
 
+  it('preserves a training headcount from Rovo across shifts and rejects fractional people', async () => {
+    const h = await imported(200);
+    await runAction('draft', h.deps, { ...inProject, name: 'Receptionist', targetActivity: 'Triage', mode: 'automate' } as never);
+    const addTraining = (trainees: number) => runAction('addTimeCost', h.deps, {
+      ...inProject, kind: 'training', label: 'Induction', otherFigures: `hoursPerPerson=2; trainees=${trainees}`,
+    } as never);
+    expect(await addTraining(1.5)).toMatchObject({ status: 'ERROR' });
+    expect(await addTraining(9)).toMatchObject({ status: 'DRAFT_UPDATED', added: expect.stringContaining('18 hours for 9 people') });
+    const [saved] = await h.store.listDrafts('10042');
+    expect(saved!.technology.sideEffects).toMatchObject([{ trainees: 9, hoursPerPerson: 2 }]);
+  });
+
   it('adds new time costs to a draft as AI estimates, and refuses impossible ones', async () => {
     const h = await imported(200);
     await runAction('draft', h.deps, { ...inProject, name: 'AI receptionist', targetActivity: 'Triage', mode: 'auto_resolve' } as never);

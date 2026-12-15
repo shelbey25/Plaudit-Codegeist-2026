@@ -66,6 +66,7 @@ export function describeTool(model: WorkflowModel): ToolRequest['tool'] {
               learningDays: amount('slower_work: days to learn it.'),
               waitHours: amount('new_step: average wait before the work.'),
               hoursPerPerson: amount('training: hours per person.'),
+              trainees: amount('training: whole number of people to train across shifts. Omit unless explicitly provided.'),
               reason: { type: 'string', maxLength: 300 },
             },
           },
@@ -155,7 +156,7 @@ export function draftFromAnswer(model: WorkflowModel, answer: unknown, descripti
   const costs = Array.isArray(a.newTimeCosts) ? a.newTimeCosts.slice(0, MAX_COSTS) : [];
   for (const raw of costs) {
     const c = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
-    const figures = (['lastingPercent', 'learningDays', 'waitHours', 'hoursPerPerson'] as const)
+    const figures = (['lastingPercent', 'learningDays', 'waitHours', 'hoursPerPerson', 'trainees'] as const)
       .flatMap((k) => (typeof c[k] === 'number' && Number.isFinite(c[k]) && (c[k] as number) >= 0 ? [`${k}=${c[k]}`] : []))
       .join('; ');
     try {

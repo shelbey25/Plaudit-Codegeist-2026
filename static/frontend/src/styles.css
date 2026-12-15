@@ -162,6 +162,19 @@ span.summary-headline { display: block; }
 .card-collapsible { border-top: 1px solid var(--ds-border, #e4e6ea); padding-top: 16px; }
 /* The Simulate list: a line between Test a technology, Your simulations, and the drafts. */
 .sim-list { gap: 32px; }
+.examples { display: grid; gap: 8px; }
+.staffing-context, .capacity-note { padding: 12px 16px; border-radius: 6px; background: var(--ds-background-neutral, #0515240f); }
+.staffing-context { display: grid; gap: 6px; }
+.staffing-context .actions { margin-top: 0; }
+.example-grid { display: grid; gap: 12px; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 8px; }
+.example { position: relative; display: flex; flex-direction: column; gap: 4px; font: inherit; background: var(--pl-surface); color: var(--pl-ink); border: 1px solid var(--pl-grid); border-radius: 8px; padding: 16px; text-align: left; cursor: pointer; }
+.example strong { font: var(--ds-font-heading-small, 600 16px/22px sans-serif); }
+.example-label { color: var(--ds-text-brand, #1868db); font: var(--ds-font-body-small, 400 12px/16px sans-serif); font-weight: 600; padding-right: 22px; margin-bottom: 4px; }
+.example::after { content: '→'; position: absolute; right: 16px; top: 14px; color: var(--ds-text-brand, #1868db); }
+.example:hover { border-color: var(--ds-border-brand, #1868db); background: var(--ds-background-selected, #e9f2fe); }
+.example:focus-visible { outline: 2px solid var(--ds-border-focused, #4688ec); outline-offset: 2px; }
+@container app (max-width: 940px) { .example-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container app (max-width: 490px) { .example-grid { grid-template-columns: minmax(0, 1fr); } }
 .sim-list > .card + .card { border-top: 1px solid var(--ds-border, #e4e6ea); padding-top: 32px; }
 .card-collapsible + .card-collapsible { margin-top: -8px; }
 .card-collapsible .card-header > .card-title { grid-column: 1 / -1; }
@@ -293,6 +306,9 @@ span.summary-headline { display: block; }
 /* A destructive action sits apart, at the end of its row. */
 .actions-end { margin-left: auto; }
 .list-hint { margin-top: 12px !important; font: var(--ds-font-body-small, 400 12px/16px sans-serif); }
+.comparison-callout { display: grid; gap: 6px; background: var(--ds-background-selected, #e9f2fe); border-radius: 8px; padding: 16px 20px; }
+.comparison-metrics { font: var(--ds-font-heading-large, 600 24px/28px sans-serif); font-variant-numeric: tabular-nums; }
+.answer-economics { padding-top: 12px; border-top: 1px solid var(--pl-grid); }
 .compare-pickers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px 20px; }
 .effects { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 12px; }
 .effect { border-radius: 6px; padding: 12px; min-width: 0; background: var(--ds-surface-sunken, #f7f8f9); }
@@ -663,3 +679,9 @@ span.summary-headline { display: block; }
 .field-head .source-tag { margin-right: 0; }
 /* On a narrow screen a criterion's figure wraps under its words, so it lines up with them, not the checkbox. */
 @media (max-width: 600px) { .criterion-figure { margin-left: 24px; } }
+
+.decision-brief {
+  box-sizing: border-box; display: block; width: 100%; margin: 16px 0; padding: 16px;
+  font: inherit; line-height: 1.55; color: inherit; resize: vertical;
+  border: 1px solid var(--ds-border-input, #8c8f97); border-radius: 6px; background: var(--ds-background-input, #fff);
+}

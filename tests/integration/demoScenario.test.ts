@@ -1,16 +1,16 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { SimulationConfig, SimulationResults } from '../../shared/schemas/simulation';
-import { getLifecycleGroups, getSimulation, getSimulationSetup, loadSampleHistory, startSimulation } from '../../src/resolvers/handlers';
+import { sampleScenarios } from '../../shared/sampleScenarios';
+import type { SimulationResults } from '../../shared/schemas/simulation';
+import { beginImport, getLifecycleGroups, getSimulation, getSimulationSetup, loadSampleHistory, startSimulation } from '../../src/resolvers/handlers';
 import { runAction } from '../../src/rovo/actions';
 import { SAMPLE_NOTE } from '../../src/rovo/present';
-import type { WorkflowModel } from '../../src/simulation/model';
-import { createHarness, smallProject } from '../support/harness';
-import { configFor } from '../support/simulation';
+import { KV_VALUE_LIMIT_BYTES } from '../../src/storage/kvPort';
+import { createHarness, NOW, smallProject } from '../support/harness';
 
 /**
  * The Codegeist demo, as a test. It loads the sample history a judge gets with
- * one click, then runs the three simulations in docs/codegeist-demo.md with
- * exactly the inputs the script types. Each beat of the story is asserted, so
+ * one click, then runs the editable examples in docs/codegeist-demo.md with
+ * the same inputs a person can review and change. Each beat of the story is asserted, so
  * a change that would break the demo fails here first. Run with DEMO_PRINT=1
  * to print the figures the script quotes.
  */
@@ -18,60 +18,21 @@ import { configFor } from '../support/simulation';
 const inProject = { context: { jira: { projectKey: 'DEMO', projectId: 10042 } } };
 type Any = Record<string, any>; // Agent results are untyped JSON by design.
 
-/** Success means it pays for itself in the first year: the business test a manager would apply. */
-const CRITERIA: SimulationConfig['criteria'] = { medianReduction: null, targetComplianceGain: null, positiveNetBenefit: true, lessWorkNoMoreRework: false };
-const MONEY = { hourlyCost: 45, savingsRealization: 0.5 };
-
-export const DEMO = {
-  receptionistAsSold: (triage: string) => ({
-    name: 'AI receptionist, as sold',
-    technology: { name: 'AI receptionist', category: 'ai_support_agent' as const, targetStateId: triage, mode: 'automate' as const, adoptionRate: 0.7, successRate: 0.9, techMinutes: 1, waitingReduction: 0.8, humanTimeSaved: 0.5, reviewRate: 0.1, reviewMinutes: 2, recoveryMinutes: 10, implementationCost: 8000, monthlyCost: 900, costPerCase: 0.1 },
-  }),
-  receptionistRealistic: (triage: string) => ({
-    name: 'AI receptionist, realistic',
-    technology: {
-      ...DEMO.receptionistAsSold(triage).technology,
-      adoptionRate: 0.6,
-      successRate: 0.8,
-      reviewRate: 0.2,
-      reviewMinutes: 3,
-      recoveryMinutes: 15,
-      sideEffects: [
-        { kind: 'new_step' as const, label: 'Callers it got wrong complain', afterStateId: triage, appliesTo: 'failed' as const, chance: 0.5, workMinutes: 20, waitHours: 4 },
-        { kind: 'slower_work' as const, label: 'Learning the new console', stateId: triage, extraShare: 0.3, lastingShare: 0.05, learningDays: 30 },
-        { kind: 'training' as const, label: 'Training', hoursPerPerson: 3 },
-      ],
-    },
-  }),
-  draftingAssistant: (inProgress: string) => ({
-    name: 'AI drafting assistant',
-    technology: {
-      name: 'AI drafting assistant', category: 'ai_support_agent' as const, targetStateId: inProgress, mode: 'assist' as const, adoptionRate: 0.8, successRate: 0.85, techMinutes: 1, humanTimeSaved: 0.35, waitingReduction: 0.2, reviewRate: 0, reviewMinutes: 0, recoveryMinutes: 10, implementationCost: 3000, monthlyCost: 400, costPerCase: 0.05,
-      sideEffects: [{ kind: 'training' as const, label: 'Training', hoursPerPerson: 2 }],
-    },
-  }),
-};
-
 let h: ReturnType<typeof createHarness>;
-let model: WorkflowModel;
 const results: Record<string, SimulationResults> = {};
-
-async function simulate(run: { name: string; technology: Partial<SimulationConfig['technology']> }): Promise<SimulationResults> {
-  const config = configFor(model, { technology: run.technology, operations: MONEY, criteria: CRITERIA, run: { replications: 100, days: 30 } });
-  const started = await startSimulation(h.deps, { name: run.name, config }, h.ctx);
-  await h.drainSimulations();
-  return (await getSimulation(h.deps, { runId: started.id }, h.ctx)).results!;
-}
 
 beforeAll(async () => {
   h = createHarness(smallProject(5));
   await loadSampleHistory(h.deps, {}, h.ctx);
   await h.drain();
-  model = (await h.store.getModel('10042'))!;
-  const id = (name: string) => model.states.find((s) => s.name === name)!.id;
-  results.asSold = await simulate(DEMO.receptionistAsSold(id('Triage')));
-  results.realistic = await simulate(DEMO.receptionistRealistic(id('Triage')));
-  results.drafting = await simulate(DEMO.draftingAssistant(id('In progress')));
+  const setup = await getSimulationSetup(h.deps, {}, h.ctx);
+  const examples = sampleScenarios(setup);
+  expect(examples).toHaveLength(4);
+  for (const { id, config } of examples) {
+    const started = await startSimulation(h.deps, { name: id, config, importJobId: setup.importJobId }, h.ctx);
+    await h.drainSimulations();
+    results[id] = (await getSimulation(h.deps, { runId: started.id }, h.ctx)).results!;
+  }
   if (process.env.DEMO_PRINT) print();
 }, 300_000);
 
@@ -147,6 +108,16 @@ describe('the demo story', () => {
     expect(back.handsOnHoursPerMonth.change.mean).toBeLessThan(-20);
   });
 
+  it('changing only accuracy flips the decision and the stress test counts learning once', () => {
+    const point = results.drafting!.sensitivity!.parameters.find((p) => p.key === 'successRate')!.breakEven!;
+    expect(point.value).toBeGreaterThan(0.7);
+    expect(point.value).toBeLessThan(0.85);
+    expect(results.lowerAccuracy!.recommendation.verdict).toBe('revise_technology');
+    expect(results.lowerAccuracy!.financial.annualNetBenefit.ci95![1]).toBeLessThan(0);
+    expect(results.realistic!.financial.learning!.firstYearAdjustment).toBeGreaterThan(0);
+    expect(results.realistic!.financial.learning!.monthTwelve).toBeCloseTo(results.realistic!.financial.learning!.afterLearning);
+  });
+
   it('8. the agent says it is sample history before any figure', async () => {
     const summary = (await runAction('summary', h.deps, inProject)) as Any;
     expect(summary.historySource).toBe(SAMPLE_NOTE);
@@ -173,5 +144,62 @@ function print(): void {
     confidence: r.confidence!.data.level,
     findings: r.dependencies!.findings,
   });
-  process.stdout.write(`DEMO ${JSON.stringify({ asSold: summarise(results.asSold!), realistic: summarise(results.realistic!), drafting: summarise(results.drafting!) }, null, 1)}\n`);
+  process.stdout.write(`DEMO ${JSON.stringify({ asSold: summarise(results.asSold!), realistic: summarise(results.realistic!), drafting: summarise(results.drafting!), lowerAccuracy: summarise(results.lowerAccuracy!) }, null, 1)}\n`);
+}
+
+// Optional rehearsal against rolling dates. Keep the regular test suite deterministic and fast.
+if (process.env.DEMO_WEEK === '1') {
+  it('imports 5,000 synthetic Jira cases and finishes a standard run without sample presets', async () => {
+    const site = createHarness(smallProject(5000));
+    const startedAt = performance.now();
+    await beginImport(site.deps, { from: '2026-08-28T00:00:00.000Z', to: '2026-11-25T00:00:00.000Z' }, site.ctx);
+    await site.drain();
+    const loadedAt = performance.now();
+    const setup = await getSimulationSetup(site.deps, {}, site.ctx);
+    expect((await site.store.getSnapshot('10042'))!.totals.cases).toBe(5000);
+    expect(sampleScenarios(setup)).toHaveLength(0);
+    const config = { ...setup.defaults, run: { days: 30, replications: 100, seed: 2026 } };
+    const run = await startSimulation(site.deps, { name: 'Large project', config, importJobId: setup.importJobId }, site.ctx);
+    await site.drainSimulations();
+    const saved = await getSimulation(site.deps, { runId: run.id }, site.ctx);
+    expect(saved.status).toBe('completed');
+    expect(saved.results!.sensitivity!.parameters).toHaveLength(7);
+    expect(saved.results!.financial.annualNetBenefit.mean).toBeLessThan(0);
+    const largest = Array.from(site.kv.data.values()).reduce((n, value) => Math.max(n, Buffer.byteLength(value)), 0);
+    expect(largest).toBeLessThanOrEqual(KV_VALUE_LIMIT_BYTES);
+    process.stdout.write(`Local test doubles only | 5,000 items | import ${Math.round(loadedAt - startedAt)} ms | simulation ${Math.round(performance.now() - loadedAt)} ms | largest saved value ${largest} bytes\n`);
+  }, 300_000);
+
+  const today = new Date();
+  const noon = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate(), 12);
+  it.each(Array.from({ length: 7 }, (_, day) => new Date(noon + day * 86_400_000).toISOString()))(
+    'keeps the decision change reproducible with the sample ending %s', async (end) => {
+      const site = createHarness(smallProject(5));
+      site.advance(Date.parse(end) - NOW);
+      await loadSampleHistory(site.deps, {}, site.ctx);
+      await site.drain();
+      const setup = await getSimulationSetup(site.deps, {}, site.ctx);
+      const examples = sampleScenarios(setup);
+      expect(examples).toHaveLength(4);
+      const figures: string[] = [];
+      for (const { id, config } of examples) {
+        const started = await startSimulation(site.deps, { name: id, config, importJobId: setup.importJobId }, site.ctx);
+        await site.drainSimulations();
+        const saved = await getSimulation(site.deps, { runId: started.id }, site.ctx);
+        expect(saved.status).toBe('completed');
+        const r = saved.results!;
+        const net = Math.round(r.financial.annualNetBenefit.mean);
+        figures.push(`${id} ${net}`);
+        expect(r.recommendation.verdict, id).toBe(id === 'drafting' ? 'proceed_to_pilot' : 'revise_technology');
+        if (id === 'drafting') {
+          const point = r.sensitivity!.parameters.find((p) => p.key === 'successRate')!.breakEven!;
+          expect(point.direction).toBe('above');
+          expect(point.value).toBeGreaterThan(0.7);
+          expect(point.value).toBeLessThan(0.85);
+          figures.push(`break-even ${(100 * point.value).toFixed(1)}%`);
+        }
+      }
+      process.stdout.write(`${end.slice(0, 10)} | ${figures.join(' | ')}\n`);
+    }, 300_000,
+  );
 }

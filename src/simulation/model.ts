@@ -42,7 +42,7 @@ export interface WorkKind {
 }
 
 export interface WorkflowModel {
-  version: typeof SIMULATION_MODEL_VERSION;
+  version: 1 | typeof SIMULATION_MODEL_VERSION;
   projectId: string;
   importJobId: string;
   window: { from: string; to: string };

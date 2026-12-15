@@ -117,7 +117,8 @@ function describe(key: SensitivityKey, points: readonly { value: number; annualN
     unit === 'share' ? `${Math.round(v * 100)}%` : unit === 'minutes' ? `${Math.round(v * 10) / 10} min` : unit === 'multiplier' ? `${Math.round(v * 100)}% of the stated amount` : `${Math.round(v * 10) / 10}`;
   const subject = label.toLowerCase();
   if (breakEven) {
-    return `Has a positive first year when ${subject} is ${breakEven.direction === 'above' ? 'above' : 'below'} ${show(breakEven.value)}, given the other assumptions.`;
+    const quantity = key === 'successRate' ? 'accuracy' : key === 'adoptionRate' ? 'the share of cases handled' : key === 'reviewRate' ? 'the share of outputs reviewed' : subject;
+    return `Holding other inputs fixed, the model estimates a positive first-year return for ${quantity} ${breakEven.direction} ${show(breakEven.value)}.`;
   }
   const first = points[0];
   const last = points[points.length - 1];

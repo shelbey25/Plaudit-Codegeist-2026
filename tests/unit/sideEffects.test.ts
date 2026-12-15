@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { aiLabels, sameSideEffect } from '../../shared/aiLabels';
 import type { SideEffect, SimulationConfig } from '../../shared/schemas/simulation';
 import { analyze, oneTimeCost, trainingHours } from '../../src/simulation/analysis';
+import { learningAdjustment, monthlyFinance, projectedPayback } from '../../src/simulation/finance';
 import { DAY, simulateReplication, slowdownAt, WARMUP_DAYS } from '../../src/simulation/engine';
 import { branchingModel, configFor, flat, oneStepModel } from '../support/simulation';
 
@@ -121,7 +122,53 @@ describe('new steps', () => {
   });
 });
 
+describe('first-year learning projection', () => {
+  const effect = slower({ extraShare: 0.5, lastingShare: 0.1, learningDays: 30 });
+  const terms = {
+    baselineHumanHours: 100, technologyHumanHours: 90, techCases: 0, hourlyCost: 10,
+    savingsRealization: 1, monthlyCost: 20, costPerCase: 0, implementationCost: 200,
+  };
+
+  it.each([[30, 9, 90], [60, 12, 87]])('charges a 30-day ramp once when measuring %i days', (days, hours, technologyHumanHours) => {
+    // 30 underlying hours of work each month, adding 9 hours in month one and 3 thereafter.
+    const learning = learningAdjustment([effect], [hours], days);
+    const money = monthlyFinance({ ...terms, technologyHumanHours, learning });
+    expect(money.projected!.monthlyNet[0]).toBeCloseTo(80);
+    expect(money.projected!.monthlyNet[1]).toBeCloseTo(140);
+    expect(money.projected!.settledNet).toBeCloseTo(140);
+    expect(money.annualNetBenefit).toBeCloseTo(80 + 11 * 140 - 200);
+    expect(money.firstYearRoi).toBeCloseTo(1420 / 440);
+    expect(money.paybackMonths).toBeCloseTo(1 + 120 / 140);
+  });
+
+  it('keeps flat costs and new steps fixed, with no cash credit at zero realization', () => {
+    expect(learningAdjustment([step(), slower(), slower({ learningDays: 20 })], [15, 20, 30], 30)).toBeUndefined();
+    const learning = learningAdjustment([step(), effect], [90, 9], 30);
+    expect(learning!.settledHours).toBeCloseTo(6);
+    const money = monthlyFinance({ ...terms, savingsRealization: 0, learning });
+    expect(money.annualNetBenefit).toBe(-440);
+    expect(money.paybackMonths).toBeNull();
+  });
+
+  it('handles overlapping effects, a rising rate, and learning beyond the first year', () => {
+    const rising = slower({ extraShare: 0, lastingShare: 0.4, learningDays: 30 });
+    const both = learningAdjustment([effect, rising], [9, 6], 30)!;
+    expect(both.settledHours).toBeCloseTo(0);
+    const long = learningAdjustment([slower({ extraShare: 1, lastingShare: 0, learningDays: 365 })], [30], 30)!;
+    expect(long.monthlyHours[12]).toBeGreaterThan(long.monthlyHours[11]!);
+    expect(long.monthlyHours[12]).toBeLessThan(long.settledHours);
+    expect(projectedPayback(100, [-20, 20], 50)).toBeCloseTo(4);
+  });
+});
+
 describe('training and money', () => {
+  it('trains an explicit headcount independently of the concurrent staffing assumption', () => {
+    const config = base([{ kind: 'training', label: 'Course', hoursPerPerson: 3, trainees: 9 }]);
+    config.operations.peopleAvailable = 2;
+    expect(trainingHours(config)).toBe(27);
+    expect(oneTimeCost(config)).toBe(config.technology.implementationCost + 27 * config.operations.hourlyCost);
+  });
+
   it('is paid once, for every person, at the hourly cost', () => {
     const config = configFor(model, {
       technology: { adoptionRate: 0, sideEffects: [{ kind: 'training', label: 'Course', hoursPerPerson: 6 }, { kind: 'training', label: 'Refresher', hoursPerPerson: 2 }] },

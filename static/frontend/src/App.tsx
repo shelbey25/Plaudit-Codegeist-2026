@@ -1,7 +1,8 @@
 import Button from '@atlaskit/button/new';
 import SectionMessage from '@atlaskit/section-message';
 import Tabs, { Tab, TabList, TabPanel } from '@atlaskit/tabs';
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
+import { ChartVisibility } from './components/ChartCard';
 import { AskAnalyst } from './components/AskAnalyst';
 import { MoreActions } from './components/MoreActions';
 import { DeleteDataDialog } from './components/DeleteDataDialog';
@@ -14,10 +15,11 @@ import { TagFilter } from './components/TagFilter';
 import { useGroup } from './hooks/useGroup';
 import { isRunning, useOverview } from './hooks/useOverview';
 import { LifecyclePage } from './pages/LifecyclePage';
-import { SimulatePage } from './pages/SimulatePage';
 import { OrganizationPage } from './pages/OrganizationPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { api, ApiRequestError } from './services/api';
+
+const SimulatePage = lazy(async () => ({ default: (await import('./pages/SimulatePage')).SimulatePage }));
 
 // Four tabs: how work moves now, what slows it down, who does it and how it connects, and what a technology would change.
 const TABS = ['Overview', 'Lifecycles', 'Organization', 'Simulate'] as const;
@@ -166,8 +168,8 @@ export function App() {
             <div className="empty-sample">
               <h3>No history on this site yet?</h3>
               <p className="muted">
-                Load {SAMPLE_DAYS} days of sample history from an invented client services desk to try every feature. It is labelled
-                everywhere, never written to Jira, and replaced when you import.
+                Load {SAMPLE_DAYS} days from an invented client services desk. Compare an AI receptionist with a drafting assistant on the Simulate tab.
+                Sample history stays in Plaudit until you import your own.
               </p>
               <div className="actions">
                 <Button onClick={() => void loadSample()}>Load sample history</Button>
@@ -216,18 +218,20 @@ export function App() {
                     </LoadingRegion>
                   )
                 ) : (
-                <div className="fade-in" key={`${snapshot.importJobId}-${groupId ?? 'all'}`}>
-                <OverviewPage
-                  snapshot={snapshot}
-                  job={job}
-                  scope={selected ? scope : null}
-                  readiness={projectSnapshot?.readiness}
-                  canAdminister={canAdminister}
-                  groups={data?.groups ?? null}
-                  onTest={testTechnology}
-                  onLoadSample={() => void loadSample()}
-                />
-                </div>
+                  <div className="fade-in" key={`${snapshot.importJobId}-${groupId ?? 'all'}`}>
+                    <ChartVisibility.Provider value={tab === 0 && !fullPage}>
+                      <OverviewPage
+                        snapshot={snapshot}
+                        job={job}
+                        scope={selected ? scope : null}
+                        readiness={projectSnapshot?.readiness}
+                        canAdminister={canAdminister}
+                        groups={data?.groups ?? null}
+                        onTest={testTechnology}
+                        onLoadSample={() => void loadSample()}
+                      />
+                    </ChartVisibility.Provider>
+                  </div>
                 )}
               </div>
             </TabPanel>
@@ -251,14 +255,17 @@ export function App() {
             <TabPanel>
               <div className="tab-body simulate">
                 {/* Simulations always cover the whole project, so they need not wait for a tag. */}
-                <SimulatePage
-                  projectId={projectSnapshot.projectId}
-                  importJobId={projectSnapshot.importJobId}
-                  canAdminister={canAdminister}
-                  filtered={groupId !== null}
-                  startRequests={startRequests}
-                  onLoadSample={() => void loadSample()}
-                />
+                <Suspense fallback={<TabLoading label="Loading simulations" />}>
+                  <SimulatePage
+                    projectId={projectSnapshot.projectId}
+                    key={`${projectSnapshot.projectId}-${projectSnapshot.importJobId}`}
+                    importJobId={projectSnapshot.importJobId}
+                    canAdminister={canAdminister}
+                    filtered={groupId !== null}
+                    startRequests={startRequests}
+                    onLoadSample={() => void loadSample()}
+                  />
+                </Suspense>
               </div>
             </TabPanel>
           </Tabs>

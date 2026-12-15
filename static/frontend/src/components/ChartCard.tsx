@@ -1,7 +1,10 @@
-import type { ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 import { formatCount } from '../utils/format';
 import { Card } from './Card';
 import { DataTable, type Column } from './DataTable';
+
+/** Atlaskit keeps visited tabs mounted. Pause charts while their container has no size. */
+export const ChartVisibility = createContext(true);
 
 export interface TableData {
   columns: string[];
@@ -13,9 +16,10 @@ export interface TableData {
  * screen readers, so the chart is never the only way to read them.
  */
 export function ChartCard({ title, subtitle, table, action, children }: { title: string; subtitle: string; table: TableData; action?: ReactNode; children: ReactNode }) {
+  const visible = useContext(ChartVisibility);
   return (
     <Card title={title} subtitle={subtitle} action={action}>
-      {children}
+      {visible && children}
       <div className="visually-hidden">
         <SimpleTable label={`${title}, as a table`} {...table} />
       </div>

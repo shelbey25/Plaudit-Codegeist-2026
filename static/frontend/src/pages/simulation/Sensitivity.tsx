@@ -60,9 +60,9 @@ export function timeSummary(p: SensitivityParameter): string {
 function pilotMeasure(p: SensitivityParameter, value: string): string {
   switch (p.key) {
     case 'successRate':
-      return `Make "right at least ${value} of the time" the pilot's success measure.`;
+      return `Review independent cases and compare the accuracy interval with the estimated ${value} break-even point.`;
     case 'adoptionRate':
-      return `Make "handles at least ${value} of cases" the pilot's success measure.`;
+      return `Check the share of eligible cases handled against the estimated ${value} break-even point.`;
     case 'costMultiplier':
       return `Negotiate the price to below ${value} of what you entered before a pilot.`;
     default:
@@ -80,7 +80,7 @@ export function sensitivityTakeaway(sensitivity: SensitivityResult, savingsReali
     return {
       key: top.key,
       answer: `${top.label} matters most to resolution time. ${timeSummary(top)}`,
-      next: 'Count some freed time as savings, under What it costs, to see where it breaks even.',
+      next: 'Count savings only if the team can verify avoided hiring or overtime.',
     };
   }
   const decisive = params.find((p) => p.breakEven !== null);
@@ -88,13 +88,13 @@ export function sensitivityTakeaway(sensitivity: SensitivityResult, savingsReali
     const value = formatSensitivityValue(decisive.unit, decisive.breakEven!.value, decisive.key);
     return {
       key: decisive.key,
-      answer: `It pays off in the first year only when ${decisive.label.toLowerCase()} is ${decisive.breakEven!.direction} ${value}, with everything else as entered.`,
+      answer: `The model estimates a positive first year with ${decisive.key === 'successRate' ? 'accuracy' : decisive.label.toLowerCase()} ${decisive.breakEven!.direction} ${value}, holding other inputs fixed.`,
       next: pilotMeasure(decisive, value),
     };
   }
   const positive = params.every((p) => p.points.every((point) => point.annualNetBenefit > 0));
   return positive
-    ? { answer: 'It pays off in the first year at every value tried, so no single input changes the answer.', next: 'Pilot it, and measure the inputs that move the result most.' }
+    ? { answer: 'It pays off in the first year at every value tried, so no single input changes the answer.', next: 'Check the baseline and your other success criteria before deciding.' }
     : { answer: 'No single input makes the first year positive within the values tried.', next: 'Change what it does or what it costs, then run it again.' };
 }
 

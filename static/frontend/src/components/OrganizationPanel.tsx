@@ -19,8 +19,8 @@ const otherProjects = (team: Team) =>
  * Teams, goals, and engineering work around the project, from Teamwork Graph, set beside the baseline.
  * Read as the person viewing when it first appears, since what they may see decides what it shows.
  */
-export function OrganizationPanel({ projectId }: { projectId: string }) {
-  const { response, loading, error, load } = useOrganizationContext(projectId, true);
+export function OrganizationPanel({ projectId, importJobId }: { projectId: string; importJobId?: string }) {
+  const { response, loading, error, load } = useOrganizationContext(projectId, true, importJobId);
   const c = response?.context;
   const projectsRead = c?.teams.some((t) => t.otherProjects !== undefined) ?? false;
   return (

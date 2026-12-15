@@ -11,7 +11,7 @@ function dismissed(): boolean {
 }
 
 /** Three steps for a first visit, so nobody has to work out where to start. Remembered per browser once dismissed. */
-export function Guide() {
+export function Guide({ sample }: { sample?: boolean }) {
   const [hidden, setHidden] = useState(dismissed);
   if (hidden) return null;
   const close = () => {
@@ -30,12 +30,12 @@ export function Guide() {
           <span>You are here: how long work takes, and where.</span>
         </li>
         <li>
-          <strong>2. Describe a technology</strong>
-          <span>Select Test a technology and say what it does.</span>
+          <strong>{sample ? '2. Choose a proposal' : '2. Describe a technology'}</strong>
+          <span>{sample ? 'Open Simulate and try the two drafting offers.' : 'Select Test a technology and say what it does.'}</span>
         </li>
         <li>
-          <strong>3. Get an answer you can trust</strong>
-          <span>Pilot it, revise it, or wait, with how sure Plaudit is.</span>
+          <strong>3. Decide what to test</strong>
+          <span>Check the recommendation, costs and assumptions.</span>
         </li>
       </ol>
       <div className="guide-actions">

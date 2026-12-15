@@ -286,6 +286,18 @@ describe('simulating an imported project', () => {
     expect(await dispatch('startSimulation', h.deps, { name: 'x', config }, h.ctx)).toMatchObject({ error: { code } });
   });
 
+  it('refuses to queue a simulation reviewed on an import that has since been replaced', async () => {
+    const h = await imported(50);
+    const input = { name: 'Outdated', config: configFor(h.model), importJobId: 'another-import' };
+    expect(await dispatch('startSimulation', h.deps, input, h.ctx)).toMatchObject({
+      error: { code: 'INVALID_INPUT', message: expect.stringContaining('history changed') },
+    });
+    expect(h.simQueue).toHaveLength(0);
+    expect(await listSimulations(h.deps, {}, h.ctx)).toEqual([]);
+    await startSimulation(h.deps, { ...input, importJobId: h.model.importJobId }, h.ctx);
+    expect(h.simQueue).toHaveLength(1);
+  });
+
   it('asks for a new import when the last one predates simulation', async () => {
     const h = await imported(50);
     await h.kv.delete('model:10042');

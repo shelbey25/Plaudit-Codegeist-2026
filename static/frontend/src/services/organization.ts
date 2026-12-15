@@ -10,39 +10,41 @@ const cache = new Map<string, OrganizationContextResponse>();
 const listeners = new Set<() => void>();
 
 /** With auto, reads once on first use, unless the visit already has it. */
-export function useOrganizationContext(projectId: string, auto = false) {
-  const [response, setResponse] = useState(() => cache.get(projectId) ?? null);
+export function useOrganizationContext(projectId: string, auto = false, importJobId = '') {
+  // A new import can switch between sample and live work, or change which goals are relevant.
+  const cacheKey = projectId + '/' + importJobId;
+  const [response, setResponse] = useState(() => cache.get(cacheKey) ?? null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const update = () => setResponse(cache.get(projectId) ?? null);
+    const update = () => setResponse(cache.get(cacheKey) ?? null);
     update();
     listeners.add(update);
     return () => {
       listeners.delete(update);
     };
-  }, [projectId]);
+  }, [cacheKey, projectId]);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      cache.set(projectId, await api.organization(projectId));
+      cache.set(cacheKey, await api.organization(projectId));
       for (const listener of listeners) listener();
     } catch (cause) {
       setError((cause as ApiRequestError).message);
     } finally {
       setLoading(false);
     }
-  }, [projectId]);
+  }, [cacheKey, projectId]);
 
-  const tried = useRef(false);
+  const tried = useRef<string | null>(null);
   useEffect(() => {
-    if (!auto || tried.current || cache.has(projectId)) return;
-    tried.current = true;
+    if (!auto || tried.current === cacheKey || cache.has(cacheKey)) return;
+    tried.current = cacheKey;
     void load();
-  }, [auto, projectId, load]);
+  }, [auto, cacheKey, load]);
 
   return { response, loading, error, load };
 }

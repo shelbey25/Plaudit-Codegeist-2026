@@ -15,6 +15,7 @@
     "build": "npm --prefix static/frontend run build",
     "preview:ui": "npm --prefix static/frontend run preview:local",
     "install:all": "npm install && npm --prefix static/frontend install",
+    "verify:demo": "DEMO_WEEK=1 vitest run tests/integration/demoScenario.test.ts",
     "verify": "npm run typecheck && npm test && npm --prefix static/frontend test && npm run build"
   },
   "dependencies": {

@@ -110,7 +110,7 @@ export function OrganizationPage({ snapshot, filtered }: { snapshot: Observation
       )}
 
       <Section title="Linked teams, goals, and engineering work" description="From Atlassian's Teamwork Graph, as you can see it. People are counted, never stored.">
-        <OrganizationPanel projectId={projectId} />
+        <OrganizationPanel key={importJobId} projectId={projectId} importJobId={importJobId} />
       </Section>
 
       {error && <p className="muted">{error}</p>}

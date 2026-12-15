@@ -32,7 +32,7 @@ const receptionist = {
   reasoning: 'Vendor claims 90% accuracy; I assumed less for a new deployment.',
   newTimeCosts: [
     { kind: 'new_step', label: 'Handling complaints', activity: 'Triage', appliesTo: 'failed', percent: 40, minutes: 20, waitHours: 4, reason: 'Wrongly routed callers complain.' },
-    { kind: 'training', label: 'Training', hoursPerPerson: 3, reason: 'A short course.' },
+    { kind: 'training', label: 'Training', hoursPerPerson: 3, trainees: 9, reason: 'A short course.' },
   ],
 };
 
@@ -56,6 +56,7 @@ describe('turning an answer into a draft', () => {
     expect(draft.technology).toMatchObject({ name: 'AI receptionist', targetStateId: 't', mode: 'automate', adoptionRate: 0.6, successRate: 0.85, monthlyCost: 900 });
     expect(draft.aiFields).toEqual(expect.arrayContaining(['targetStateId', 'mode', 'adoptionRate', 'successRate', 'monthlyCost', 'sideEffects.0', 'sideEffects.1']));
     expect(draft.technology.sideEffects).toHaveLength(2);
+    expect(draft.technology.sideEffects![1]).toMatchObject({ hoursPerPerson: 3, trainees: 9 });
     expect(draft.description).toBe('A bot that answers the phone. AI reasoning: Vendor claims 90% accuracy; I assumed less for a new deployment.');
   });
 

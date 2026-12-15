@@ -113,9 +113,12 @@ export function plan(config: SimulationConfig): Step[] {
   return steps;
 }
 
-export async function startRun(deps: RunDeps, projectId: string, name: string, config: SimulationConfig, aiEstimatedFields: string[] = []): Promise<StoredRun> {
+export async function startRun(deps: RunDeps, projectId: string, name: string, config: SimulationConfig, aiEstimatedFields: string[] = [], expectedImport?: string): Promise<StoredRun> {
   const model = await deps.store.getModel(projectId);
   if (!model) throw new AppError('NOT_FOUND', 'Import history again to enable simulation. The last import was made before it existed.');
+  if (expectedImport !== undefined && model.importJobId !== expectedImport) {
+    throw new AppError('INVALID_INPUT', 'Project history changed while you were reviewing. Reload Plaudit and check the inputs against the latest import.');
+  }
   const target = model.states.find((s) => s.id === config.technology.targetStateId);
   if (!target) throw new AppError('INVALID_INPUT', 'Choose an activity from the latest import for the technology to act on.');
   if (target.category === 'done') throw new AppError('INVALID_INPUT', 'The technology must act on an activity that is not already done.');
@@ -335,6 +338,8 @@ export function summarize(run: StoredRun): SimulationSummary {
     createdAt: run.createdAt,
     completedAt: run.completedAt,
     headline: run.results ? headline(run.results) : null,
+    importJobId: run.importJobId,
+    ...(run.sampleHistory ? { sampleHistory: true } : {}),
   };
 }
 
@@ -347,6 +352,5 @@ export function toView(run: StoredRun): SimulationRunView {
     importJobId: run.importJobId,
     error: run.error,
     results: run.results ? { ...run.results, sensitivity: run.results.sensitivity ?? null } : null,
-    ...(run.sampleHistory ? { sampleHistory: true } : {}),
   };
 }

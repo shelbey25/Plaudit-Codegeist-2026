@@ -59,7 +59,7 @@ export const api = {
   simulations: (projectId: string) => call<SimulationSummary[]>('listSimulations', { projectId }),
   simulation: (projectId: string, runId: string) => call<SimulationRunView>('getSimulation', { projectId, runId }),
   /** origin keeps AI estimates labelled when the inputs came from a draft or an earlier run. */
-  startSimulation: (projectId: string, name: string, config: SimulationConfig, origin: { draftId?: string; fromRunId?: string } = {}) =>
+  startSimulation: (projectId: string, name: string, config: SimulationConfig, origin: { importJobId?: string; draftId?: string; fromRunId?: string } = {}) =>
     call<SimulationRunView>('startSimulation', { projectId, name, config, ...origin }),
   organization: (projectId: string) => call<OrganizationContextResponse>('getOrganizationContext', { projectId }),
   drafts: (projectId: string) => call<TechnologyDraft[]>('listDrafts', { projectId }),

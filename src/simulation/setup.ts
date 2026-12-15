@@ -3,7 +3,6 @@ import { minimumTeam, type WorkflowModel } from './model';
 import { RESPECTED_ENOUGH, type Relation } from '../services/dependencies';
 import { readinessOf } from './readiness';
 
-/** Defaults offered on the form. Every one is labelled as measured or assumed. */
 /**
  * People per role: the shared team divided by each role's share of measured
  * hands-on work, at least one person and at least enough for that work.
@@ -24,32 +23,14 @@ export function rolePeople(model: WorkflowModel): Record<string, number> {
   );
 }
 
-/**
- * Role sizes changed to a new total in proportion, by largest remainder, so a
- * change to the whole team reaches every role. A role may drop to none, and
- * then anyone may do its statuses.
- */
-export function scaleRoles(people: Record<string, number>, total: number): Record<string, number> {
-  const ids = Object.keys(people);
-  const current = ids.reduce((sum, id) => sum + people[id]!, 0);
-  if (ids.length === 0 || current === total) return { ...people };
-  const exact = ids.map((id) => (current > 0 ? (people[id]! * total) / current : total / ids.length));
-  const result = exact.map(Math.floor);
-  let left = total - result.reduce((sum, n) => sum + n, 0);
-  const order = exact.map((x, i) => ({ i, rest: x - Math.floor(x) })).sort((a, b) => b.rest - a.rest || a.i - b.i);
-  for (const { i } of order) {
-    if (left <= 0) break;
-    result[i]! += 1;
-    left -= 1;
-  }
-  return Object.fromEntries(ids.map((id, i) => [id, result[i]!]));
-}
+export { scaleRoles } from '../../shared/roles';
 
 /** Hold cases only where history shows the waiting really happened. */
 export function holdsByDefault(r: Relation): boolean {
   return r.lagHours !== null && r.share > 0 && r.respected !== null && r.respected >= RESPECTED_ENOUGH;
 }
 
+/** Defaults offered on the form. Every one is labelled as measured or assumed. */
 export function toSetup(model: WorkflowModel): SimulationSetup {
   const candidates = model.states.filter((s) => s.category !== 'done' && s.exitChance > 0);
   // The busiest open activity is the most likely place to try a technology.

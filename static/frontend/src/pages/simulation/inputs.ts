@@ -50,13 +50,37 @@ export function describeEffect(effect: SideEffect, stateName: (id: string | null
   switch (effect.kind) {
     case 'slower_work':
       return effect.learningDays > 0
-        ? `Hands-on work at ${stateName(effect.stateId)} takes ${pct(effect.extraShare)} longer at first, falling to ${pct(effect.lastingShare)} over ${effect.learningDays} days`
+        ? `Hands-on work at ${stateName(effect.stateId)} takes ${pct(effect.extraShare)} longer at first, ${effect.extraShare >= effect.lastingShare ? 'falling' : 'rising'} to ${pct(effect.lastingShare)} over ${effect.learningDays} days`
         : `Hands-on work at ${stateName(effect.stateId)} takes ${pct(effect.lastingShare)} longer`;
     case 'new_step': {
       const which = effect.appliesTo === 'all' ? 'cases' : effect.appliesTo === 'handled' ? 'cases it handles' : 'cases where it fails';
       return `After ${stateName(effect.afterStateId)}, ${pct(effect.chance)} of ${which} need ${effect.workMinutes} min of extra work, after waiting ${effect.waitHours} h on average`;
     }
     case 'training':
+      people = effect.trainees ?? people;
       return `${effect.hoursPerPerson} hours per person, ${Math.round(effect.hoursPerPerson * people)} hours for ${people} people, once`;
   }
+}
+
+/** Reserve space for accuracy and a unique suffix even at the 80-character limit. */
+export function simulationName(config: SimulationConfig, taken: readonly string[]): string {
+  const t = config.technology;
+  const accuracy = Math.round(t.successRate * 1000) / 10;
+  const names = new Set(taken.map((name) => name.trim().toLowerCase()));
+  for (let index = 1; ; index++) {
+    const tail = ` · ${accuracy}% accuracy${index > 1 ? ` (${index})` : ''}`;
+    const name = t.name.trim().slice(0, 80 - tail.length).trimEnd() + tail;
+    if (!names.has(name.toLowerCase())) return name;
+  }
+}
+
+export function criteriaText(config: SimulationConfig): string {
+  const c = config.criteria;
+  const items = [
+    c.positiveNetBenefit && 'Positive first-year net benefit',
+    c.medianReduction !== null && `Median resolution time falls by at least ${Math.round(c.medianReduction * 1000) / 10}%`,
+    c.targetComplianceGain !== null && `Share resolved within ${config.operations.resolutionTargetHours} h rises by at least ${Math.round(c.targetComplianceGain * 1000) / 10} percentage points`,
+    c.lessWorkNoMoreRework && 'Fewer hands-on hours without more rework',
+  ].filter(Boolean);
+  return items.length ? items.join(' · ') : 'No criteria selected. A pilot recommendation requires at least one.';
 }

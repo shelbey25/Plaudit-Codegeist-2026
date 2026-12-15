@@ -1,7 +1,6 @@
 # Plaudit Forge manifest.
 #
-# app.id below is a placeholder. `forge register` replaces it with the real ID.
-# Once registered, keep that ID: registering again disconnects stored data.
+# Plaudit is already registered. Keep app.id to preserve existing installations and data.
 modules:
   jira:projectPage:
     - key: plaudit-project-page
@@ -13,7 +12,7 @@ modules:
   rovo:agent:
     - key: plaudit-analyst
       name: Plaudit Analyst
-      description: Explains how work moves through a Jira project, using measurements calculated by Plaudit. Read-only.
+      description: Explains Jira workflows and simulation results. With your confirmation, saves technology and cost drafts in Plaudit. Never changes Jira.
       icon: resource:plaudit-ui;agent.svg
       prompt: resource:agent-resource;prompt.txt
       conversationStarters:
@@ -264,7 +263,7 @@ modules:
           title: Other figures
           type: string
           required: false
-          description: name=value pairs separated by semicolons - lastingPercent, learningDays, waitHours, hoursPerPerson.
+          description: name=value pairs separated by semicolons - lastingPercent, learningDays, waitHours, hoursPerPerson, trainees. Set trainees only for an explicitly stated headcount.
         reason:
           title: Reason
           type: string

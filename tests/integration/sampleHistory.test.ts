@@ -111,6 +111,7 @@ describe('sample history', () => {
     const run = await startSimulation(h.deps, { name: 'Sample run', config: configFor(model, { run: { replications: 10 } }) }, h.ctx);
     expect(run.sampleHistory).toBe(true);
     await h.drainSimulations();
+    expect((await h.store.listRuns('10042'))[0]).toMatchObject({ sampleHistory: true, importJobId: setup.importJobId });
 
     const summary = (await runAction('summary', h.deps, inProject)) as Any;
     expect(summary.historySource).toBe(SAMPLE_NOTE);

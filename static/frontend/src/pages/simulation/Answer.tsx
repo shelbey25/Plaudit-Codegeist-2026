@@ -15,17 +15,20 @@ export function why(r: SimulationResults): string {
   const net = r.financial.annualNetBenefit;
   const success = r.probabilityOfSuccess;
   const error = r.validation.holdout?.measures[0]?.error ?? r.validation.medianError;
+  if (success == null && r.recommendation.verdict === 'gather_evidence') {
+    return 'Choose a success criterion before deciding whether to pilot. You can still compare cost and resolution time below.';
+  }
   switch (r.recommendation.verdict) {
     case 'proceed_to_pilot':
-      return `It pays for itself in the first year, about ${formatMoney(net.mean)}, and meets your success criteria in ${formatPercent(success ?? 0)} of runs. A pilot can now test it on real work.`;
+      return `The model estimates ${formatMoney(net.mean)} in first-year net benefit. It meets your success criteria in ${formatPercent(success ?? 0)} of runs. Test those assumptions on real work.`;
     case 'revise_technology':
-      return r.financial.probabilityPositive <= 0.05
-        ? `It costs more than it saves in ${r.financial.probabilityPositive === 0 ? 'every run' : `${formatPercent(1 - r.financial.probabilityPositive)} of runs`}: about ${formatMoney(Math.abs(net.mean))} a year. Change what it does or what it costs before piloting it.`
+      return net.mean < 0 && r.financial.probabilityPositive <= 0.05
+        ? `It costs more than it saves in ${r.financial.probabilityPositive === 0 ? 'every run' : `${formatPercent(1 - r.financial.probabilityPositive)} of runs`}. The average first-year loss is about ${formatMoney(Math.abs(net.mean))}. Review the scope or price before piloting it.`
         : `It meets your success criteria in only ${formatPercent(success ?? 0)} of runs. Change what it does or what it costs before piloting it.`;
     case 'gather_evidence':
       return error === null || error === undefined || Math.abs(error) > 0.35
         ? 'The simulated baseline does not match history closely enough to decide on. Import a longer period, or check hands-on minutes and team size.'
-        : `The evidence is mixed: it meets your success criteria in ${formatPercent(success ?? 0)} of runs. Firm up the inputs that matter most, shown under What the result depends on.`;
+        : `The evidence is mixed. It meets your success criteria in ${formatPercent(success ?? 0)} of runs. Firm up the inputs that matter most, shown under What the result depends on.`;
   }
 }
 
@@ -36,13 +39,13 @@ export function whatWouldChange(run: SimulationRunView): string[] {
   const realization = r.financial.breakEvenRealization;
   const counted = run.config.operations.savingsRealization;
   if (realization !== null && realization <= 1 && counted < realization) {
-    out.push(`It pays back within a year if at least ${formatPercent(realization)} of the freed time becomes savings, for example by not hiring. You counted ${formatPercent(counted)}.`);
+    out.push(`First-year break-even requires about ${formatPercent(realization)} of released time to reduce spending. You counted ${formatPercent(counted)}.`);
   }
   const point = (key: string) => r.sensitivity?.parameters.find((p) => p.key === key)?.breakEven ?? null;
   const cost = point('costMultiplier');
-  if (cost && cost.direction === 'below' && cost.value < 1) out.push(`It pays only if it costs less than ${formatPercent(cost.value)} of the price you entered.`);
+  if (cost && cost.direction === 'below' && cost.value < 1) out.push(`Estimated break-even is about ${formatPercent(cost.value)} of the price you entered. Check what the vendor can offer.`);
   const accuracy = point('successRate');
-  if (accuracy && accuracy.direction === 'above') out.push(`It needs to be right at least ${formatPercent(accuracy.value)} of the time. Make that the pilot's measure of success.`);
+  if (accuracy && accuracy.direction === 'above') out.unshift(`Estimated break-even accuracy is about ${formatPercent(accuracy.value)}. Check that threshold against reviewed pilot cases.`);
   return out.slice(0, 2);
 }
 
@@ -69,6 +72,9 @@ export function Answer({ run }: { run: SimulationRunView }) {
   const change = (after - before) / before;
   const net = r.financial.annualNetBenefit;
   const freed = r.financial.releasedHoursPerMonth.mean;
+  const hours = Math.round(Math.abs(freed));
+  const yearCost = run.config.technology.implementationCost + (r.financial.trainingCost ?? 0) + 12 * r.financial.techCostPerMonth.mean;
+  const savings = net.mean + yearCost;
   const spread = net.ci95 ? (net.ci95[1] - net.ci95[0]) / 2 : (net.p95 - net.p5) / 2;
   // An interval of a few dollars says only that the runs agree, not that the decision is certain: say so instead.
   const fixed = spread <= Math.max(0.001 * Math.abs(net.mean), 10);
@@ -88,7 +94,11 @@ export function Answer({ run }: { run: SimulationRunView }) {
           {verdict.title}
         </h2>
       </div>
-      <p className="answer-why">{why(r)}</p>
+      <p className="answer-why">
+        {noSavings && yearCost > 0 && r.recommendation.verdict === 'revise_technology' && freed > 0
+          ? 'The team gets time back. With no cash savings assumed, setup and usage still cost money. Check whether the time saved would reduce overtime or hiring.'
+          : why(r)}
+      </p>
       <dl className="answer-facts">
         <div>
           <dt>Time to resolve</dt>
@@ -102,8 +112,8 @@ export function Answer({ run }: { run: SimulationRunView }) {
         <div>
           <dt>Hands-on time</dt>
           <dd>
-            <strong>{freed >= 0.5 ? `${Math.round(freed)} hours a month freed` : 'No time freed'}</strong>
-            {role && role.handsOnHoursPerMonth.change.mean < -0.5 && <span className="muted"> mostly for {role.label === 'Shared' ? 'people who work across groups' : `${role.label} (${role.states.slice(0, 2).join(', ')})`}</span>}
+            <strong>{hours ? `${hours} ${hours === 1 ? 'hour' : 'hours'} a month ${freed > 0 ? 'freed' : 'added'}` : 'No time freed'}</strong>
+            {freed >= 0.5 && role && role.handsOnHoursPerMonth.change.mean < -0.5 && <span className="muted"> mostly for {role.label === 'Shared' ? 'people who work across groups' : `${role.label} (${role.states.slice(0, 2).join(', ')})`}</span>}
           </dd>
         </div>
         <div>
@@ -130,7 +140,13 @@ export function Answer({ run }: { run: SimulationRunView }) {
           </div>
         )}
       </dl>
-      <p className="answer-trust">{trust(r)}</p>
+      <p className="answer-economics">
+        <strong>First-year estimate</strong>{' '}
+        About {formatMoney(Math.abs(savings))} in {savings < -0.005 ? 'extra labor costs' : 'labor savings'}, counting {formatPercent(run.config.operations.savingsRealization)} of the change in hours.
+        {' '}Setup, training and fees total about {formatMoney(yearCost)}.
+        {r.financial.paybackMonths != null && ` Estimated payback in ${Math.round(r.financial.paybackMonths * 10) / 10} months.`}
+      </p>
+      <p className="answer-trust">{trust(r)} {run.sampleHistory && 'Based on sample history. '}Results depend on the assumptions you entered.</p>
       {changes.length > 0 && (
         <div className="answer-change">
           <h3 className="section-title">What would change the answer</h3>

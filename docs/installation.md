@@ -22,12 +22,9 @@ nvm install 24 && nvm use 24
 npm install -g @forge/cli
 forge login                     # your Atlassian email, then the scoped token
 npm run install:all
-forge register plaudit          # once only: writes the real app ID into manifest.yml
 ```
 
-Commit the changed `manifest.yml`. Do not run `forge register` again: a new ID disconnects stored data.
-
-**Already done:** Plaudit is registered (the ID is in `manifest.yml`) in the Developer Space "Plaudit". Skip `forge register`.
+Plaudit is already registered in the Developer Space “Plaudit”. **Keep the existing app ID in manifest.yml.** Registering again disconnects stored data.
 
 ## Deploy and install
 
@@ -38,7 +35,7 @@ forge deploy
 forge install --demo-site       # or: forge install, choose Jira, enter your site URL
 ```
 
-Build before every deploy. The manifest serves `static/frontend/build`.
+Build before every deploy. The manifest serves `static/frontend/build`. Use the [submission checklist](codegeist-demo.md#before-submission) for production deployment and judge access.
 
 ## Use it
 

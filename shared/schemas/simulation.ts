@@ -6,7 +6,7 @@ import { z } from 'zod';
 import type { DistributionSummary, SimulationReadiness } from './api';
 import type { StateCategory } from './workflow';
 
-export const SIMULATION_MODEL_VERSION = 1 as const;
+export const SIMULATION_MODEL_VERSION = 2 as const;
 
 export const technologyCategories = [
   'ai_support_agent',
@@ -69,6 +69,8 @@ export const sideEffectSchema = z.discriminatedUnion('kind', [
     label: effectLabel,
     reason: effectReason,
     hoursPerPerson: z.number().min(0).max(500),
+    /** Can differ from the people concurrently staffing a shift. Older runs use peopleAvailable. */
+    trainees: z.number().int().min(1).max(10000).optional(),
   }),
 ]);
 export type SideEffect = z.infer<typeof sideEffectSchema>;
@@ -345,6 +347,8 @@ export interface FinancialResult {
   /** One-off training, counted in the first year with implementation. Absent in older runs. */
   trainingHours?: number;
   trainingCost?: number;
+  /** Mean monthly net before setup and training, allowing for temporary learning. */
+  learning?: { monthOne: number; monthTwelve: number; afterLearning: number; firstYearAdjustment: number };
 }
 
 /** What one new time cost added, in the technology scenario. */
@@ -442,6 +446,9 @@ export interface SimulationSummary {
   createdAt: string;
   completedAt: string | null;
   headline: string | null;
+  /** Saved with new list entries so a sample estimate stays labelled after real data replaces it. */
+  sampleHistory?: boolean;
+  importJobId?: string;
 }
 
 export interface SimulationRunView extends SimulationSummary {
@@ -452,8 +459,6 @@ export interface SimulationRunView extends SimulationSummary {
   importJobId: string;
   error: string | null;
   results: SimulationResults | null;
-  /** Run on sample history Plaudit generated, not the project's Jira history. */
-  sampleHistory?: boolean;
 }
 
 /** A technology profile drafted by AI, waiting for a person to check it. */

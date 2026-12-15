@@ -29,11 +29,16 @@ export function simulationView(run: StoredRun, results: SimulationResults) {
     medianResolutionTime: `${hours(b.medianResolutionHours.mean)} without, ${hours(t.medianResolutionHours.mean)} with the technology`,
     resolvedWithinTarget: `${share(b.targetCompliance.mean)} without, ${share(t.targetCompliance.mean)} with`,
     handsOnHoursPerMonth: `${Math.round(b.humanHoursPerMonth.mean)} without, ${Math.round(t.humanHoursPerMonth.mean)} with`,
+    ...(f.learning ? { learning: `Net before setup and training is ${usd(f.learning.monthOne)} in month one and ${usd(f.learning.monthTwelve)} in month twelve. The projection keeps workload constant and applies each learning period once.` } : {}),
+    staffing: `${run.config.operations.peopleAvailable} people available concurrently. Team utilization is simulated. It does not measure anyone’s productivity.`,
+    ...(f.trainingHours ? { training: `${f.trainingHours} training hours, charged once` } : {}),
     annualNetBenefit: `${usd(f.annualNetBenefit.mean)} on average, ${usd(f.annualNetBenefit.p5)} to ${usd(f.annualNetBenefit.p95)} in 90% of runs`,
     breakEven:
       f.breakEvenRealization === null
         ? 'Never: it releases no human time'
-        : `${share(f.breakEvenRealization)} of released time must become savings to pay back within a year`,
+        : f.breakEvenRealization > 1
+          ? 'Even counting all released time as savings would not cover first-year costs'
+          : `${share(f.breakEvenRealization)} of released time must become savings to pay back within a year`,
     meetsSuccessCriteria: results.probabilityOfSuccess === null ? 'No criteria were chosen' : `${share(results.probabilityOfSuccess)} of runs, for: ${results.criteriaUsed.join('; ')}`,
     baselineMatchesHistory:
       results.validation.medianError === null

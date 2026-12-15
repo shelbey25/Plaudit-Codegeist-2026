@@ -11,7 +11,7 @@ function results(over: Partial<SimulationResults> = {}, financial: Partial<Simul
   return {
     baseline: { medianResolutionHours: s(13.8) },
     technology: { medianResolutionHours: s(11.7) },
-    financial: { annualNetBenefit: s(-13_346, -14_000, -12_700, [-13_458, -13_233]), releasedHoursPerMonth: s(15.6), probabilityPositive: 0, breakEvenRealization: null, ...financial },
+    financial: { annualNetBenefit: s(-13_346, -14_000, -12_700, [-13_458, -13_233]), releasedHoursPerMonth: s(15.6), techCostPerMonth: s(900), probabilityPositive: 0, breakEvenRealization: null, ...financial },
     probabilityOfSuccess: 0,
     validation: { medianError: -0.03, holdout: { measures: [{ error: 0.19 }] } },
     recommendation: { verdict: 'revise_technology', reasons: ['First reason.', 'Second reason.'] },
@@ -19,18 +19,18 @@ function results(over: Partial<SimulationResults> = {}, financial: Partial<Simul
     ...over,
   } as unknown as SimulationResults;
 }
-const run = (r: SimulationResults, savingsRealization = 0.5) => ({ results: r, config: { operations: { savingsRealization } } }) as unknown as SimulationRunView;
+const run = (r: SimulationResults, savingsRealization = 0.5) => ({ results: r, config: { technology: { implementationCost: 8000 }, operations: { savingsRealization } } }) as unknown as SimulationRunView;
 
 describe('why', () => {
   it('says plainly why, in the terms of each verdict', () => {
-    expect(why(results())).toBe('It costs more than it saves in every run: about $13,346 a year. Change what it does or what it costs before piloting it.');
+    expect(why(results())).toBe('It costs more than it saves in every run. The average first-year loss is about $13,346. Review the scope or price before piloting it.');
     expect(why(results({}, { probabilityPositive: 0.03 }))).toMatch(/^It costs more than it saves in 97% of runs/);
     expect(why(results({ probabilityOfSuccess: 0.4 }, { probabilityPositive: 0.6 }))).toMatch(/^It meets your success criteria in only 40% of runs/);
     const pilot = results({ probabilityOfSuccess: 1, recommendation: { verdict: 'proceed_to_pilot', reasons: [] } }, { annualNetBenefit: s(2243), probabilityPositive: 1 });
-    expect(why(pilot)).toBe('It pays for itself in the first year, about $2,243, and meets your success criteria in 100% of runs. A pilot can now test it on real work.');
+    expect(why(pilot)).toBe('The model estimates $2,243 in first-year net benefit. It meets your success criteria in 100% of runs. Test those assumptions on real work.');
     const unsure = { recommendation: { verdict: 'gather_evidence' as const, reasons: [] } };
     expect(why(results({ ...unsure, validation: { medianError: 0.5, holdout: null } as never }))).toMatch(/does not match history closely enough/);
-    expect(why(results({ ...unsure, probabilityOfSuccess: 0.5 }))).toMatch(/^The evidence is mixed: it meets your success criteria in 50% of runs/);
+    expect(why(results({ ...unsure, probabilityOfSuccess: 0.5 }))).toMatch(/^The evidence is mixed. It meets your success criteria in 50% of runs/);
   });
 });
 
@@ -38,11 +38,11 @@ describe('what would change the answer', () => {
   it('names the savings share, the price, and the accuracy it needs, at most two', () => {
     const all = results({ sensitivity: { replicationsPerPoint: 20, parameters: [point('costMultiplier', 0.3, 'below'), point('successRate', 0.76, 'above')] } as never }, { breakEvenRealization: 0.8 });
     expect(whatWouldChange(run(all))).toEqual([
-      'It pays back within a year if at least 80% of the freed time becomes savings, for example by not hiring. You counted 50%.',
-      'It pays only if it costs less than 30% of the price you entered.',
+      'Estimated break-even accuracy is about 76%. Check that threshold against reviewed pilot cases.',
+      'First-year break-even requires about 80% of released time to reduce spending. You counted 50%.',
     ]);
     const accuracy = results({ sensitivity: { replicationsPerPoint: 20, parameters: [point('successRate', 0.76, 'above')] } as never });
-    expect(whatWouldChange(run(accuracy))).toEqual(["It needs to be right at least 76% of the time. Make that the pilot's measure of success."]);
+    expect(whatWouldChange(run(accuracy))).toEqual(["Estimated break-even accuracy is about 76%. Check that threshold against reviewed pilot cases."]);
   });
 
   it('leaves out what would not change it', () => {

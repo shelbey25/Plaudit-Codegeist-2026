@@ -166,8 +166,8 @@ Depends on: M6. Freeze December 18.
 |---|---|---|
 | 8.1 | Production deploy, sharing enabled, install on a clean second site | [~] production 2.0.0 deployed 2026-11-27 and installed on plaudit.atlassian.net; sharing link for judges still to generate in the developer console |
 | 8.2 | Security review: authorization, isolation, prompt injection | [ ] |
-| 8.3 | Performance at 5,000 issues | [ ] |
-| 8.4 | Judge instructions, description, YouTube video under 5 minutes | [ ] |
+| 8.3 | Performance at 5,000 issues | [~] Local synthetic import and 100 paired runs pass via `npm run verify:demo`. Live Forge timing remains open. |
+| 8.4 | Judge instructions, description, YouTube video under 5 minutes | [~] [walkthrough, description and recording plan](docs/codegeist-demo.md) prepared. Production link, recording and YouTube upload pending. |
 | 8.5 | Devpost submission by December 21, one day early | [ ] |
 
 ## P2 stretch (do not start before all P0 items work)

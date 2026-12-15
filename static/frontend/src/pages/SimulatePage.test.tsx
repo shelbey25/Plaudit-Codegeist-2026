@@ -126,10 +126,12 @@ describe('Simulate tab', () => {
   });
 
   it('says when a simulation ran on sample history', async () => {
-    respond({ getSimulationSetup: setup, listSimulations: [{ ...run('completed'), config: undefined }], getSimulation: run('completed', { sampleHistory: true, results }) });
+    respond({ getSimulationSetup: setup, listSimulations: [{ ...run('completed'), config: undefined, sampleHistory: true }], getSimulation: run('completed', { sampleHistory: true, results }) });
     draw();
     await userEvent.click(await screen.findByRole('button', { name: 'Triage pilot' }));
     expect(await screen.findByText('Run on sample history')).toBeTruthy();
+    await open('All simulations');
+    expect(await screen.findByText('Sample history ·')).toBeTruthy();
   });
 
   it('fills the form with labelled defaults and runs exactly what was reviewed', async () => {
@@ -178,7 +180,7 @@ describe('Simulate tab', () => {
     expect(screen.getByRole('heading', { name: 'Fine-tune (optional)' })).toBeTruthy();
     const closed = ['How it performs', 'New time it adds', 'Team and workload', 'More about costs', 'Success, and how it runs'];
     for (const name of closed) expect(screen.getByRole('button', { name }).getAttribute('aria-expanded')).toBe('false');
-    expect(screen.getByText(/^2 people, around the clock, about \d+ hours of hands-on work a day, assumed/)).toBeTruthy();
+    expect(screen.getByText(/^2 people at once \(9 in history\), around the clock, about \d+ hours of hands-on work a day, assumed/)).toBeTruthy();
     const picks = screen.getByRole('group', { name: 'Released time that becomes savings' });
     expect(within(picks).getAllByRole('button').map((b) => b.textContent)).toEqual(['None', 'Half', 'All', 'Custom']);
     expect(within(picks).getByRole('button', { name: 'None' }).getAttribute('aria-pressed')).toBe('true');
@@ -254,13 +256,13 @@ describe('Simulate tab', () => {
     // Restated inputs and a money figure that ignores the savings counted are not shown at all.
     expect(within(table).queryByText('Technology failures')).toBeNull();
     expect(within(table).queryByText('Operating cost a month')).toBeNull();
-    expect(screen.getByText(/at least 80% of the freed time becomes savings, for example by not hiring\. You counted 0%/)).toBeTruthy();
+    expect(screen.getByText(/break-even requires about 80% of released time to reduce spending\. You counted 0%/)).toBeTruthy();
     expect(screen.getByText('simulated')).toBeTruthy();
     await back();
     await open('Money, per month');
     // The answer, then the same next step the answer gives.
     expect(screen.getByText(/^It costs \$[\d,]+ a month more than it saves, because no freed time is counted as savings\.$/)).toBeTruthy();
-    expect(screen.getAllByText(/at least 80% of the freed time becomes savings/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/break-even requires about 80% of released time to reduce spending/).length).toBeGreaterThan(0);
     expect(screen.getByText('Does not pay back')).toBeTruthy();
     // With no savings counted, the return is -100% by construction.
     expect(screen.queryByText('First-year return')).toBeNull();
@@ -271,7 +273,7 @@ describe('Simulate tab', () => {
     draw();
     await userEvent.click(await screen.findByRole('button', { name: 'Triage pilot' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Change inputs and run again' }));
-    expect((screen.getByLabelText('Simulation name') as HTMLInputElement).value).toBe('Triage pilot (changed)');
+    expect((screen.getByLabelText('Simulation name') as HTMLInputElement).value).toBe(`${setup.defaults.technology.name} · 80% accuracy`);
   });
 
   it('explains a failed run', async () => {
@@ -368,8 +370,8 @@ describe('checks on a result', () => {
     await open('What the result depends on');
     const card = screen.getByRole('region', { name: 'What the result depends on' });
     expect(within(card).queryByText(/counts as \$0 of savings/)).toBeNull();
-    expect(within(card).getByText('It pays off in the first year only when cases it gets right is above 65%, with everything else as entered.')).toBeTruthy();
-    expect(within(card).getByText('Make "right at least 65% of the time" the pilot\'s success measure.')).toBeTruthy();
+    expect(within(card).getByText('The model estimates a positive first year with accuracy above 65%, holding other inputs fixed.')).toBeTruthy();
+    expect(within(card).getByText('Review independent cases and compare the accuracy interval with the estimated 65% break-even point.')).toBeTruthy();
     expect(within(card).getAllByText(/above 65%/).length).toBeGreaterThan(0);
     expect(within(card).getByText(/no positive first year at any value tried/)).toBeTruthy();
     expect(within(card).getByRole('heading', { name: 'Annual net benefit by cases it gets right' })).toBeTruthy();
@@ -482,6 +484,7 @@ describe('comparing simulations', () => {
     // Only what differs, until asked for the rest.
     expect(within(inputs).queryByText('Technology')).toBeNull();
     expect(screen.getByText('1 input differs.')).toBeTruthy();
+    expect(screen.getByText('The only input change was coverage, from 60% to 90%.')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Show all inputs' }));
     expect(within(within(screen.getByRole('table', { name: 'Inputs of Cautious and Bold' })).getByText('Technology').closest('tr')!).getByText('Same')).toBeTruthy();
     const outcomes = screen.getByRole('table', { name: 'Outcomes of Cautious and Bold' });
@@ -508,7 +511,7 @@ describe('sensitivity with no savings counted', () => {
     await open('What the result depends on');
     const card = screen.getByRole('region', { name: 'What the result depends on' });
     expect(within(card).getByText(/^Cases it gets right matters most to resolution time\./)).toBeTruthy();
-    expect(within(card).getByText('Count some freed time as savings, under What it costs, to see where it breaks even.')).toBeTruthy();
+    expect(within(card).getByText('Count savings only if the team can verify avoided hiring or overtime.')).toBeTruthy();
     // Each input says how time moves, never that money cannot turn positive.
     // Beside the input, and again under its chart.
     expect(within(card).getAllByText('Median resolution goes from 18 h to 16 h as it goes from 50% to 100%.')).toHaveLength(2);
@@ -589,7 +592,7 @@ describe('new time it adds', () => {
     respond({ getSimulationSetup: setup, listSimulations: [run('completed')], getSimulation: run('completed', { results: withEffects }) });
     draw();
     await userEvent.click(await screen.findByRole('button', { name: 'Triage pilot' }));
-    expect(await screen.findByText(/Complaints, Onboarding course: about 12.4 hands-on hours a month/)).toBeTruthy();
+    expect(await screen.findByText(/8 hours of training once, plus 12.4 extra hands-on hours a month/)).toBeTruthy();
     await open('New time it adds');
     const table = screen.getByRole('table', { name: 'New time it adds' });
     expect(within(within(table).getByText('Complaints').closest('tr')!).getByText('12.4 (10 to 15)')).toBeTruthy();
@@ -676,6 +679,23 @@ describe('roles and work that waits', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Run simulation' }));
     const [sent] = calls('startSimulation') as { config: SimulationConfig }[];
     expect(sent!.config.operations).toMatchObject({ peopleAvailable: 5, roles: { enabled: true, people: { 'role-1': 4, 'role-2': 1 } }, dependencies: { blocked: true, children: false } });
+  });
+
+  it('scales a split team only after explicitly adopting the linked roster', async () => {
+    respond({ getSimulationSetup: withRoles, listSimulations: [], getOrganizationContext: organization, startSimulation: run('queued'), getSimulation: run('running') });
+    draw();
+    await open('Start from a blank form');
+    await open('Team and workload');
+    await open('Check the team size in Atlassian');
+    await screen.findByText(/8 linked members/);
+    expect(screen.getByText('3, split into roles below')).toBeTruthy();
+    await open('Use 8');
+    expect(screen.getByText(/role split remains an assumption/)).toBeTruthy();
+    await open('Review inputs');
+    await open('Run simulation');
+    expect(calls('startSimulation')[0]).toMatchObject({
+      config: { operations: { peopleAvailable: 8, peopleFrom: 'teams', roles: { enabled: true, people: { 'role-1': 5, 'role-2': 3 } } } },
+    });
   });
 
   it('goes back to one shared team when roles are switched off', async () => {
@@ -793,7 +813,7 @@ describe('how sure the results are, and what else they touch', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Triage pilot' }));
     const list = await screen.findByRole('list', { name: 'The detail behind it' });
     expect(within(list).getAllByRole('button').map((b) => b.querySelector('.detail-row-title')!.textContent)).toEqual([
-      'What else it touches', 'How sure these results are', 'Baseline and with technology', 'Money, per month', 'Does the baseline match history?', 'Success criteria', 'Assumptions',
+      'Decision brief', 'What else it touches', 'How sure these results are', 'Baseline and with technology', 'Money, per month', 'Does the baseline match history?', 'Success criteria', 'Assumptions',
     ]);
     // Nothing behind a row is on the page until it is opened.
     expect(screen.queryByRole('table', { name: 'Roles' })).toBeNull();
@@ -911,5 +931,119 @@ describe('waiting, in words', () => {
     await waitFor(() => expect(screen.queryByText('Loading saved simulations')).toBeNull());
     expect(screen.queryByRole('region', { name: 'Your simulations' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Start from a blank form' })).toBeTruthy();
+  });
+});
+
+describe('decision examples and pilot evidence', () => {
+  const sample = { ...setup, sample: true, states: setup.states.map((s) => s.id === '1' ? { ...s, name: 'Triage' } : s) };
+
+  it('reviews sample inputs, names repeats, and sends only the edited proposal to the queue', async () => {
+    const earlier = run('completed', { name: 'AI drafting assistant · 85% accuracy' });
+    respond({ getSimulationSetup: sample, listSimulations: [earlier], startSimulation: run('queued'), getSimulation: run('running') });
+    draw();
+    await userEvent.click(await screen.findByRole('button', { name: /85% accuracy.*400/ }));
+    expect(screen.getByText('AI drafting assistant · 85% accuracy (2)')).toBeTruthy();
+    expect(screen.getByText('Positive first-year net benefit')).toBeTruthy();
+    expect(screen.getByText(/50% of released time, assuming avoided hiring/)).toBeTruthy();
+    expect(calls('startSimulation')).toHaveLength(0);
+    await open('Change inputs');
+    const accuracy = screen.getByLabelText('Cases it gets right');
+    await userEvent.clear(accuracy);
+    await userEvent.type(accuracy, '78');
+    await open('Review inputs');
+    await open('Run simulation');
+    expect(calls('startSimulation')[0]).toMatchObject({
+      importJobId: 'job-1', name: 'AI drafting assistant · 78% accuracy',
+      config: { technology: { targetStateId: '3', successRate: 0.78 }, operations: { savingsRealization: 0.5 }, run: { replications: 100 } },
+    });
+  });
+
+  it('blocks invalid percentages and an out-of-range custom depth before queuing', async () => {
+    respond({ getSimulationSetup: sample, listSimulations: [] });
+    draw();
+    await userEvent.click(await screen.findByRole('button', { name: /85% accuracy.*400/ }));
+    await open('Change inputs');
+    const accuracy = screen.getByLabelText('Cases it gets right');
+    await userEvent.clear(accuracy);
+    await userEvent.type(accuracy, '110');
+    expect(screen.getByText(/Choose between 0% and 100% for Cases it gets right/)).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Review inputs' }) as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.clear(accuracy);
+    await userEvent.type(accuracy, '90');
+    await open('Review inputs');
+    await open('Custom');
+    await userEvent.clear(screen.getByLabelText('Number of runs'));
+    expect(screen.getByText(/Choose between 10 and 500 runs/)).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Run simulation' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(calls('startSimulation')).toHaveLength(0);
+  });
+
+  it('keeps a sample warning and AI provenance in a local brief with manual copy fallback', async () => {
+    const saved = run('completed', { results, sampleHistory: true, aiEstimatedFields: ['successRate'] });
+    respond({ getSimulationSetup: sample, listSimulations: [saved], getSimulation: saved });
+    draw();
+    await open('Triage pilot');
+    await open('Decision brief');
+    const field = screen.getByLabelText('Decision brief text') as HTMLTextAreaElement;
+    expect(field.value).toMatch(/^SAMPLE HISTORY/);
+    expect(field.value).toContain('Verify 1 unchanged AI estimate');
+    expect(field.value).toContain('-$21,240');
+    expect(field.value).toContain('0% of released time counts as savings');
+    const before = invoke.mock.calls.length;
+    const user = userEvent.setup();
+    const mock = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('unavailable'));
+    try {
+      const copy = screen.getByRole('button', { name: 'Copy brief' });
+      await user.click(copy);
+      expect(mock).toHaveBeenCalledWith(field.value);
+      expect(await screen.findByText('Brief copied.')).toBeTruthy();
+      await user.click(copy);
+      expect(await screen.findByText(/brief is selected/)).toBeTruthy();
+      expect(field.selectionEnd - field.selectionStart).toBe(field.value.length);
+      expect(invoke.mock.calls).toHaveLength(before);
+    } finally {
+      mock.mockRestore();
+    }
+  });
+
+  it('keeps sample offers off real projects with matching status names', async () => {
+    respond({ getSimulationSetup: { ...sample, sample: false }, listSimulations: [] });
+    draw();
+    await screen.findByRole('button', { name: 'Start from a blank form' });
+    expect(screen.queryByText('Which tool earns a pilot?')).toBeNull();
+  });
+
+  it('offers a direct comparison and flags a different import before interpreting the change', async () => {
+    const current = run('completed', { results });
+    const prior = run('completed', { id: 'prior', name: 'Old proposal', importJobId: 'old', results });
+    respond({ getSimulationSetup: setup, listSimulations: [current, prior], getSimulation: (p: Record<string, unknown>) => p.runId === 'prior' ? prior : current });
+    draw();
+    await open('Old proposal');
+    await screen.findByText('Earlier project history');
+    expect(screen.queryByRole('button', { name: 'Change inputs and run again' })).toBeNull();
+    await open('Compare runs');
+    expect(await screen.findByText('Different history or model versions')).toBeTruthy();
+    expect(screen.getByRole('table', { name: 'Outcomes of Triage pilot and Old proposal' })).toBeTruthy();
+  });
+
+  it('checks independent reviewed counts against break-even locally and clears them on leaving', async () => {
+    const config = run('completed').config;
+    const current = run('completed', { results: { ...results!, sensitivity }, config: { ...config, operations: { ...config.operations, savingsRealization: 0.5 } } });
+    respond({ getSimulationSetup: setup, listSimulations: [current], getSimulation: current });
+    draw();
+    await open('Triage pilot');
+    await open('Check pilot accuracy');
+    const before = invoke.mock.calls.length;
+    await userEvent.type(screen.getByLabelText('Cases reviewed'), '100');
+    const correct = screen.getByLabelText('Correct on first attempt');
+    for (const [value, expected] of [['90', /Accuracy clears/], ['65', /interval includes/], ['30', /Accuracy falls short/], ['101', /Enter whole counts/]] as const) {
+      await userEvent.clear(correct);
+      await userEvent.type(correct, value);
+      expect(screen.getByText(expected)).toBeTruthy();
+    }
+    expect(invoke.mock.calls).toHaveLength(before);
+    await back();
+    await open('Check pilot accuracy');
+    expect((screen.getByLabelText('Cases reviewed') as HTMLInputElement).value).toBe('');
   });
 });

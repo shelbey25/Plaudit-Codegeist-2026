@@ -9,7 +9,7 @@ import { CardSkeleton, LoadingRegion, useDelayed } from '../../components/Loadin
 import { DataTable } from '../../components/DataTable';
 import { api, type ApiRequestError } from '../../services/api';
 import { formatDateTime, formatHours, formatMoney, formatPercent } from '../../utils/format';
-import { describeEffect, describeSchedule, scheduleOf } from './inputs';
+import { criteriaText, describeEffect, describeSchedule, scheduleOf } from './inputs';
 import { roleLabels } from '../../../../../shared/roles';
 
 const VERDICT = { proceed_to_pilot: 'Proceed to a controlled pilot', revise_technology: 'Revise the technology', gather_evidence: 'Gather more evidence' } as const;
@@ -49,14 +49,16 @@ export function compareRows(a: SimulationRunView, b: SimulationRunView, setup: S
   const medianChange = (r: SimulationRunView) => res(r).technology.medianResolutionHours.mean / res(r).baseline.medianResolutionHours.mean - 1;
   const holdoutError = (r: SimulationRunView) => res(r).validation.holdout?.measures.find((m) => m.unit === 'hours')?.error ?? null;
   const hands = (r: SimulationRunView) =>
+    r.importJobId !== setup?.importJobId ? r.results?.assumptions.find((item) => item.label === 'Hands-on human time per visit')?.value ?? 'Earlier import' :
     (setup?.states ?? [])
       .filter((s) => s.category !== 'done')
       .map((s) => `${s.name} ${o(r).workMinutes[s.id] ?? 0}`)
       .join(', ') || 'Unknown';
 
   return [
+    input('History', (r) => (r.sampleHistory ? 'Sample history' : 'Jira history')),
     input('Technology', (r) => t(r).name),
-    input('Acts on', (r) => state(t(r).targetStateId)),
+    input('Acts on', (r) => r.importJobId === setup?.importJobId ? state(t(r).targetStateId) : r.results?.assumptions.find((item) => item.label === 'Technology')?.value ?? 'Earlier import'),
     input('How it helps', (r) => MODE[t(r).mode]),
     input('Cases it handles', (r) => pct(t(r).adoptionRate)),
     input('Cases it gets right', (r) => pct(t(r).successRate)),
@@ -67,7 +69,7 @@ export function compareRows(a: SimulationRunView, b: SimulationRunView, setup: S
     input('Extra time when it fails', (r) => `${t(r).recoveryMinutes} min`),
     input('Technology costs', (r) => `${formatMoney(t(r).implementationCost)} once, ${formatMoney(t(r).monthlyCost)} a month, ${formatMoney(t(r).costPerCase)} a case`),
     input('People', (r) => String(o(r).peopleAvailable)),
-    input('Roles', (r) => (o(r).roles?.enabled ? Object.entries(o(r).roles!.people).map(([id, n]) => `${roleName[id] ?? id.replace('role-', 'Role ')} ${n}`).join(', ') : 'One shared team')),
+    input('Roles', (r) => (o(r).roles?.enabled ? Object.entries(o(r).roles!.people).map(([id, n]) => `${(r.importJobId === setup?.importJobId ? roleName[id] : undefined) ?? id.replace('role-', 'Role ')} ${n}`).join(', ') : 'One shared team')),
     input('Work that waits', (r) => {
       const d = o(r).dependencies;
       if (!d) return 'Not held';
@@ -79,8 +81,11 @@ export function compareRows(a: SimulationRunView, b: SimulationRunView, setup: S
     input('Resolution target', (r) => `${o(r).resolutionTargetHours} hours`),
     input('Cost of an hour of work', (r) => formatMoney(o(r).hourlyCost)),
     input('Released time that becomes savings', (r) => pct(o(r).savingsRealization)),
-    input('New time it adds', (r) => (t(r).sideEffects ?? []).map((e) => `${e.label}: ${describeEffect(e, (id) => (id === null ? 'every activity' : `"${state(id)}"`), o(r).peopleAvailable)}`).join('; ') || 'None'),
+    input('New time it adds', (r) => r.importJobId !== setup?.importJobId
+      ? r.results?.assumptions.filter((item) => item.label.startsWith('New time: ')).map((item) => `${item.label.slice(10)}: ${item.value}`).join('; ') || 'None'
+      : (t(r).sideEffects ?? []).map((e) => `${e.label}: ${describeEffect(e, (id) => (id === null ? 'every activity' : `"${state(id)}"`), o(r).peopleAvailable)}`).join('; ') || 'None'),
     input('AI estimates left unchanged', (r) => String((r.aiEstimatedFields ?? []).length)),
+    input('Success criteria', (r) => criteriaText(r.config)),
     input('Run settings', (r) => `${r.config.run.days} days, ${r.config.run.replications} runs, seed ${r.config.run.seed}`),
     outcome('Recommendation', (r) => VERDICT[res(r).recommendation.verdict]),
     outcome('Median resolution, with technology', (r) => formatHours(res(r).technology.medianResolutionHours.mean), (r) => res(r).technology.medianResolutionHours.mean, signedHours),
@@ -104,10 +109,13 @@ export function compareRows(a: SimulationRunView, b: SimulationRunView, setup: S
   ];
 }
 
-export function CompareRuns({ projectId, runs, setup, onBack }: { projectId: string; runs: SimulationSummary[]; setup: SimulationSetup | null; onBack: () => void }) {
+export function CompareRuns({ projectId, runs, selected, setup, onBack }: { projectId: string; selected?: string; runs: SimulationSummary[]; setup: SimulationSetup | null; onBack: () => void }) {
   const finished = runs.filter((r) => r.status === 'completed');
   const options = finished.map((r) => ({ value: r.id, label: `${r.name}, ${formatDateTime(r.createdAt)}` }));
-  const [ids, setIds] = useState<[string | undefined, string | undefined]>([finished[1]?.id, finished[0]?.id]);
+  const secondRun = finished.find((r) => r.id === selected) ?? finished[0];
+  const others = finished.filter((r) => r.id !== secondRun?.id);
+  const firstRun = others.find((r) => r.importJobId === secondRun?.importJobId) ?? others[0];
+  const [ids, setIds] = useState<[string | undefined, string | undefined]>([firstRun?.id, secondRun?.id]);
   const [views, setViews] = useState<Record<string, SimulationRunView>>({});
   const [error, setError] = useState<string | null>(null);
   // Each run is fetched once, however often the choice changes.
@@ -134,7 +142,9 @@ export function CompareRuns({ projectId, runs, setup, onBack }: { projectId: str
 
   const [a, b] = ids.map((id) => (id ? views[id] : undefined));
   const rows = a?.results && b?.results ? compareRows(a, b, setup) : null;
-  const differing = rows?.filter((r) => r.section === 'Inputs' && r.first !== r.second).length ?? 0;
+  const changes = rows?.filter((r) => r.section === 'Inputs' && r.first !== r.second) ?? [];
+  const differing = changes.length;
+  const delta = a?.results && b?.results ? b.results.financial.annualNetBenefit.mean - a.results.financial.annualNetBenefit.mean : null;
   const [allInputs, setAllInputs] = useState(false);
 
   return (
@@ -157,7 +167,12 @@ export function CompareRuns({ projectId, runs, setup, onBack }: { projectId: str
                 inputId={`compare-${i}`}
                 options={options}
                 value={options.find((o) => o.value === ids[i]) ?? null}
-                onChange={(v) => v && setIds((current) => (i === 0 ? [v.value, current[1]] : [current[0], v.value]))}
+                onChange={(v) => {
+                  if (v) setIds(([first, second]) => {
+                    if (v.value === (i === 0 ? second : first)) return [second, first];
+                    return i === 0 ? [v.value, second] : [first, v.value];
+                  });
+                }}
                 placeholder="Choose a simulation"
                 // Long names wrap instead of being cut off.
                 styles={{ singleValue: (base) => ({ ...base, whiteSpace: 'normal', overflow: 'visible', textOverflow: 'clip' }) }}
@@ -169,6 +184,21 @@ export function CompareRuns({ projectId, runs, setup, onBack }: { projectId: str
       {ids[0] && ids[1] && !rows && !error && <CompareLoading />}
       {rows && a && b && (
         <Card title={`${a.name} and ${b.name}`} subtitle={differing === 0 ? 'The inputs are identical.' : `${differing} ${differing === 1 ? 'input differs' : 'inputs differ'}.`}>
+          {a.id === b.id ? (
+            <p role="status">Choose two different simulations to see the effect of a change.</p>
+          ) : a.importJobId !== b.importJobId || a.modelVersion !== b.modelVersion ? (
+            <SectionMessage appearance="warning" title="Different history or model versions">
+              <p>These results use different baselines or calculations. Rerun both on the same import before attributing differences to a technology.</p>
+            </SectionMessage>
+          ) : (
+            <div className="comparison-callout">
+              <strong>First-year net benefit</strong>
+              <span className="comparison-metrics">{formatMoney(a.results!.financial.annualNetBenefit.mean)} → {formatMoney(b.results!.financial.annualNetBenefit.mean)} ({signedMoney(delta!)})</span>
+              <span>{VERDICT[a.results!.recommendation.verdict]} → {VERDICT[b.results!.recommendation.verdict]}</span>
+              {changes.length === 1 && <p>The only input change was {changes[0]!.label === 'Cases it gets right' ? 'accuracy' : changes[0]!.label === 'Cases it handles' ? 'coverage' : changes[0]!.label.toLowerCase()}, from {changes[0]!.first} to {changes[0]!.second}.</p>}
+              {changes.length > 1 && <p>Several inputs changed together. Vary one at a time to isolate its effect.</p>}
+            </div>
+          )}
           {(['Outcomes', 'Inputs'] as const).map((section) => (
             <div key={section} className="compare-section">
               <h3 className="section-title">{section === 'Inputs' && !allInputs && differing > 0 ? 'Inputs that differ' : section}</h3>

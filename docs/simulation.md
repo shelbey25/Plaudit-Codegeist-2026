@@ -2,6 +2,18 @@
 
 Plaudit runs your observed workflow twice, once as it is and once with a proposed technology, and compares the two. Everything runs inside the Forge app; nothing leaves Atlassian.
 
+## Try a decision in the sample project
+
+Load sample history in a fresh project you administer. In **Simulate**, select an example, review all assumptions and choose **Run simulation**. Try both drafting assistant examples and select **Compare runs**. You can change any input. The examples count 50% of released time as cash savings. The blank form starts at zero. See the [recording and judge guide](codegeist-demo.md) for the exact inputs.
+
+**Decision brief** assembles a copyable summary from the saved run. **Check pilot accuracy** appears when the model finds a break-even point above which accuracy supports a positive first year and some released time counts as savings. Enter the number of independently reviewed cases and the number correct before correction. The 95% Wilson interval covers sampling uncertainty in accuracy alone. Counts stay local and clear when you leave the detail screen. The check never changes a stored verdict.
+
+## Financial projections
+
+Monthly figures normalize the simulated period to 30 days. Multiply the change in hands-on hours by the hourly cost and the chosen savings share, then deduct subscription and usage charges. First-year net benefit adds twelve monthly net flows and deducts implementation and training once. Each training cost uses its own trainee count. If omitted, it uses concurrent staffing for compatibility with earlier drafts.
+
+Model version 2 estimates each temporary slowdown separately. For the same volume and mix of cases each month, it scales the measured extra time by the area under the linear learning curve for that month, then applies the lasting rate. Other costs, queue behavior and case volume remain as simulated. The annual projection does not simulate a second year of changing workloads. Payback interpolates the month when the initial costs are recovered. Older saved simulations keep their original estimates. Comparisons flag different model versions and imports.
+
 ## How it works
 
 1. **The model** is built at the end of every import from the observed history: routes between statuses, time spent per visit, arrivals by weekday, and how often cases reopen.
@@ -20,7 +32,7 @@ Plaudit runs your observed workflow twice, once as it is and once with a propose
 
 ## How to test it on the demo site
 
-1. Open Plaudit on <https://one-atlas-cuve.atlassian.net> and select **Import again** (365 days). Imports made before version 2.4.0 have no simulation model, and imports made before 2.5.0 have no held-out check.
+1. Open Plaudit on your test site and import a period with enough completed visits to model. For the held-out check use at least 42 days with 20 cases created in the last third.
 2. On the Overview, select **Test a technology**, then **Start from a blank form**.
 3. Leave the defaults, select **Review inputs**, then **Run simulation**. A run of 100 takes seconds to a minute.
 4. Read the answer at the top of the result, then open **Does the baseline match history?** If simulated and observed figures differ by more than about 35%, the recommendation will be to gather more evidence. Adjust hands-on minutes or people and run again.
@@ -94,7 +106,7 @@ The tab sits between Lifecycles and Simulate and always covers the whole project
 4. Goals appear when recent work items are linked to goals in Atlassian Goals. Pull requests and deployments appear when a development tool is connected to Jira. Neither is looked up for sample history, whose work items are invented.
 5. **Who does the work** lists the groups of people history shows, by the statuses they move work out of (the same Group A, Group B, and Shared the simulation can split the team into), and how many people moved work out of each status. A status only one person covers is marked **One person**.
 6. **How work connects** shows the share of work items linked to others, part of a larger item, or waiting on other work, how often the assignee changes, and the link types, with duplicates called out.
-7. In a new simulation, open **Team and workload** and select **Check the team size in Atlassian**, then **Use** it. The people figure is tagged From Atlassian, and the results say so under Assumptions. Linked goals appear above the success criteria.
+7. In a new simulation, open **Team and workload**. Choose **Check the team size in Atlassian** if needed. Review other project commitments before selecting **Use**. The linked count scales active roles proportionally and is tagged From Atlassian. Simultaneous coverage and the role split are still assumptions. Editing the total or individual role sizes clears that source tag. Linked goals appear above the success criteria.
 
 Teamwork Graph is in Preview. If it cannot be read, the rest of the tab and of Plaudit is unaffected.
 

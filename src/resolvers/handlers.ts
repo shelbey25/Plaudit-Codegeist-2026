@@ -93,7 +93,7 @@ const describeInput = projectInput.extend({ description: z.string().trim().min(1
 /** Leaves time for the permission check and saving the draft inside a resolver's 25 seconds. */
 const DESCRIBE_BUDGET_MS = 17_000;
 const PAGES_BUDGET_MS = 3_000;
-const startSimulationInput = projectInput.extend({ name: z.string().trim().min(1).max(80), config: simulationConfigSchema, draftId: draftId.optional(), fromRunId: runId.optional() });
+const startSimulationInput = projectInput.extend({ importJobId: z.string().min(1).max(128).optional(), name: z.string().trim().min(1).max(80), config: simulationConfigSchema, draftId: draftId.optional(), fromRunId: runId.optional() });
 
 type Handler<T> = (deps: HandlerDeps, payload: unknown, ctx: RequestContext) => Promise<T>;
 
@@ -293,7 +293,7 @@ export const startSimulation: Handler<SimulationRunView> = async (deps, payload,
   const earlier = !draft && input.fromRunId ? await deps.store.getRun(id, input.fromRunId) : undefined;
   const origin = draft ?? (earlier ? { technology: earlier.config.technology, aiFields: earlier.aiEstimatedFields ?? [] } : undefined);
   const aiFields = origin ? aiLabels(origin, input.config.technology) : [];
-  const run = await startRun(runDeps(deps), id, input.name, input.config, aiFields);
+  const run = await startRun(runDeps(deps), id, input.name, input.config, aiFields, input.importJobId);
   // A draft that has been run lives on as the run, which keeps its labels.
   if (draft) await deps.store.putDrafts(id, drafts.filter((d) => d.id !== draft.id));
   return toView(run);

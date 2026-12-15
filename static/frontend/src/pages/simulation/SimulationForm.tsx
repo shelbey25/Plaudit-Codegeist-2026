@@ -4,16 +4,16 @@ import Textfield from '@atlaskit/textfield';
 import { useId, useMemo, useState } from 'react';
 import SectionMessage from '@atlaskit/section-message';
 import { aiLabels } from '../../../../../shared/aiLabels';
-import { MAX_REPLICATIONS, type InterventionMode, type Schedule, type SideEffect, type SimulationConfig, type SimulationSetup, type TechnologyConfig, type TechnologyDraft } from '../../../../../shared/schemas/simulation';
+import { MAX_REPLICATIONS, simulationConfigSchema, type InterventionMode, type Schedule, type SideEffect, type SimulationConfig, type SimulationSetup, type TechnologyConfig, type TechnologyDraft } from '../../../../../shared/schemas/simulation';
 import { Card } from '../../components/Card';
 import { NumberField, NumberInput } from '../../components/NumberField';
 import { PresetField } from '../../components/PresetField';
 import { SourceTag } from '../../components/SourceTag';
 import { formatCount, formatDuration, formatMoney } from '../../utils/format';
-import { DAY_NAMES, describeEffect, describeSchedule, neededPeople as peopleNeeded, openMinutesPerWeek, scheduleOf } from './inputs';
+import { criteriaText, simulationName, DAY_NAMES, describeEffect, describeSchedule, neededPeople as peopleNeeded, openMinutesPerWeek, scheduleOf } from './inputs';
 import { SideEffectsCard } from './SideEffects';
 import { TeamStructure } from './TeamStructure';
-import { roleLabels } from '../../../../../shared/roles';
+import { roleLabels, scaleRoles } from '../../../../../shared/roles';
 import { useOrganizationContext } from '../../services/organization';
 
 const CATEGORIES = [
@@ -41,11 +41,12 @@ export function draftTitle(draft: Pick<TechnologyDraft, 'source'>): string {
   return draft.source === 'rovo' ? 'Drafted by Plaudit Analyst' : draft.source === 'fill' ? 'Filled in by AI from your description' : 'Contains AI estimates';
 }
 
-export function SimulationForm({ projectId, setup, initial, initialName, draft, filled, onSubmit, onCancel, onDeleteDraft, busy }: {
+export function SimulationForm({ projectId, setup, initial, existingNames, reviewFirst, draft, filled, onSubmit, onCancel, onDeleteDraft, busy }: {
   projectId: string;
   setup: SimulationSetup;
   initial: SimulationConfig;
-  initialName: string;
+  existingNames: string[];
+  reviewFirst?: boolean;
   /** Set when the inputs came from a draft by AI: Plaudit Analyst in Rovo, or Fill in with AI. */
   draft?: TechnologyDraft;
   /** Just filled in with AI: what it left out, and the Confluence pages it read. */
@@ -56,11 +57,14 @@ export function SimulationForm({ projectId, setup, initial, initialName, draft, 
   onDeleteDraft?: () => void;
   busy: boolean;
 }) {
-  const [name, setName] = useState(initialName);
+  const [customName, setName] = useState<string | null>(null);
   const [config, setConfig] = useState(initial);
-  const [reviewing, setReviewing] = useState(false);
-  const organization = useOrganizationContext(projectId);
-  const roster = organization.response?.context.people ?? null;
+  const name = customName ?? simulationName(config, existingNames);
+  const [reviewing, setReviewing] = useState(!!reviewFirst);
+  const organization = useOrganizationContext(projectId, false, setup.importJobId);
+  const graph = organization.response?.context;
+  const roster = graph?.people ?? null;
+  const otherProjects = [...new Set(graph?.teams.flatMap((team) => team.otherProjects?.map((p) => p.key) ?? []) ?? [])];
   const goals = organization.response?.context.goals ?? [];
   const t = config.technology;
   const o = config.operations;
@@ -95,15 +99,28 @@ export function SimulationForm({ projectId, setup, initial, initialName, draft, 
     schedule.enabled && (schedule.endHour < 1 || schedule.endHour > 24) && 'Working hours must end between 1 and 24.',
     schedule.enabled && schedule.endHour <= schedule.startHour && 'Working hours must end after they start.',
     schedule.enabled && (schedule.utcOffsetHours < -12 || schedule.utcOffsetHours > 14) && 'Hours from UTC must be between -12 and 14.',
+    (config.run.replications < 10 || config.run.replications > MAX_REPLICATIONS) && `Choose between 10 and ${MAX_REPLICATIONS} runs.`,
+    (o.peopleAvailable < 1 || o.peopleAvailable > 1000) && 'Choose between 1 and 1,000 people available.',
     !name.trim() && 'Give the simulation a name.',
+    effects.some((e) => e.kind === 'training' && e.trainees != null && (e.trainees < 1 || e.trainees > 10000)) && 'Choose between 1 and 10,000 trainees.',
+    o.roles?.enabled && !Object.values(o.roles.people).some((n) => n > 0) && 'Assign at least one person to a role.',
     !activities.some((s) => s.id === t.targetStateId) && 'Choose the activity the technology acts on.',
     !t.name.trim() && 'Name the technology.',
     effects.some((e) => !e.label.trim()) && 'Give every new time cost a label.',
     effects.some((e) => e.kind === 'new_step' && !activities.some((s) => s.id === e.afterStateId)) && 'Choose the activity each new step follows.',
-  ].filter(Boolean) as string[];
+  ].filter((problem): problem is string => !!problem);
 
+  // Native number bounds alone do not block Atlaskit buttons. Use the resolver's schema, including custom run depth.
+  const parsed = simulationConfigSchema.safeParse(config);
+  if (!parsed.success && problems.length === 0) {
+    const issue = parsed.error.issues[0]!;
+    const field = String(issue.path.at(-1)).replace(/([A-Z])/g, ' $1').toLowerCase();
+    const percent = ['adoptionRate', 'successRate', 'reviewRate', 'waitingReduction', 'humanTimeSaved', 'savingsRealization', 'chance', 'medianReduction', 'targetComplianceGain'].includes(String(issue.path.at(-1)));
+    const label = ({ successRate: 'Cases it gets right', adoptionRate: 'Cases it handles', savingsRealization: 'Released time that becomes savings' } as Record<string, string>)[String(issue.path.at(-1))] ?? field;
+    problems.push(percent ? `Choose between 0% and 100% for ${label}.` : `Check ${label}. ${issue.message}`);
+  }
   if (reviewing) {
-    return <Review name={name} config={config} setup={setup} draft={draft} onBack={() => setReviewing(false)} onRun={() => onSubmit(name.trim(), config)} onRuns={(replications) => set.run({ replications })} busy={busy} />;
+    return <Review problems={problems} onCancel={onCancel} name={name} config={config} setup={setup} draft={draft} onBack={() => setReviewing(false)} onRun={() => onSubmit(name.trim(), config)} onRuns={(replications) => set.run({ replications })} busy={busy} />;
   }
 
   return (
@@ -175,6 +192,9 @@ export function SimulationForm({ projectId, setup, initial, initialName, draft, 
         </div>
       </Card>
 
+      {o.savingsRealization === 0 && (
+        <p className="capacity-note">Capacity only. The financial estimate will count no cash savings. Choose a share only if the team can avoid spending.</p>
+      )}
       <h2 className="dash-section-title form-fine-title">Fine-tune <span className="muted">(optional)</span></h2>
       <p className="muted form-fine-hint">Filled in from your history and defaults.</p>
 
@@ -216,39 +236,40 @@ export function SimulationForm({ projectId, setup, initial, initialName, draft, 
             onChange={(v) => set.ops({ peopleAvailable: Math.max(1, Math.round(v)), peopleFrom: undefined })}
             min={1}
             tag={<SourceTag source={o.peopleFrom === 'teams' ? 'atlassian' : setup.sources.peopleAvailable} />}
-            hint={
-              <>
-                {Number.isFinite(neededPeople) ? `The workload below needs at least ${neededPeople}${schedule.enabled ? ' in these hours' : ''}.` : 'Choose working hours first.'}
-                <span className="team-size">
-                  {roster !== null ? (
-                    o.peopleFrom === 'teams' && o.peopleAvailable === roster ? (
-                      ` Using the ${roster} members of the linked teams.`
-                    ) : (
-                      <>
-                        {` The linked teams have ${roster} members. `}
-                        <button type="button" className="link-button" onClick={() => set.ops({ peopleAvailable: roster, peopleFrom: 'teams' })}>
-                          Use {roster}
-                        </button>
-                        {schedule.enabled ? '' : ' (everyone at once; turn on working hours if they work set hours)'}
-                      </>
-                    )
-                  ) : organization.response ? (
-                    ' No team size is available from Atlassian.'
-                  ) : (
-                    <>
-                      {' '}
-                      <button type="button" className="link-button" disabled={organization.loading} onClick={() => void organization.load()}>
-                        {organization.loading ? 'Checking Atlassian…' : 'Check the team size in Atlassian'}
-                      </button>
-                    </>
-                  )}
-                </span>
-              </>
-            }
+            hint={Number.isFinite(neededPeople) ? `The workload below needs at least ${neededPeople}${schedule.enabled ? ' in these hours' : ''}.` : 'Choose working hours first.'}
           />
           )}
           <NumberField label="Workload change" value={o.workloadChange} onChange={(v) => set.ops({ workloadChange: v })} percent min={-0.9} max={5} hint={`Observed ${setup.observed.arrivalsPerDay.toFixed(1)} new cases a day`} />
           <NumberField label="Resolution target" value={o.resolutionTargetHours} onChange={(v) => set.ops({ resolutionTargetHours: v })} suffix="hours" min={0.25} hint="For the share resolved in time" />
+        </div>
+        <div className="staffing-context">
+          <strong>Check staffing against Teamwork Graph</strong>
+          <p>{setup.observed.distinctActors} people moved work in this history. The simulation assumes {o.peopleAvailable} available at once.</p>
+          {setup.sample && <p className="muted">Linked teams belong to the selected Jira project. The sample desk is fictional.</p>}
+          {otherProjects.length > 0 && <p>Linked teams also work in {otherProjects.slice(0, 4).join(', ')}{otherProjects.length > 4 ? ' and other projects' : ''}. Check how many people can cover this work at once.</p>}
+          {organization.error && <p role="status">Teamwork Graph is unavailable. Enter staffing manually or try again.</p>}
+          {roster !== null && roster > 0 && roster <= 1000 ? (
+            <>
+              {o.peopleFrom === 'teams' && o.peopleAvailable === roster ? (
+                <p><SourceTag source="atlassian" /> Using the {roster} members of the linked teams. {o.roles?.enabled ? 'The role split remains an assumption.' : ''}</p>
+              ) : (
+                <div className="actions">
+                  <span>{roster} linked members. Use this total only if they work at the same time.{o.roles?.enabled ? ' Role sizes will scale proportionally.' : ''}</span>
+                  <Button onClick={() => set.ops({
+                    peopleAvailable: roster, peopleFrom: 'teams',
+                    ...(o.roles?.enabled ? { roles: { enabled: true, people: scaleRoles(o.roles.people, roster) } } : {}),
+                  })}>Use {roster}</Button>
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="actions">
+              {graph && <span>{roster && roster > 1000 ? 'This roster exceeds the 1,000-person limit.' : 'No usable team size found. Check linked teams and permissions.'}</span>}
+              <Button isDisabled={organization.loading} onClick={() => void organization.load()}>
+                {organization.loading ? 'Checking Atlassian…' : 'Check the team size in Atlassian'}
+              </Button>
+            </div>
+          )}
         </div>
         <TeamStructure setup={setup} operations={o} onChange={(next) => set.ops(next)} />
         <fieldset className="schedule">
@@ -305,7 +326,7 @@ export function SimulationForm({ projectId, setup, initial, initialName, draft, 
               value={o.workMinutes[s.id] ?? 0}
               onChange={(v) => set.ops({ workMinutes: { ...o.workMinutes, [s.id]: Math.max(0, v) } })}
               suffix="min"
-              tag={s.workSource && <SourceTag source={s.workSource} />}
+              tag={s.workSource && <SourceTag source={o.workMinutes[s.id] === s.defaultWorkMinutes ? s.workSource : 'assumed'} />}
               hint={`${s.visitsPerDay.toFixed(1)} visits a day${s.medianSojournSeconds !== null ? `, median stay ${formatDuration(s.medianSojournSeconds)}` : ''}`}
             />
           ))}
@@ -433,7 +454,7 @@ function RunsField({ config, onRuns, label = 'Runs' }: { config: SimulationConfi
   );
 }
 
-function Review({ name, config, setup, draft, onBack, onRun, onRuns, busy }: { name: string; config: SimulationConfig; setup: SimulationSetup; draft?: TechnologyDraft; onBack: () => void; onRun: () => void; onRuns: (runs: number) => void; busy: boolean }) {
+function Review({ name, config, setup, draft, problems, onCancel, onBack, onRun, onRuns, busy }: { problems: string[]; onCancel: () => void; name: string; config: SimulationConfig; setup: SimulationSetup; draft?: TechnologyDraft; onBack: () => void; onRun: () => void; onRuns: (runs: number) => void; busy: boolean }) {
   const t = config.technology;
   const o = config.operations;
   const schedule = scheduleOf(config);
@@ -444,10 +465,11 @@ function Review({ name, config, setup, draft, onBack, onRun, onRuns, busy }: { n
   const stateName = (id: string | null) => (id === null ? 'every activity' : `"${setup.states.find((s) => s.id === id)?.name ?? 'Unknown'}"`);
   const rows: [string, string, boolean?][] = [
     ['Simulation', name],
+    ['Success criteria', criteriaText(config)],
     ['Technology', `${t.name}: ${MODES.find((m) => m.value === t.mode)!.label.toLowerCase()} on "${target}"`, ai('mode', 'targetStateId', 'category')],
     ['Handles, gets right', `${pct(t.adoptionRate)} of cases, ${pct(t.successRate)} correct, ${t.techMinutes} min each`, ai('adoptionRate', 'successRate', 'techMinutes')],
-    ['Time it removes', `${t.mode === 'assist' ? `${pct(t.humanTimeSaved)} of hands-on time, ` : ''}${pct(t.waitingReduction)} of waiting`, ai(...(t.mode === 'assist' ? (['humanTimeSaved'] as const) : []), 'waitingReduction')],
-    ['People check', `${pct(t.reviewRate)} of outputs, ${t.reviewMinutes} min each; failures cost ${t.recoveryMinutes} min extra`, ai('reviewRate', 'reviewMinutes', 'recoveryMinutes')],
+    ['Time it removes', t.mode === 'auto_resolve' ? 'Successful cases go straight to resolution after any review' : `${t.mode === 'assist' ? `${pct(t.humanTimeSaved)} of hands-on time, ` : ''}${pct(t.waitingReduction)} of waiting`, t.mode === 'auto_resolve' ? ai('mode') : ai(...(t.mode === 'assist' ? (['humanTimeSaved'] as const) : []), 'waitingReduction')],
+    ['People check', `${pct(t.reviewRate)} of successful outputs, ${t.reviewMinutes} min each. Failures cost ${t.recoveryMinutes} min extra.`, ai('reviewRate', 'reviewMinutes', 'recoveryMinutes')],
     ['Team', `${schedule.enabled ? `${o.peopleAvailable} people working ${describeSchedule(schedule)}` : `${o.peopleAvailable} people available at any moment`}${o.roles?.enabled && setup.dependencies ? `, in roles: ${setup.dependencies.roles.map((r) => `${roleLabels(setup.dependencies!.roles)[r.id]} ${o.roles!.people[r.id] ?? 0}`).join(', ')}` : ''}`],
     ...(setup.dependencies && (setup.dependencies.blocked.cases > 0 || setup.dependencies.children.cases > 0)
       ? [['Waiting work', `${o.dependencies?.blocked ? 'Blocked work waits' : 'Blocked work does not wait'} for what it waits on; ${o.dependencies?.children ? 'larger items wait' : 'larger items do not wait'} for their parts`] as [string, string]]
@@ -455,14 +477,17 @@ function Review({ name, config, setup, draft, onBack, onRun, onRuns, busy }: { n
     ['Workload', `${(setup.observed.arrivalsPerDay * (1 + o.workloadChange)).toFixed(1)} new cases a day`],
     ['Costs', `${formatMoney(o.hourlyCost)} an hour; ${formatMoney(t.implementationCost)} to implement; ${formatMoney(t.monthlyCost)} a month; ${formatMoney(t.costPerCase)} a case`, ai('implementationCost', 'monthlyCost', 'costPerCase')],
     ...(t.sideEffects ?? []).map((effect, i): [string, string, boolean] => [`New time: ${effect.label}`, describeEffect(effect, stateName, o.peopleAvailable), ai(`sideEffects.${i}`)]),
-    ['Savings counted', `${pct(o.savingsRealization)} of released time`],
-    ['Run settings', `${config.run.days} days, ${config.run.replications} runs, seed ${config.run.seed}. Then each of 7 inputs is varied, and the baseline is checked against history it was not built from.`],
+    ['Savings counted', o.savingsRealization === 0 ? 'None. Freed hours add capacity, but the full technology cost remains.' : `${pct(o.savingsRealization)} of released time, assuming avoided hiring or overtime`],
+    ['Staffing basis', `${setup.observed.distinctActors} people moved work in history. ${o.peopleFrom === 'teams' ? 'You chose the linked roster size.' : 'Concurrent staffing is assumed.'} Check shifts and other commitments.`],
+    ['Resolution target', `${o.resolutionTargetHours} hours`],
+    ['Hands-on time per visit', setup.states.filter((s) => s.category !== 'done').map((s) => `${s.name} ${o.workMinutes[s.id] ?? 0} min`).join(' · ')],
+    ['Run settings', `${config.run.days} days, ${config.run.replications} runs, seed ${config.run.seed}. Then each of 7 inputs is varied, and the baseline is checked against later history when enough data is available.`],
   ];
   return (
-    <Card title="Review before running" subtitle="Plaudit never changes anything in Jira.">
+    <Card title="Review before running" action={<Button isDisabled={busy} onClick={onCancel}>All simulations</Button>} subtitle={setup.sample ? 'Sample history and editable assumptions. Choose Change inputs to adjust any figure.' : 'Plaudit never changes anything in Jira.'}>
       <dl className="review">
-        {rows.map(([term, value, estimated]) => (
-          <div key={term}>
+        {rows.map(([term, value, estimated], index) => (
+          <div key={term + index}>
             <dt>{term}</dt>
             <dd>
               {estimated && <SourceTag source="ai_estimate" />}
@@ -474,11 +499,12 @@ function Review({ name, config, setup, draft, onBack, onRun, onRuns, busy }: { n
       <div className="run-depth">
         <RunsField config={config} onRuns={onRuns} label="How many runs" />
       </div>
+      {problems.length > 0 && <p role="alert" className="scope-problem">{problems.join(' ')}</p>}
       <div className="actions">
-        <Button appearance="primary" isLoading={busy} onClick={onRun}>
+        <Button appearance="primary" isDisabled={problems.length > 0} isLoading={busy} onClick={onRun}>
           Run simulation
         </Button>
-        <Button onClick={onBack}>
+        <Button isDisabled={busy} onClick={onBack}>
           Change inputs
         </Button>
       </div>
@@ -511,12 +537,13 @@ function teamSummary(config: SimulationConfig, setup: SimulationSetup, workPerDa
   const schedule = scheduleOf(config);
   const roles = o.roles?.enabled ? Object.keys(o.roles.people).length : 0;
   const holds = [o.dependencies?.blocked && 'blocked work held', o.dependencies?.children && 'larger items held'].filter(Boolean).join(', ');
-  const measured = setup.states.some((s) => s.workSource === 'measured');
+  const working = setup.states.filter((s) => (o.workMinutes[s.id] ?? 0) > 0);
+  const measured = working.filter((s) => s.workSource === 'measured' && o.workMinutes[s.id] === s.defaultWorkMinutes).length;
   return [
-    `${o.peopleAvailable} ${o.peopleAvailable === 1 ? 'person' : 'people'}${roles > 1 ? ` in ${roles} roles from history` : ''}`,
+    `${o.peopleAvailable} ${o.peopleAvailable === 1 ? 'person' : 'people'} at once${roles > 1 ? ` in ${roles} roles` : ''} (${setup.observed.distinctActors} in history)`,
     schedule.enabled ? describeSchedule(schedule) : 'around the clock',
     holds || null,
-    `about ${formatCount(Math.round(workPerDay / 60))} hours of hands-on work a day${measured ? ', measured' : ', assumed'}`,
+    `about ${formatCount(Math.round(workPerDay / 60))} hours of hands-on work a day${!measured ? ', assumed' : measured === working.length ? ', measured' : ', partly assumed'}`,
   ]
     .filter(Boolean)
     .join(', ')

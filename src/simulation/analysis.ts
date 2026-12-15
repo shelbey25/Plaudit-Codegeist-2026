@@ -16,7 +16,7 @@ import { meanInterval, relativeHalfWidth, runsFor, wilson } from './confidence';
 import { dependencyReport } from './dependencyReport';
 import type { ReplicationMetrics } from './engine';
 import { readinessOf } from './readiness';
-import { breakEvenRealization, monthlyFinance, type MonthlyFinance } from './finance';
+import { breakEvenRealization, learningAdjustment, monthlyFinance, projectedPayback, type MonthlyFinance } from './finance';
 import type { WorkflowModel } from './model';
 
 /** Calibration error above which the baseline is not trusted for decisions. Heuristic. */
@@ -43,7 +43,7 @@ export function analyze(
 ): SimulationResults {
   const perMonth = 30 / config.run.days;
   const scenario = (reps: readonly ReplicationMetrics[], withTech: boolean) => describe(reps.map((r) => values(r, config, perMonth, withTech)));
-  const pairs = baseline.map((b, i) => ({ b: values(b, config, perMonth, false), t: values(technology[i]!, config, perMonth, true) }));
+  const pairs = pairUp(config, baseline, technology);
   const difference = describe(pairs.map(({ b, t }) => Object.fromEntries(METRICS.map((m) => [m, t[m] - b[m]])) as Record<Metric, number>));
 
   const money = financePerRun(pairs, config);
@@ -74,13 +74,18 @@ export type ScenarioValues = Record<Metric, number>;
 
 export function pairUp(config: SimulationConfig, baseline: readonly ReplicationMetrics[], technology: readonly ReplicationMetrics[]) {
   const perMonth = 30 / config.run.days;
-  return baseline.map((b, i) => ({ b: values(b, config, perMonth, false), t: values(technology[i]!, config, perMonth, true) }));
+  return baseline.map((b, i) => ({
+    b: values(b, config, perMonth, false),
+    t: values(technology[i]!, config, perMonth, true),
+    sideHours: technology[i]!.sideEffectHours ?? [],
+  }));
 }
 
 /** Training hours for the whole team. */
 export function trainingHours(config: SimulationConfig): number {
-  const perPerson = (config.technology.sideEffects ?? []).reduce((sum, e) => sum + (e.kind === 'training' ? e.hoursPerPerson : 0), 0);
-  return perPerson * config.operations.peopleAvailable;
+  return (config.technology.sideEffects ?? []).reduce(
+    (sum, e) => sum + (e.kind === 'training' ? e.hoursPerPerson * (e.trainees ?? config.operations.peopleAvailable) : 0), 0,
+  );
 }
 
 /** Paid once in the first year: implementation, and the hours spent training. */
@@ -97,8 +102,8 @@ function sideEffectResults(config: SimulationConfig, technology: readonly Replic
   }));
 }
 
-export function financePerRun(pairs: readonly { b: ScenarioValues; t: ScenarioValues }[], config: SimulationConfig): MonthlyFinance[] {
-  return pairs.map(({ b, t }) =>
+export function financePerRun(pairs: ReturnType<typeof pairUp>, config: SimulationConfig): MonthlyFinance[] {
+  return pairs.map(({ b, t, sideHours }) =>
     monthlyFinance({
       baselineHumanHours: b.humanHoursPerMonth,
       technologyHumanHours: t.humanHoursPerMonth,
@@ -108,6 +113,7 @@ export function financePerRun(pairs: readonly { b: ScenarioValues; t: ScenarioVa
       monthlyCost: config.technology.monthlyCost,
       costPerCase: config.technology.costPerCase,
       implementationCost: oneTimeCost(config),
+      learning: learningAdjustment(config.technology.sideEffects ?? [], sideHours, config.run.days),
     }),
   );
 }
@@ -280,16 +286,25 @@ function finance(money: readonly MonthlyFinance[], config: SimulationConfig): Fi
   const releasedValue = pick((m) => m.releasedValue);
   const techCost = pick((m) => m.techCost);
   const rois = money.map((m) => m.firstYearRoi);
-  const meanNet = pick((m) => m.monthlyNetBenefit).mean;
+  const monthly = pick((m) => m.monthlyNetBenefit);
+  const annual = pick((m) => m.annualNetBenefit);
+  const projected = money[0]?.projected;
+  const flows = projected?.monthlyNet.map((_, i) => pick((m) => m.projected!.monthlyNet[i]!).mean) ?? [];
+  const settled = projected ? pick((m) => m.projected!.settledNet).mean : monthly.mean;
+  const averageValue = projected ? pick((m) => m.projected!.annualReleasedValue / 12).mean : releasedValue.mean;
   return {
     releasedHoursPerMonth: pick((m) => m.releasedHours),
     releasedValuePerMonth: releasedValue,
     techCostPerMonth: techCost,
-    monthlyNetBenefit: pick((m) => m.monthlyNetBenefit),
-    annualNetBenefit: pick((m) => m.annualNetBenefit),
+    monthlyNetBenefit: monthly,
+    annualNetBenefit: annual,
+    ...(projected ? { learning: {
+      monthOne: flows[0]!, monthTwelve: flows[11]!, afterLearning: settled,
+      firstYearAdjustment: annual.mean - (12 * monthly.mean - oneTimeCost(config)),
+    } } : {}),
     firstYearRoi: rois.every((r) => r === null) ? null : spread(rois.map((r) => r ?? Number.NaN)),
-    paybackMonths: meanNet > 0 ? oneTimeCost(config) / meanNet : null,
-    breakEvenRealization: breakEvenRealization(releasedValue.mean, techCost.mean, oneTimeCost(config)),
+    paybackMonths: projectedPayback(oneTimeCost(config), flows, settled),
+    breakEvenRealization: breakEvenRealization(averageValue, techCost.mean, oneTimeCost(config)),
     probabilityPositive: money.filter((m) => m.annualNetBenefit > 0).length / Math.max(money.length, 1),
     trainingHours: trainingHours(config),
     trainingCost: trainingHours(config) * config.operations.hourlyCost,
@@ -405,7 +420,7 @@ function assumptions(model: WorkflowModel, config: SimulationConfig, workSource:
   return [
     { label: 'Arrivals per day', value: `${round(model.arrivalsPerDay * (1 + o.workloadChange))} (observed ${round(model.arrivalsPerDay)}, change ${Math.round(o.workloadChange * 100)}%)`, source: 'measured' },
     { label: 'Routes between statuses and time per visit', value: `From ${model.window.from.slice(0, 10)} to ${model.window.to.slice(0, 10)}`, source: 'measured' },
-    { label: 'Hands-on human time per visit', value: hands || 'None', source: workSource },
+    { label: 'Hands-on human time per visit', value: hands || 'None', source: model.states.some((s) => s.category !== 'done' && o.workMinutes[s.id] !== model.defaults.workMinutes[s.id]) ? 'assumed' : workSource },
     o.schedule?.enabled
       ? { label: 'People working during working hours', value: `${o.peopleAvailable}, ${scheduleText(o.schedule)}${o.peopleFrom === 'teams' ? ', the size of the linked teams' : ''}`, source: peopleSource }
       : { label: 'People available at any moment', value: `${o.peopleAvailable}, around the clock${o.peopleFrom === 'teams' ? ', the size of the linked teams' : ''}`, source: peopleSource },
@@ -413,10 +428,10 @@ function assumptions(model: WorkflowModel, config: SimulationConfig, workSource:
     { label: 'Cases it handles, and succeeds on', value: `${Math.round(t.adoptionRate * 100)}% handled, ${Math.round(t.successRate * 100)}% succeed, ${t.techMinutes} min each`, source: ai('adoptionRate', 'successRate', 'techMinutes') },
     {
       label: 'Time it removes when it succeeds',
-      value: `${t.mode === 'assist' ? `${Math.round(t.humanTimeSaved * 100)}% of hands-on time, ` : ''}${Math.round(t.waitingReduction * 100)}% of waiting`,
-      source: ai(...(t.mode === 'assist' ? ['humanTimeSaved'] : []), 'waitingReduction'),
+      value: t.mode === 'auto_resolve' ? 'Successful cases go straight to resolution after any review' : `${t.mode === 'assist' ? `${Math.round(t.humanTimeSaved * 100)}% of hands-on time, ` : ''}${Math.round(t.waitingReduction * 100)}% of waiting`,
+      source: t.mode === 'auto_resolve' ? ai('mode') : ai(...(t.mode === 'assist' ? ['humanTimeSaved'] : []), 'waitingReduction'),
     },
-    { label: 'Human review and failure recovery', value: `${Math.round(t.reviewRate * 100)}% reviewed for ${t.reviewMinutes} min; ${t.recoveryMinutes} min extra on failure`, source: ai('reviewRate', 'reviewMinutes', 'recoveryMinutes') },
+    { label: 'Human review and failure recovery', value: `${Math.round(t.reviewRate * 100)}% of successes reviewed for ${t.reviewMinutes} min. Failures add ${t.recoveryMinutes} min`, source: ai('reviewRate', 'reviewMinutes', 'recoveryMinutes') },
     { label: 'Technology costs', value: `${usd(t.implementationCost)} to implement, ${usd(t.monthlyCost)} per month, ${usd(t.costPerCase)} per case`, source: ai('implementationCost', 'monthlyCost', 'costPerCase') },
     { label: 'Cost of an hour of work', value: usd(o.hourlyCost), source: 'assumed' },
     { label: 'Released time that becomes savings', value: `${Math.round(o.savingsRealization * 100)}%`, source: 'assumed' },
@@ -436,13 +451,14 @@ export function describeEffect(effect: SideEffect, model: WorkflowModel, people:
   switch (effect.kind) {
     case 'slower_work':
       return effect.learningDays > 0
-        ? `Hands-on work at ${name(effect.stateId)} takes ${pctOf(effect.extraShare)} longer at first, falling to ${pctOf(effect.lastingShare)} over ${effect.learningDays} days`
+        ? `Hands-on work at ${name(effect.stateId)} takes ${pctOf(effect.extraShare)} longer at first, ${effect.extraShare >= effect.lastingShare ? 'falling' : 'rising'} to ${pctOf(effect.lastingShare)} over ${effect.learningDays} days`
         : `Hands-on work at ${name(effect.stateId)} takes ${pctOf(effect.lastingShare)} longer`;
     case 'new_step': {
       const which = effect.appliesTo === 'all' ? 'cases' : effect.appliesTo === 'handled' ? 'cases it handles' : 'cases where it fails';
       return `After ${name(effect.afterStateId)}, ${pctOf(effect.chance)} of ${which} need ${effect.workMinutes} min of extra work, after waiting ${effect.waitHours} h on average`;
     }
     case 'training':
+      people = effect.trainees ?? people;
       return `${effect.hoursPerPerson} hours per person, ${Math.round(effect.hoursPerPerson * people)} hours for ${people} people, once`;
   }
 }

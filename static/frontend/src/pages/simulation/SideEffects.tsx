@@ -95,7 +95,10 @@ export function SideEffectsCard({ effects, activities, people, aiIndexes, onChan
                 </>
               )}
               {effect.kind === 'training' && (
-                <NumberField label="Hours per person" value={effect.hoursPerPerson} onChange={(v) => update(i, { hoursPerPerson: v })} suffix="hours" hint={`${Math.round(effect.hoursPerPerson * people)} hours for ${people} people, paid once in the first year`} />
+                <>
+                  <NumberField label="People to train" value={effect.trainees ?? people} onChange={(v) => update(i, { trainees: Math.round(v) })} min={1} max={10000} hint={effect.trainees == null ? 'Defaults to concurrent staffing. Check how many people across shifts need training.' : 'Count each trainee once, across all shifts.'} />
+                  <NumberField label="Hours per person" value={effect.hoursPerPerson} onChange={(v) => update(i, { hoursPerPerson: v })} suffix="hours" hint={`${Math.round(effect.hoursPerPerson * (effect.trainees ?? people))} hours for ${effect.trainees ?? people} people, paid once in the first year`} />
+                </>
               )}
             </div>
           </li>

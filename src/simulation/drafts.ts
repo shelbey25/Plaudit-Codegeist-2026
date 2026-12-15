@@ -155,12 +155,12 @@ export interface SideEffectInput {
   appliesTo?: unknown;
   percent?: unknown;
   minutes?: unknown;
-  /** "name=value" pairs: lastingPercent, learningDays, waitHours, hoursPerPerson. */
+  /** "name=value" pairs: lastingPercent, learningDays, waitHours, hoursPerPerson, trainees. */
   otherFigures?: unknown;
   reason?: unknown;
 }
 
-const EFFECT_FIGURES = ['lastingPercent', 'learningDays', 'waitHours', 'hoursPerPerson'] as const;
+const EFFECT_FIGURES = ['lastingPercent', 'learningDays', 'waitHours', 'hoursPerPerson', 'trainees'] as const;
 const EVERY_ACTIVITY = new Set(['all', 'every activity', 'all activities', 'everywhere', 'any']);
 
 /**
@@ -232,7 +232,9 @@ export function addSideEffect(model: WorkflowModel, draft: TechnologyDraft, inpu
       if (minutes === undefined) throw new AppError('INVALID_INPUT', 'Give hoursPerPerson in otherFigures, for example "hoursPerPerson=4".');
       hours = minutes / 60;
     }
-    effect = { kind: 'training', label, reason, hoursPerPerson: hours };
+    const trainees = number(figures.trainees, 'trainees', 10000);
+    if (trainees == null) defaults.push('training headcount follows concurrent staffing until edited');
+    effect = { kind: 'training', label, reason, hoursPerPerson: hours, ...(trainees == null ? {} : { trainees }) };
   }
   const parsed = sideEffectSchema.safeParse(effect);
   if (!parsed.success) throw new AppError('INVALID_INPUT', `The new time cost is outside the allowed ranges: ${parsed.error.issues[0]?.message}.`);

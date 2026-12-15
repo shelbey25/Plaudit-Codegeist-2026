@@ -2,6 +2,7 @@ import Button from '@atlaskit/button/new';
 import { BackButton } from './simulation/BackButton';
 import SectionMessage from '@atlaskit/section-message';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { sampleScenarios } from '../../../../shared/sampleScenarios';
 import { READINESS_HELP, readinessText } from '../../../../shared/readiness';
 import type { SimulationConfig, SimulationRunView, SimulationSetup, SimulationSummary, TechnologyDraft } from '../../../../shared/schemas/simulation';
 import { Card } from '../components/Card';
@@ -19,7 +20,7 @@ import { SimulationResults } from './simulation/SimulationResults';
 
 /** Where a form's inputs came from, so AI estimates stay labelled while unchanged. */
 type Origin = { draft: TechnologyDraft; draftId?: string; fromRunId?: string };
-type View = { kind: 'list' } | { kind: 'form'; config: SimulationConfig; name: string; origin?: Origin } | { kind: 'run'; id: string } | { kind: 'compare' };
+type View = { kind: 'list' } | { kind: 'form'; config: SimulationConfig; review?: boolean; origin?: Origin } | { kind: 'run'; id: string } | { kind: 'compare'; selected?: string };
 const POLL_MS = 1500;
 const STATUS = { queued: 'Waiting to start', running: 'Running', completed: 'Finished', failed: 'Failed', cancelled: 'Cancelled' } as const;
 
@@ -77,11 +78,12 @@ export function SimulatePage({
     const d = setup.defaults;
     return { ...d, operations: { ...d.operations, schedule: d.operations.schedule ?? DEFAULT_SCHEDULE }, technology: { ...d.technology, targetStateId: d.technology.targetStateId ?? '' } } as SimulationConfig;
   };
+  const examples = setup ? sampleScenarios(setup) : [];
   const finished = runs?.filter((r) => r.status === 'completed').length ?? 0;
   /** Opens the form on a draft, so its AI estimates stay tagged until changed. */
   const openDraft = (draft: TechnologyDraft) => {
     const base = fresh()!;
-    setView({ kind: 'form', config: { ...base, technology: { ...base.technology, ...draft.technology, targetStateId: draft.technology.targetStateId ?? base.technology.targetStateId } }, name: draft.technology.name, origin: { draft, draftId: draft.id } });
+    setView({ kind: 'form', config: { ...base, technology: { ...base.technology, ...draft.technology, targetStateId: draft.technology.targetStateId ?? base.technology.targetStateId } }, origin: { draft, draftId: draft.id } });
   };
   // Older setups have no readiness; their runs fail with the same explanation instead.
   const ready = setup !== null && setup.readiness?.ready !== false;
@@ -110,6 +112,28 @@ export function SimulatePage({
         </SectionMessage>
       )}
 
+      {view.kind === 'list' && examples.length > 0 && (
+        <section className="examples" aria-labelledby="examples-heading">
+          <h2 id="examples-heading" className="card-title">Which tool earns a pilot?</h2>
+          <p className="muted">Choose a scenario to review and edit. Run both drafting examples to see how accuracy changes the decision.</p>
+          <div className="example-grid">
+            {examples.map(({ id, title, config }) => {
+              const t = config.technology;
+              return (
+                <button key={id} type="button" className="example" onClick={() => {
+                  setFilled(null);
+                  setView({ kind: 'form', config, review: true });
+                }}>
+                  <span className="example-label">{title}</span>
+                  <strong>{t.name}</strong>
+                  <span>{Math.round(t.successRate * 100)}% accuracy · ${t.monthlyCost}/month</span>
+                  <span className="muted">{id === 'realistic' ? 'More review, complaints and training' : t.mode === 'assist' ? 'Speeds up work in progress' : 'Automates triage'}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
       {view.kind === 'list' && ready && (
         <DescribeCard
           projectId={projectId}
@@ -120,7 +144,7 @@ export function SimulatePage({
           }}
           onBlank={() => {
             setFilled(null);
-            setView({ kind: 'form', config: fresh()!, name: `Simulation ${(runs?.length ?? 0) + 1}` });
+            setView({ kind: 'form', config: fresh()! });
           }}
         />
       )}
@@ -142,7 +166,13 @@ export function SimulatePage({
               columns={[
                 { key: 'name', label: 'Name', heading: true, cell: (r) => <button type="button" className="link-button" onClick={() => setView({ kind: 'run', id: r.id })}>{r.name}</button> },
                 { key: 'status', label: 'Status', cell: (r) => (r.status === 'running' ? `Running, ${Math.round(r.progress * 100)}%` : STATUS[r.status]) },
-                { key: 'headline', label: 'Result', cell: (r) => r.headline ?? '' },
+                { key: 'headline', label: 'Result', cell: (r) => (
+                  <>
+                    {r.sampleHistory && <strong>Sample history · </strong>}
+                    {!r.sampleHistory && r.importJobId && setup && r.importJobId !== setup.importJobId && <strong>Earlier import · </strong>}
+                    {r.headline ?? ''}
+                  </>
+                ) },
                 { key: 'created', label: 'Started', nowrap: true, cell: (r) => formatDateTime(r.createdAt) },
               ]}
             />
@@ -163,14 +193,15 @@ export function SimulatePage({
         />
       )}
 
-      {view.kind === 'compare' && runs && <CompareRuns projectId={projectId} runs={runs} setup={setup} onBack={() => setView({ kind: 'list' })} />}
+      {view.kind === 'compare' && runs && <CompareRuns projectId={projectId} runs={runs} selected={view.selected} setup={setup} onBack={() => setView({ kind: 'list' })} />}
 
       {view.kind === 'form' && setup && (
         <SimulationForm
           projectId={projectId}
           setup={setup}
           initial={view.config}
-          initialName={view.name}
+          existingNames={runs?.map((run) => run.name) ?? []}
+          reviewFirst={view.review}
           draft={view.origin?.draft}
           filled={filled}
           busy={busy}
@@ -198,7 +229,7 @@ export function SimulatePage({
             setError(null);
             try {
               const origin = view.origin;
-              const run = await api.startSimulation(projectId, name, config, origin ? { draftId: origin.draftId, fromRunId: origin.fromRunId } : {});
+              const run = await api.startSimulation(projectId, name, config, { importJobId: setup.importJobId, draftId: origin?.draftId, fromRunId: origin?.fromRunId });
               await refresh();
               setView({ kind: 'run', id: run.id });
             } catch (cause) {
@@ -215,6 +246,12 @@ export function SimulatePage({
           projectId={projectId}
           runId={view.id}
           sampleNow={setup?.sample ?? false}
+          importJobId={setup?.importJobId}
+          onCompare={runs?.some((r) => r.status === 'completed' && r.id !== view.id) ? (run) => {
+            // The list may still show this run as queued until we leave the result.
+            setRuns((list) => [run, ...(list ?? []).filter((r) => r.id !== run.id)]);
+            setView({ kind: 'compare', selected: run.id });
+          } : undefined}
           canAdminister={canAdminister}
           onBack={() => {
             void refresh();
@@ -224,7 +261,8 @@ export function SimulatePage({
             const config = { ...run.config, operations: { ...run.config.operations, schedule: run.config.operations.schedule ?? DEFAULT_SCHEDULE } };
             const estimated = (run.aiEstimatedFields ?? []) as TechnologyDraft['aiFields'];
             const origin = estimated.length > 0 ? { draft: { id: run.id, createdAt: run.createdAt, technology: run.config.technology, description: '', aiFields: estimated }, fromRunId: run.id } : undefined;
-            setView({ kind: 'form', config, name: `${run.name} (changed)`, origin });
+            setFilled(null);
+            setView({ kind: 'form', config, origin });
           }}
           onDeleted={() => {
             void refresh();
@@ -236,7 +274,17 @@ export function SimulatePage({
   );
 }
 
-function RunView({ projectId, runId, sampleNow, canAdminister, onBack, onEdit, onDeleted }: { projectId: string; runId: string; sampleNow: boolean; canAdminister: boolean; onBack: () => void; onEdit: (run: SimulationRunView) => void; onDeleted: () => void }) {
+function RunView({ projectId, runId, sampleNow, importJobId, canAdminister, onBack, onEdit, onDeleted, onCompare }: {
+  projectId: string;
+  runId: string;
+  sampleNow: boolean;
+  importJobId?: string;
+  canAdminister: boolean;
+  onBack: () => void;
+  onEdit: (run: SimulationRunView) => void;
+  onDeleted: () => void;
+  onCompare?: (run: SimulationRunView) => void;
+}) {
   const [run, setRun] = useState<SimulationRunView | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -267,7 +315,8 @@ function RunView({ projectId, runId, sampleNow, canAdminister, onBack, onEdit, o
         <BackButton onClick={onBack}>All simulations</BackButton>
         {run && <h2 className="run-title">{run.name}</h2>}
         <span className="run-actions">
-          {run && !active && <Button appearance="primary" onClick={() => onEdit(run)}>Change inputs and run again</Button>}
+          {run?.status === 'completed' && onCompare && <Button onClick={() => onCompare(run)}>Compare runs</Button>}
+          {run && !active && run.importJobId === importJobId && <Button appearance="primary" onClick={() => onEdit(run)}>Change inputs and run again</Button>}
           {run && active && <Button onClick={() => void api.cancelSimulation(projectId, runId)}>Cancel</Button>}
           {run && canAdminister && !active && (
             <Button onClick={async () => { await api.deleteSimulation(projectId, runId); onDeleted(); }}>Delete</Button>
@@ -282,7 +331,12 @@ function RunView({ projectId, runId, sampleNow, canAdminister, onBack, onEdit, o
       {/* The page already says when everything is sample; this matters once real history replaces it. */}
       {run?.sampleHistory && !sampleNow && (
         <SectionMessage appearance="discovery" title="Run on sample history">
-          <p>Its results say nothing about this project. Run it again on your history.</p>
+          <p>For a project decision, start a new simulation with your own history and assumptions.</p>
+        </SectionMessage>
+      )}
+      {run && importJobId && run.importJobId !== importJobId && !(run.sampleHistory && !sampleNow) && (
+        <SectionMessage appearance="information" title="Earlier project history">
+          <p>This result uses a previous import. Start a new simulation to use the current activities and staffing assumptions.</p>
         </SectionMessage>
       )}
       {run?.status === 'completed' && run.results && <SimulationResults run={run} />}

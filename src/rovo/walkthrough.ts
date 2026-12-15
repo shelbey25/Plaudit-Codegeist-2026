@@ -73,7 +73,7 @@ export function walkthroughView(model: WorkflowModel, snapshot: ObservationSnaps
     kindsOfNewTimeCost: {
       slower_work: 'People work more slowly at one activity, or every activity, until they learn the new tool. percent = extra hands-on time at first; otherFigures: lastingPercent, learningDays.',
       new_step: 'A new piece of work after an activity for some cases, such as handling a complaint. percent = share of cases; minutes = hands-on time; appliesTo = handled, failed, or all; otherFigures: waitHours.',
-      training: 'One-off training. otherFigures: hoursPerPerson.',
+      training: 'One-off training. Pass hoursPerPerson in otherFigures. Include trainees only if the user gave the training headcount across shifts.',
     },
   };
 }

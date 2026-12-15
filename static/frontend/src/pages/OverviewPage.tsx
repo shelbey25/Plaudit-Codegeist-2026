@@ -41,7 +41,7 @@ export function OverviewPage({
   const flow = flowTrend(snapshot.weekly);
   return (
     <div className="stack sections overview">
-      {readiness?.ready !== false && <Guide />}
+      {readiness?.ready !== false && <Guide sample={snapshot.sample} />}
       <OverviewSummary snapshot={snapshot} scope={scope} readiness={readiness} canAdminister={canAdminister} onTest={onTest} onLoadSample={onLoadSample} />
 
       <Section title="How work flows">

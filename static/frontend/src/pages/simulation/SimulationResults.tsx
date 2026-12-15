@@ -11,6 +11,8 @@ import { Takeaway } from '../../components/Takeaway';
 import { formatHours, formatMoney, formatPercent } from '../../utils/format';
 import { SensitivityCard } from './Sensitivity';
 import { ConfidenceCard } from './Confidence';
+import { DecisionBrief } from './DecisionBrief';
+import { PilotCheck } from './PilotCheck';
 import { Answer, whatWouldChange } from './Answer';
 import { DependenciesCard } from './Dependencies';
 
@@ -69,7 +71,21 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
   const present = ROWS.filter((row) => Number.isFinite(r.baseline[row.key].mean) || Number.isFinite(r.technology[row.key].mean));
   const shownRows = present.filter((row) => !row.onlyIfChanged || !unchanged(row, r.difference[row.key].mean));
   const leftOut = present.filter((row) => !shownRows.includes(row)).map((row) => row.label.toLowerCase());
-  const details: Detail[] = [];
+  const details: Detail[] = [{
+    id: 'brief',
+    title: 'Decision brief',
+    summary: 'Review and copy the recommendation, costs and assumptions for your team.',
+    page: <DecisionBrief run={run} />,
+  }];
+  const threshold = r.sensitivity?.parameters.find((p) => p.key === 'successRate')?.breakEven;
+  if (threshold?.direction === 'above' && run.config.operations.savingsRealization > 0) {
+    details.push({
+      id: 'pilot',
+      title: 'Check pilot accuracy',
+      summary: `Compare reviewed cases with the estimated ${formatPercent(threshold.value)} break-even point.`,
+      page: <PilotCheck run={run} threshold={threshold.value} />,
+    });
+  }
   if (r.dependencies) {
     details.push({ id: 'touches', title: 'What else it touches', summary: dependenciesSummary(r), page: <DependenciesCard report={r.dependencies} /> });
   }
@@ -119,7 +135,7 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
       page: (
         <Card title="New time it adds" subtitle="Already in every figure. Ranges hold the middle 90% of runs.">
           <Takeaway tone="warning" next="Plan for it in the pilot: it lands on the team from the first day.">
-            {`It adds about ${count((r.sideEffects ?? []).reduce((sum, e) => sum + (e.hoursPerMonth?.mean ?? 0), 0))} hands-on hours a month, and every figure already includes it.`}
+            {newTimeSummary(r)}
           </Takeaway>
           <DataTable
             label="New time it adds"
@@ -170,8 +186,8 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
       <Card title="Assumptions">
         <Takeaway next="Change any of them with Change inputs and run again.">{assumptionsLead(r)}</Takeaway>
         <ul className="assumptions">
-          {[...r.assumptions].sort((a, b) => CHECK_FIRST.indexOf(a.source) - CHECK_FIRST.indexOf(b.source)).map((a) => (
-            <li key={a.label}>
+          {[...r.assumptions].sort((a, b) => CHECK_FIRST.indexOf(a.source) - CHECK_FIRST.indexOf(b.source)).map((a, index) => (
+            <li key={a.label + index}>
               <SourceTag source={a.source} />
               <span>
                 <strong>{a.label}:</strong> {a.value}
@@ -188,6 +204,11 @@ export function SimulationResults({ run }: { run: SimulationRunView }) {
       {aiFields.length > 0 && (
         <SectionMessage appearance="discovery" title={`${aiFields.length === 1 ? 'One figure is an' : `${aiFields.length} figures are`} unchanged AI ${aiFields.length === 1 ? 'estimate' : 'estimates'}`}>
           <p>Treat this as a first look until someone checks them under Assumptions.</p>
+        </SectionMessage>
+      )}
+      {run.modelVersion < 2 && run.config.technology.sideEffects?.some((e) => e.kind === 'slower_work' && e.learningDays > 0) && (
+        <SectionMessage appearance="warning" title="Earlier learning cost calculation">
+          <p>This saved estimate repeats the simulated slowdown all year. Run it again to apply the learning period once.</p>
         </SectionMessage>
       )}
       <Answer run={run} />
@@ -212,7 +233,10 @@ function dependenciesSummary(r: Results): string {
 function sensitivitySummary(r: Results, savingsRealization: number): string {
   if (savingsRealization === 0) return 'How each input changes resolution time. No savings were counted.';
   const decisive = r.sensitivity!.parameters.find((p) => p.breakEven !== null);
-  return decisive ? decisive.summary : 'No single input turns the first year positive within the values tried.';
+  if (decisive) return decisive.summary;
+  return r.sensitivity!.parameters.every((p) => p.points.every((point) => point.annualNetBenefit > 0))
+    ? 'The first year stays positive at every value tested.'
+    : 'No single input turns the first year positive within the values tried.';
 }
 
 function confidenceSummary(r: Results): string {
@@ -233,11 +257,15 @@ function baselineSummary(r: Results): string {
 
 function moneySummary(r: Results): string {
   const f = r.financial;
+  if (f.learning) return `${formatMoney(f.learning.monthOne)} in month one, ${formatMoney(f.learning.afterLearning)} a month after learning.`;
   return `${formatMoney(f.monthlyNetBenefit.mean)} a month after costs; ${f.paybackMonths === null ? 'does not pay back' : `pays back in ${Math.round(f.paybackMonths * 10) / 10} months`}.`;
 }
 
 function newTimeSummary(r: Results): string {
   const hours = (r.sideEffects ?? []).reduce((sum, e) => sum + (e.hoursPerMonth?.mean ?? 0), 0);
+  if ((r.financial.trainingHours ?? 0) > 0) {
+    return `${count(r.financial.trainingHours!)} hours of training once${hours > 0 ? `, plus ${count(hours)} extra hands-on hours a month during the simulation` : ''}.`;
+  }
   return `${r.sideEffects!.map((e) => e.label).join(', ')}: about ${count(hours)} hands-on hours a month, already in every figure.`;
 }
 
@@ -345,15 +373,16 @@ function MoneyCard({ run }: { run: SimulationRunView }) {
   const realization = run.config.operations.savingsRealization;
   const monthly = f.monthlyNetBenefit.mean;
   const payback = f.paybackMonths === null ? null : Math.round(f.paybackMonths * 10) / 10;
-  const answer =
-    monthly >= 0
+  const answer = f.learning
+    ? `Projected monthly net changes from ${formatMoney(f.learning.monthOne)} in month one to ${formatMoney(f.learning.monthTwelve)} in month twelve.`
+    : monthly >= 0
       ? `It saves ${formatMoney(monthly)} a month after costs${payback !== null ? ` and pays back in ${payback} months` : ''}.`
       : `It costs ${formatMoney(-monthly)} a month more than it saves${realization === 0 ? ', because no freed time is counted as savings' : ''}.`;
-  const next = whatWouldChange(run)[0] ?? (monthly >= 0 ? 'Pilot it, and confirm the savings are real: a hire avoided or overtime cut.' : 'Change what it does or what it costs, then run it again.');
+  const next = whatWouldChange(run)[0] ?? 'Check whether freed time could actually reduce overtime or avoid hiring.';
   const minus = (n: number) => (formatMoney(n) === '$0' ? '$0' : `-${formatMoney(n)}`);
   return (
     <Card title="Money, per month" subtitle="Only the share of freed time you count as savings is a benefit.">
-      <Takeaway tone={monthly >= 0 ? 'good' : 'warning'} next={next}>
+      <Takeaway tone={f.annualNetBenefit.mean > 0 ? 'good' : 'warning'} next={next}>
         {answer}
       </Takeaway>
       <dl className="review">
@@ -362,7 +391,13 @@ function MoneyCard({ run }: { run: SimulationRunView }) {
         <Row term={`Counted as savings (${formatPercent(realization)})`} value={formatMoney(f.releasedValuePerMonth.mean * realization)} />
         <Row term="Technology cost" value={minus(f.techCostPerMonth.mean)} />
         {(f.trainingHours ?? 0) > 0 && <Row term="Training, once" value={`${count(f.trainingHours!)} hours, ${formatMoney(f.trainingCost ?? 0)}`} />}
-        <Row term="Net a month" value={formatMoney(monthly)} />
+        <Row term={f.learning ? 'Monthly net during simulated period' : 'Net a month'} value={formatMoney(monthly)} />
+        {f.learning && (
+          <>
+            <Row term="Net per month after learning" value={formatMoney(f.learning.afterLearning)} />
+            <Row term="First-year adjustment for learning" value={signed(formatMoney)(f.learning.firstYearAdjustment)} />
+          </>
+        )}
         <Row
           term={`First year, after ${formatMoney(run.config.technology.implementationCost)} to implement${(f.trainingCost ?? 0) > 0 ? ' and training' : ''}`}
           value={formatMoney(f.annualNetBenefit.mean)}
@@ -372,6 +407,7 @@ function MoneyCard({ run }: { run: SimulationRunView }) {
         <Row term="Payback" value={payback === null ? 'Does not pay back' : `${payback} months`} />
         <Row term="Runs with a positive first year" value={formatPercent(f.probabilityPositive)} />
       </dl>
+      {f.learning && <p className="muted">The projection holds the workload and mix of cases constant across twelve 30-day months. Each temporary slowdown changes over its learning period, then stays at its lasting rate. Training and setup are charged once.</p>}
     </Card>
   );
 }
