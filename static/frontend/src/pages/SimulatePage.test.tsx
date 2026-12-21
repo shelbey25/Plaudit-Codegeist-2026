@@ -101,6 +101,16 @@ beforeEach(() => {
 });
 
 describe('Simulate tab', () => {
+  it('keeps manual entry and Rovo drafts available without paid form filling', async () => {
+    respond({ getSimulationSetup: { ...setup, aiFillEnabled: false }, listDrafts: [draft] });
+    draw();
+    await screen.findByRole('button', { name: 'Start from a blank form' });
+    expect(screen.queryByRole('button', { name: 'Fill in with AI' })).toBeNull();
+    expect(await screen.findByRole('button', { name: 'Edit draft Topic sorter' })).toBeTruthy();
+    await open('Start from a blank form');
+    expect(await screen.findByRole('button', { name: 'Review inputs' })).toBeTruthy();
+  });
+
   it('returns to the start when the Overview asks to test a technology, wherever the person had got to', async () => {
     respond({ getSimulationSetup: setup, listSimulations: [run('completed')], getSimulation: run('completed', { results }) });
     const page = (startRequests: number) => <SimulatePage projectId="10042" importJobId="job-1" canAdminister filtered={false} startRequests={startRequests} />;

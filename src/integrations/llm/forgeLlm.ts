@@ -1,4 +1,6 @@
 import { chat } from '@forge/llm';
+import { getAppContext } from '@forge/api';
+import { monthlyShare, reserveRequest, type BudgetStore } from './monthlyBudget';
 import type { LlmPort, ToolAnswer, ToolRequest } from './llm';
 
 /**
@@ -7,8 +9,17 @@ import type { LlmPort, ToolAnswer, ToolRequest } from './llm';
  */
 export const MODEL = 'claude-sonnet-5-5';
 
-export class ForgeLlm implements LlmPort {
+export function approvedLlm(store: BudgetStore): LlmPort | undefined {
+  const { environmentType, installationAri } = getAppContext();
+  const share = monthlyShare(process.env.PLAUDIT_CLAUDE_ALLOCATIONS, environmentType, installationAri.installationId);
+  return share ? new ForgeLlm(store, share) : undefined;
+}
+
+class ForgeLlm implements LlmPort {
+  constructor(private readonly store: BudgetStore, private readonly share: number) {}
+
   async callTool(request: ToolRequest): Promise<ToolAnswer> {
+    await reserveRequest(this.store, this.share);
     const response = await chat({
       model: MODEL,
       messages: [

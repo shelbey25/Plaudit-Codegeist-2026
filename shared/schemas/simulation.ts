@@ -194,6 +194,7 @@ export interface ModelStateView {
 }
 
 export interface SimulationSetup {
+  aiFillEnabled?: boolean;
   importJobId: string;
   window: { from: string; to: string };
   states: ModelStateView[];

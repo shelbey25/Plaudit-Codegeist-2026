@@ -37,6 +37,44 @@ forge install --demo-site       # or: forge install, choose Jira, enter your sit
 
 Build before every deploy. The manifest serves `static/frontend/build`. Use the [submission checklist](codegeist-demo.md#before-submission) for production deployment and judge access.
 
+## Set the monthly Claude budget
+
+Only **Fill in with AI** calls Claude through Forge LLMs. The production budget
+is at most 100 attempts per UTC calendar month across approved installations.
+Each allocation covers every project and user in that installation. Development,
+staging and unlisted installations have no paid fills. Manual entry, the sample
+scenarios and Plaudit Analyst in Rovo remain available independently.
+
+1. Run `forge login` if necessary. Run `forge install list -e production` and
+   identify the **installation ID** for the Jira site you want to approve.
+   Use the UUID, not the app ID, site ID or signed installation link.
+2. Replace `INSTALLATION_UUID` below with that ID. To split the budget, use
+   one comma-separated plan such as `FIRST_UUID=60,SECOND_UUID=40`. Each
+   deployment replaces the entire plan. Missing, malformed, duplicate or
+   over-budget allocations disable paid fills for everyone.
+
+```bash
+forge variables set -e production PLAUDIT_CLAUDE_ALLOCATIONS 'INSTALLATION_UUID=100'
+npm run verify
+forge deploy -e production
+```
+
+To disable all paid fills, unset the variable and redeploy. Verify that **Simulate**
+shows **Fill in with AI** on the approved site and offers manual entry on a new
+site. To avoid a paid request, just check whether the button appears.
+
+**Keep allocations fixed for the month.** Forge isolates storage by installation.
+If you need to reassign an allowance, disable the old plan before the month
+ends and deploy the new one after the UTC rollover. Reassigning used slots
+mid-month, including after reinstallation, can exceed the combined budget.
+Requests made before the first protected deployment are not counted. Check
+older active app versions separately if they still contain unguarded code.
+
+Each attempt reserves a slot before contacting Claude, even if the response
+fails or times out. Storage failures block the request. The slot contains
+only a boolean, expires after 35 days and survives project deletion. A new
+month uses new keys. This is a request limit, not a dollar limit on Forge.
+
 ## Use it
 
 1. Open a project and choose **Plaudit**. In a service project it is in the left navigation.

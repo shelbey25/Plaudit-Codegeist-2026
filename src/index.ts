@@ -8,7 +8,7 @@ import { STEP_BUDGET_MS as SIMULATION_BUDGET_MS, type SimulationMessage } from '
 import { JiraClient } from './integrations/jira/client';
 import { ForgeJiraTransport } from './integrations/jira/forgeTransport';
 import { ForgeGraphTransport } from './integrations/graph/forgeGraph';
-import { ForgeLlm } from './integrations/llm/forgeLlm';
+import { approvedLlm } from './integrations/llm/forgeLlm';
 import { cloudIdFromInstallContext } from './integrations/graph/teamworkGraph';
 import { dispatch } from './resolvers/dispatch';
 import { handlers, type HandlerDeps, type HandlerName } from './resolvers/handlers';
@@ -24,7 +24,8 @@ const enqueueSimulation = async (body: SimulationMessage) => {
   // One worker at a time per run, so steps run in order.
   await simulationQueue.push({ body: { ...body, sentAt: Date.now() }, concurrency: { key: `sim-${body.runId}`, limit: 1 } });
 };
-const store = new WorkflowStore(new ForgeKv());
+const kv = new ForgeKv();
+const store = new WorkflowStore(kv);
 
 /** The worker has minutes to run, so it can sit out longer waits than a resolver, and run steps back to back. */
 const importDeps = (maxInlineWaitSeconds: number, budgetMs = 0): ImportDeps => ({
@@ -46,7 +47,7 @@ for (const name of Object.keys(handlers) as HandlerName[]) {
       userClient: new JiraClient(new ForgeJiraTransport('user'), { maxInlineWaitSeconds: 2 }),
       enqueueSimulation,
       graph: new ForgeGraphTransport(),
-      llm: new ForgeLlm(),
+      llm: name === 'describeTechnology' || name === 'getSimulationSetup' ? approvedLlm(kv) : undefined,
     };
     const contextProjectId: unknown = context.extension?.project?.id;
     const cloudId: unknown = context.cloudId;

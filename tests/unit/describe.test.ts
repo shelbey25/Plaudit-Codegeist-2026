@@ -8,6 +8,7 @@ import { FakeJira } from '../support/fakeJira';
 import { ALL_CASES } from '../../src/services/groups';
 import { createHarness, smallProject } from '../support/harness';
 import { branchingModel } from '../support/simulation';
+import { AppError } from '../../src/services/errors';
 
 /** Answers with whatever it was given, and remembers what it was asked. */
 class FakeLlm implements LlmPort {
@@ -93,6 +94,15 @@ describe('the describe endpoint', () => {
     await h.drain();
     return { ...h, deps: { ...h.deps, ...(llm ? { llm } : {}) } };
   }
+
+  it('reports availability to the UI and keeps budget refusals actionable', async () => {
+    const h = await imported();
+    expect(await dispatch('getSimulationSetup', h.deps, {}, h.ctx)).toMatchObject({ data: { aiFillEnabled: false } });
+    const deps = { ...h.deps, llm: new FakeLlm(async () => { throw new AppError('AI_UNAVAILABLE', 'Try next month.'); }) };
+    expect(await dispatch('getSimulationSetup', deps, {}, h.ctx)).toMatchObject({ data: { aiFillEnabled: true } });
+    expect(await dispatch('describeTechnology', deps, { description: 'A bot that answers the phone.' }, h.ctx))
+      .toMatchObject({ ok: false, error: { code: 'AI_UNAVAILABLE', message: 'Try next month.' } });
+  });
 
   it('saves the draft so its AI estimates stay labelled through a run', async () => {
     const llm = new FakeLlm({ ...receptionist, targetActivity: 'Open' });

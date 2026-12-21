@@ -32,7 +32,7 @@ import { toSetup } from '../simulation/setup';
 import { isSampleCase, sampleCount, sampleWindow } from '../sample/sampleHistory';
 import type { LlmPort } from '../integrations/llm/llm';
 import { describePrompt, draftFromAnswer, MAX_DESCRIPTION, type ContextPage } from '../simulation/describe';
-import { saveDraft } from '../simulation/drafts';
+import { MAX_DRAFTS, saveDraft } from '../simulation/drafts';
 import { linkedConfluencePages } from '../services/linkedPages';
 
 export const DEFAULT_WINDOW_DAYS = 90;
@@ -279,7 +279,7 @@ export const getSimulationSetup: Handler<SimulationSetup> = async (deps, payload
   await requireView(deps.userClient, id);
   const model = await deps.store.getModel(id);
   if (!model) throw new AppError('NOT_FOUND', 'Import history again to enable simulation. The last import was made before it existed.');
-  return toSetup(model);
+  return { ...toSetup(model), aiFillEnabled: !!deps.llm };
 };
 
 export const startSimulation: Handler<SimulationRunView> = async (deps, payload, ctx) => {
@@ -379,9 +379,12 @@ export const describeTechnology: Handler<{ draft: TechnologyDraft; notes: string
   const input = parse(describeInput, payload);
   const id = resolveProjectId(input.projectId, ctx);
   await requireView(deps.userClient, id);
-  if (!deps.llm) throw new AppError('AI_UNAVAILABLE', 'Describing a technology needs Forge LLMs, which are not available here.');
+  if (!deps.llm) throw new AppError('AI_UNAVAILABLE', 'AI form filling is disabled here. Start from a blank form instead.');
   const model = await deps.store.getModel(id);
   if (!model) throw new AppError('NOT_FOUND', 'Import history again to describe a technology. The last import was made before simulation existed.');
+  if ((await deps.store.listDrafts(id)).length >= MAX_DRAFTS) {
+    throw new AppError('INVALID_INPUT', 'Delete an old AI draft before creating another one.');
+  }
   // Titles of Confluence pages the team links to recent work, read as this person. Never stored.
   const pages: ContextPage[] = input.useConfluence
     ? await linkedConfluencePages(deps.userClient, (await deps.store.getGroup(id, ALL_CASES))?.caseIds ?? [], PAGES_BUDGET_MS, deps.now).catch(() => [])
@@ -390,6 +393,7 @@ export const describeTechnology: Handler<{ draft: TechnologyDraft; notes: string
   try {
     answer = await withTimeout(deps.llm.callTool(describePrompt(model, input.description, pages)), DESCRIBE_BUDGET_MS);
   } catch (error) {
+    if (error instanceof AppError) throw error;
     console.error(JSON.stringify({ msg: 'describe failed', error: error instanceof Error ? error.name : 'unknown' }));
     throw new AppError('AI_UNAVAILABLE', error instanceof TimeoutError ? 'The AI took too long. Try a shorter description.' : 'The AI could not fill this in right now. Try again, or fill the form in yourself.');
   }

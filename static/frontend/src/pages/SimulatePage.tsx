@@ -134,7 +134,12 @@ export function SimulatePage({
           </div>
         </section>
       )}
-      {view.kind === 'list' && ready && (
+      {view.kind === 'list' && ready && setup?.aiFillEnabled === false && (
+        <Card title="Test a technology">
+          <Button onClick={() => setView({ kind: 'form', config: fresh()! })}>Start from a blank form</Button>
+        </Card>
+      )}
+      {view.kind === 'list' && ready && setup?.aiFillEnabled !== false && (
         <DescribeCard
           projectId={projectId}
           onFilled={(draft, notes, pagesUsed) => {

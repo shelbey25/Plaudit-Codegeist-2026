@@ -2,6 +2,17 @@ import { ForgeKvsAPIError, kvs, WhereConditions } from '@forge/kvs';
 import { KV_QUERY_LIMIT, StorageError, type KvPort } from './kvPort';
 
 export class ForgeKv implements KvPort {
+  async claimMonthlySlot(key: string): Promise<boolean> {
+    try {
+      // Retain beyond the longest UTC month. No project data or user identifiers.
+      await kvs.set(key, true, { keyPolicy: 'FAIL_IF_EXISTS', ttl: { value: 35, unit: 'DAYS' } });
+      return true;
+    } catch (error) {
+      if (error instanceof ForgeKvsAPIError && (await kvs.get(key)) === true) return false;
+      throw error;
+    }
+  }
+
   get<T>(key: string): Promise<T | undefined> {
     return kvs.get<T>(key);
   }
